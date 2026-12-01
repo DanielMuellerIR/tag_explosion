@@ -54,8 +54,7 @@ package_validator() {
     python3 "$here/scripts/$verifier" "$bundle" --sources "$sources"
     ditto "$bundle" "$app/Contents/Resources/$destination"
     # AppleDouble-Dateien würden das geprüfte Quelleninventar beim Entpacken ändern.
-    ditto --norsrc --noextattr --noqtn -c -k --keepParent \
-        "$sources" "$here/TagExplosion-$version-$suffix.zip"
+    python3 "$here/scripts/validation_source_archives.py" mac "$sources" "$here/TagExplosion-$version-$suffix.zip"
 }
 
 validation_key="$(shasum -a 256 "$here/licenses/validation/components.lock.json" | cut -c1-16)"

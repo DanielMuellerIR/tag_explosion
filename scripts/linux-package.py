@@ -8,7 +8,7 @@ import re
 import shutil
 import subprocess
 from urllib.request import urlopen
-import zipfile
+from validation_source_archives import create_archive
 
 root = Path(__file__).resolve().parent.parent
 version = (root / 'VERSION').read_text().strip()
@@ -47,14 +47,7 @@ for origin, name in [(kosit, 'XRechnungValidator'), (pdf, 'PDFValidator')]:
     shutil.copytree(origin, destination, symlinks=True)
 for sources, suffix in [(kosit_sources, 'validation-sources'), (pdf_sources, 'pdf-validation-sources')]:
     archive = output / f'TagExplosion-{version}-linux-{suffix}.zip'
-    with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as package:
-        for path in sorted(sources.rglob('*')):
-            if path.is_file():
-                package.write(path, sources.name + '/' + str(path.relative_to(sources)))
-    with zipfile.ZipFile(archive) as package:
-        bad = package.testzip()
-        if bad:
-            raise SystemExit('Beschädigtes Quellen-ZIP: ' + bad)
+    create_archive(sources, archive)
 
 # GTK/WebKit und die Grafikbibliotheken bleiben beim Desktop. Ein altes GTK
 # neben einem neuen System-WebKit mischt ABIs. Nur die Engine bekommt einen
