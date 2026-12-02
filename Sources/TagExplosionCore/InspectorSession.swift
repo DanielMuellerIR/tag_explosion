@@ -250,9 +250,18 @@ public struct InspectorSession: Sendable {
                                          columns: columns, firstPage: page)
         }
         var remainingText = min(max(0, maxText), InspectorLimits.maximumTextCharacters)
-        let text = clipping.prefix(contents.textPreviews, limit: 8).map { preview in
-            let text = String(InspectorLimits.clip(preview.text, bytes: remainingText * 4).prefix(remainingText))
-            remainingText -= text.count
+        let previews = Array(clipping.prefix(contents.textPreviews, limit: 8))
+        var budgets = Array(repeating: 0, count: previews.count)
+        let shortestFirst = previews.indices.sorted { previews[$0].text.count < previews[$1].text.count }
+        for (position, index) in shortestFirst.enumerated() {
+            let parts = previews.count - position
+            let share = (remainingText + parts - 1) / parts
+            budgets[index] = min(share, previews[index].text.count)
+            remainingText -= budgets[index]
+        }
+        let text = previews.enumerated().map { index, preview in
+            let budget = budgets[index]
+            let text = String(InspectorLimits.clip(preview.text, bytes: budget * 4).prefix(budget))
             let truncated = preview.isTruncated || text.count < preview.totalCharacters
                          || text.utf8.count < preview.text.utf8.count
             clipping.record(truncated)

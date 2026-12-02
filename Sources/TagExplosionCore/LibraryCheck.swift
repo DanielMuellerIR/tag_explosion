@@ -163,7 +163,10 @@ public enum LibraryCheck {
 
         /// Audio-/Video-Item aus gelesenen Tag-Daten.
         public init(url: URL, tags: TagData) {
-            let embeds = MediaFormats.supportsEmbeddedArtwork(url)
+            self.init(url: url, tags: tags, embeds: MediaFormats.supportsEmbeddedArtwork(url))
+        }
+
+        private init(url: URL, tags: TagData, embeds: Bool) {
             self.init(url: url, kind: .audio, properties: tags.properties,
                       covers: embeds ? tags.artworks.map(CoverSummary.init) : nil,
                       durationMilliseconds: tags.audio.map(\.lengthMilliseconds),
@@ -206,14 +209,15 @@ public enum LibraryCheck {
                 switch kind {
                 case .audio:
                     do {
-                        return Item(url: url, tags: try TagFile.read(at: url))
-                    } catch where MediaFormats.toleratesMissingTagReader(url) {
+                        return Item(url: url, tags: try TagFile.read(at: url, format: format),
+                                    embeds: MediaFormats.supportsEmbeddedArtwork(subformat: format.subformat))
+                    } catch where MediaFormats.toleratesMissingTagReader(url, format: format) {
                         return nil
                     }
                 case .image:
                     // Die Sidecar selbst ist kein Bild; das Bild daneben wird
                     // ohnehin (mit Sidecar-Werten) geprüft.
-                    if MediaFormats.isXMPSidecar(url) { return nil }
+                    if format.subformat == MediaFormats.xmpSidecarExtension { return nil }
                     return Item(url: url, image: try ExifTool.readCoreReading(
                         url: url, includeSidecar: format.allowsWriting).fields)
                 case .ebook:
@@ -224,7 +228,7 @@ public enum LibraryCheck {
                                 hasCover: supportsCover ? contents.cover != nil : nil)
                 case .document:
                     return Item(url: url, document: try DocumentTool.readSnapshot(
-                        url: url, includeCover: false).value.fields)
+                        url: url, includeCover: false, format: format).value.fields)
                 case .invoice, .playlist, .sidecar, .inspector:
                     // Reine Anzeige- bzw. Begleitformate ohne eigene Prüfregeln.
                     return nil

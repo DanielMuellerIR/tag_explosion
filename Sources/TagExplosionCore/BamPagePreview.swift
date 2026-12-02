@@ -51,7 +51,7 @@ enum BamPagePreview {
             let sectionIndexes = indexes(sections)
             truncated = runs.count > maximumRuns || tables.count > InspectorPagePreview.maximumBlocks
                 || sections.count > InspectorPagePreview.maximumBlocks
-            for run in runs.prefix(maximumRuns) {
+            runLoop: for run in runs.prefix(maximumRuns) {
                 try check()
                 guard !reachedLimit else { truncated = true; break }
                 let sectionID = identifier(run["sectionStartID"])
@@ -63,8 +63,11 @@ enum BamPagePreview {
                         try appendTable(tables[index])
                     }
                 }
-                let content = try takeText(run["text"], limit: InspectorPagePreview.maximumBlockBytes)
+                let content = try readText(run["text"], limit: remainingText)
                 for scalar in content.unicodeScalars {
+                    let bytes = scalar.utf8.count
+                    guard bytes <= remainingText else { truncated = true; break runLoop }
+                    remainingText -= bytes
                     switch scalar.value {
                     case 10:
                         flushParagraph()
@@ -81,9 +84,11 @@ enum BamPagePreview {
                     case 0xFFFC:
                         break
                     default:
+                        if paragraph.utf8.count + bytes > InspectorPagePreview.maximumBlockBytes {
+                            flushParagraph()
+                        }
                         paragraph.unicodeScalars.append(scalar)
                     }
-                    if paragraph.utf8.count >= InspectorPagePreview.maximumBlockBytes { flushParagraph() }
                     if pages.count >= InspectorPagePreview.maximumPages || remainingBlocks == 0 {
                         truncated = true
                         break
@@ -119,16 +124,18 @@ enum BamPagePreview {
             return result
         }
 
-        private mutating func takeText(_ value: Value?, limit: Int) throws -> String {
+        private mutating func readText(_ value: Value?, limit: Int) throws -> String {
             guard let token = value?.string, token.decodedUTF8Bytes > 0 else { return "" }
             let budget = min(limit, remainingText)
-            let text: String
             if token.decodedUTF8Bytes <= budget {
-                text = try BamJSON.text(token, in: data, upTo: budget)
-            } else {
-                truncated = true
-                text = BamJSON.textPrefix(token, in: data, upTo: budget)
+                return try BamJSON.text(token, in: data, upTo: budget)
             }
+            truncated = true
+            return BamJSON.textPrefix(token, in: data, upTo: budget)
+        }
+
+        private mutating func takeText(_ value: Value?, limit: Int) throws -> String {
+            let text = try readText(value, limit: limit)
             remainingText -= text.utf8.count
             return text
         }

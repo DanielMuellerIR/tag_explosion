@@ -68,6 +68,28 @@ struct FourDWriteProArchiveTests {
         #expect(throws: InspectorError.unsafeArchiveMember) { try InspectorSession.open(url: traversal) }
     }
 
+    @Test("Ein beschädigter Eintragskopf darf kein unvollständiges ZIP-Inventar liefern")
+    func rejectsIncompleteInventory() throws {
+        let directory = try workspace()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("document.4wp")
+        try write([("main.html", archiveXHTML()), ("note.txt", Data("Probe".utf8))], to: url)
+        let valid = try Data(contentsOf: url)
+        let source = InspectorSource.embedded(name: "document.4wp", data: valid)
+        #expect(try InspectorZip.verifiedEntries(in: InspectorZip.open(source), source: source, cancellation: nil).count == 2)
+        #expect(try InspectorSession.open(url: url).document().embeddedItems.count == 1)
+
+        var damaged = valid
+        let second = try #require(damaged.range(of: Data(InspectorZip.zipMagic), in: 4..<damaged.count))
+        damaged[second.lowerBound] = 0
+        try damaged.write(to: url)
+        #expect(throws: InspectorError.unsupportedFormat) { try InspectorSession.open(url: url) }
+        let embedded = InspectorSource.embedded(name: "document.4wp", data: damaged)
+        #expect(throws: InspectorError.unsupportedFormat) {
+            try InspectorZip.verifiedEntries(in: InspectorZip.open(embedded), source: embedded, cancellation: nil)
+        }
+    }
+
     private func archiveXHTML(text: String = "probe") -> Data {
         Data(#"<html xmlns="http://www.w3.org/1999/xhtml" xmlns:w="http://www.4D.com"><body>"#.utf8)
             + Data(text.utf8) + Data("</body></html>".utf8)

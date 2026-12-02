@@ -1,6 +1,6 @@
 [package]
 name = "tag-explosion-linux"
-version = "0.54.28"
+version = "0.54.30"
 edition = "2021"
 license = "MIT"
 
@@ -8,6 +8,11 @@ license = "MIT"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+base64 = "0.23"
+minisign-verify = "0.3"
+reqwest = { version = "0.13", default-features = false }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+sha2 = "0.10"
 tauri = { version = "2", features = ["image-png"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-updater = "2"

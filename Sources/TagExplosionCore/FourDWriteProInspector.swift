@@ -32,9 +32,7 @@ struct FourDWriteProInspector: InspectorProvider {
             return result
         }
         let archive = try InspectorZip.open(source)
-        let entries = Array(archive.prefix(InspectorZip.openEntryLimit + 1))
-        guard entries.count <= InspectorZip.openEntryLimit else { throw InspectorError.limitExceeded }
-        try cancellation?.check()
+        let entries = try InspectorZip.verifiedEntries(in: archive, source: source, cancellation: cancellation)
         var seen = Set<String>()
         let files = try entries.filter { entry in
             if entry.type == .directory { return false }

@@ -2,7 +2,7 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Tag Explosion",
   "identifier": "io.github.danielmuellerir.tagexplosion",
-  "version": "0.54.28",
+  "version": "0.54.30",
   "build": {
     "frontendDist": "frontend"
   },
@@ -37,7 +37,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEY2QTBDNEI5RUYyOTM2OTQKUldTVU5pbnZ1Y1NnOXI4U05nQTliSVh1cHptNzFYdWozZ2YzbElZeldGQnQzRW1vaThjYlpUSW8K",
       "endpoints": [
-        "https://github.com/DanielMuellerIR/tag_explosion/releases/latest/download/linux-updates.json"
+        "https://github.com/DanielMuellerIR/tag_explosion/releases/download/linux-stable/linux-feed.json"
       ]
     }
   }

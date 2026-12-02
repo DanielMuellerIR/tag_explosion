@@ -38,6 +38,13 @@ final class InspectorTarTests: XCTestCase {
         XCTAssertNil(try numeric.next())
     }
 
+    func testGNULongNameSplitInLegacyUTF8Field() throws {
+        let reader = try open("unicodeGNULongName")
+        XCTAssertEqual(try reader.next()?.path, String(repeating: "a", count: 99) + "é.txt")
+        XCTAssertEqual(try reader.readPayload(upTo: 3), Data("gnu".utf8))
+        XCTAssertNil(try reader.next())
+    }
+
     func testRejectsUnsafeMembersAndInvalidTARTail() throws {
         for name in ["traversal", "absolute", "windows", "symlink", "hardlink", "device", "paxTraversal",
                      "badChecksum", "badPadding", "nonzeroTrailer", "singleZeroBlock"] {
@@ -110,6 +117,9 @@ final class InspectorTarTests: XCTestCase {
     // Synthetische USTAR-, GNU- und PAX-Archive aus Python tarfile, komprimiert mit Python lzma.
     // „valid“ enthält ein Verzeichnis, ein kurzes Manifest, 20 000 Zeilen und eine kurze Beilage.
     private let fixtures = [
+        "unicodeGNULongName": "/Td6WFoAAATm1rRGAgAhARYAAAB0L+Wj4Cf/AIFdABcL3ASATDlakwkrY1LONP4eMzYBj0znBRb/sWgY+CXKIXlnuGF3Xs1Gn8hU" +
+            "EECAQM4igKEHz6tQpCf5POwTI0TKfOV01TK+uNjmxxdTcZyfMCr5ExnkgjWILwW+CbmrZ/ErQlIw9QL3AupxDdjyA8HH0iWf+pUCVUdLMjo5DTpy" +
+            "AAAAAACRsd3bUAxnXAABnQGAUAAAe2Ao3rHEZ/sCAAAAAARZWg==",
         "valid": "/Td6WFoAAATm1rRGAgAhARYAAAB0L+Wj4jP/APxdABcLvBx9AZW//VLrSRW/ePpNk6DcTjcS/yNGKMHpCp/VDuMzJinYzSJLOTkq" +
             "jRDtTgQG8Jx7KKarKvSS67ZYP+UfzWlXazxoC7k2LkpfEzZaLTipbau4nBjEA1MYkx5qZZC4keesTQcEGQqVXio281NAK9BrhJAB" +
             "7yAhp1HZtPEwO7Zi7Cgxjz9VzyaoDc2KMcoCek0fJKpksfjRcr/7yNgU4MLXJTpWBfeYB3Kfsrbnvsc1rhpeYmxSBZKsq1eYvsBX" +

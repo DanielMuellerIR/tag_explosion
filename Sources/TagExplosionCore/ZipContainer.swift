@@ -191,18 +191,37 @@ enum ZipContainer {
     // ZIPFoundation beendet die Iteration bei der deklarierten Anzahl oder
     // beim ersten nicht lesbaren Eintrag. Daher auch das tatsächliche Ende
     // der Verzeichnisliste prüfen (ZIP APPNOTE §§ 4.3.12–16).
-    private static func declaredEntryCount(at url: URL) throws -> UInt64 {
-        let archive = try FileHandle(forReadingFrom: url)
-        defer { try? archive.close() }
-        let length = try archive.seekToEnd()
+    static func declaredEntryCount(at url: URL, limit: Int? = nil,
+                                   cancellation: ExternalToolRunner.Cancellation? = nil) throws -> UInt64 {
+        try LocalFile.withReadableHandle(at: url) { archive in
+            let length = try archive.seekToEnd()
+            return try declaredEntryCount(length: length, path: url.path, limit: limit, cancellation: cancellation) {
+                offset, size in
+                try archive.seek(toOffset: offset)
+                return try readChunk(from: archive, size: size) ?? Data()
+            }
+        }
+    }
+
+    static func declaredEntryCount(in bytes: Data, path: String, limit: Int,
+                                   cancellation: ExternalToolRunner.Cancellation?) throws -> UInt64 {
+        try declaredEntryCount(length: UInt64(bytes.count), path: path, limit: limit, cancellation: cancellation) {
+            offset, size in
+            let start = bytes.startIndex + Int(offset)
+            return bytes.subdata(in: start..<min(start + size, bytes.endIndex))
+        }
+    }
+
+    private static func declaredEntryCount(length: UInt64, path: String, limit: Int?,
+                                           cancellation: ExternalToolRunner.Cancellation?,
+                                           readAt: (UInt64, Int) throws -> Data) throws -> UInt64 {
+        let invalid = TagError.cannotOpen(path: path)
         let endRecordSize = 22
         let locatorSize = 20
         let tailSize = Int(min(length, UInt64(endRecordSize + locatorSize + Int(UInt16.max))))
         let tailOffset = length - UInt64(tailSize)
-        try archive.seek(toOffset: tailOffset)
-        guard let tail = try archive.read(upToCount: tailSize), tail.count >= endRecordSize else {
-            throw TagError.cannotOpen(path: url.path)
-        }
+        let tail = try readAt(tailOffset, tailSize)
+        guard tail.count >= endRecordSize else { throw invalid }
         var endRecord: Int?
         for candidate in stride(from: tail.count - endRecordSize, through: 0, by: -1) {
             guard number(UInt32.self, in: tail, at: candidate) == 0x06054b50 else { continue }
@@ -211,13 +230,13 @@ enum ZipContainer {
             // ZIPFoundation nimmt die erste Signatur von hinten. Auch zwei
             // Enddatensätze mit gültiger Kommentarlänge sind mehrdeutig.
             if endRecord == nil {
-                guard reachesEndOfFile else { throw TagError.cannotOpen(path: url.path) }
+                guard reachesEndOfFile else { throw invalid }
                 endRecord = candidate
             } else if reachesEndOfFile {
-                throw TagError.cannotOpen(path: url.path)
+                throw invalid
             }
         }
-        guard let end = endRecord else { throw TagError.cannotOpen(path: url.path) }
+        guard let end = endRecord else { throw invalid }
         let endOffset = tailOffset + UInt64(end)
         let entriesOnDisk = number(UInt16.self, in: tail, at: end + 8)
         let entries = number(UInt16.self, in: tail, at: end + 10)
@@ -234,45 +253,49 @@ enum ZipContainer {
                   (disk == 0 || disk == .max), (firstDisk == 0 || firstDisk == .max),
                   number(UInt32.self, in: tail, at: locator + 4) == 0,
                   number(UInt32.self, in: tail, at: locator + 16) == 1 else {
-                throw TagError.cannotOpen(path: url.path)
+                throw invalid
             }
-            try archive.seek(toOffset: recordOffset)
-            guard let record = try archive.read(upToCount: zip64RecordSize), record.count == zip64RecordSize,
+            let record = try readAt(recordOffset, zip64RecordSize)
+            guard record.count == zip64RecordSize,
                   number(UInt32.self, in: record, at: 0) == 0x06064b50,
                   number(UInt64.self, in: record, at: 4) == locatorOffset - recordOffset - 12,
                   number(UInt16.self, in: record, at: 14) >= 45,
                   number(UInt64.self, in: record, at: 16) == 0 else {
-                throw TagError.cannotOpen(path: url.path)
+                throw invalid
             }
             let count = number(UInt64.self, in: record, at: 32)
             guard number(UInt64.self, in: record, at: 24) == count,
                   (entriesOnDisk == .max || UInt64(entriesOnDisk) == count),
                   (entries == .max || UInt64(entries) == count) else {
-                throw TagError.cannotOpen(path: url.path)
+                throw invalid
             }
-            return try verifyDirectory(in: archive, url: url, count: count,
+            return try verifyDirectory(path: path, count: count, limit: limit, cancellation: cancellation,
                 offset: number(UInt64.self, in: record, at: 48),
-                size: number(UInt64.self, in: record, at: 40), endsAt: recordOffset)
+                size: number(UInt64.self, in: record, at: 40), endsAt: recordOffset, readAt: readAt)
         }
         guard disk == 0, firstDisk == 0, entriesOnDisk == entries else {
-            throw TagError.cannotOpen(path: url.path)
+            throw invalid
         }
-        return try verifyDirectory(in: archive, url: url, count: UInt64(entries),
+        return try verifyDirectory(path: path, count: UInt64(entries), limit: limit, cancellation: cancellation,
             offset: UInt64(number(UInt32.self, in: tail, at: end + 16)),
-            size: UInt64(number(UInt32.self, in: tail, at: end + 12)), endsAt: endOffset)
+            size: UInt64(number(UInt32.self, in: tail, at: end + 12)), endsAt: endOffset, readAt: readAt)
     }
 
-    private static func verifyDirectory(in archive: FileHandle, url: URL, count: UInt64,
-                                        offset: UInt64, size: UInt64, endsAt end: UInt64) throws -> UInt64 {
+    private static func verifyDirectory(path: String, count: UInt64, limit: Int?,
+                                        cancellation: ExternalToolRunner.Cancellation?,
+                                        offset: UInt64, size: UInt64, endsAt end: UInt64,
+                                        readAt: (UInt64, Int) throws -> Data) throws -> UInt64 {
         let headerSize = 46
-        let invalid = TagError.cannotOpen(path: url.path)
+        let invalid = TagError.cannotOpen(path: path)
+        if let limit, count > UInt64(limit) { throw InspectorError.limitExceeded }
         guard offset <= end, size <= end - offset, count <= size / UInt64(headerSize) else { throw invalid }
         let directoryEnd = offset + size
         var cursor = offset
         for _ in 0..<count {
+            try cancellation?.check()
             guard directoryEnd - cursor >= headerSize else { throw invalid }
-            try archive.seek(toOffset: cursor)
-            guard let header = try readChunk(from: archive, size: headerSize), header.count == headerSize,
+            let header = try readAt(cursor, headerSize)
+            guard header.count == headerSize,
                   number(UInt32.self, in: header, at: 0) == 0x02014b50,
                   number(UInt16.self, in: header, at: 34) == 0 else { throw invalid }
             let recordSize = UInt64(headerSize)
@@ -288,9 +311,8 @@ enum ZipContainer {
             guard directoryEnd == cursor || directoryEnd == end, end - cursor >= signatureSize else {
                 throw invalid
             }
-            try archive.seek(toOffset: cursor)
-            guard let signature = try readChunk(from: archive, size: signatureSize),
-                  signature.count == signatureSize, number(UInt32.self, in: signature, at: 0) == 0x05054b50,
+            let signature = try readAt(cursor, signatureSize)
+            guard signature.count == signatureSize, number(UInt32.self, in: signature, at: 0) == 0x05054b50,
                   UInt64(number(UInt16.self, in: signature, at: 4)) == end - cursor - UInt64(signatureSize)
             else { throw invalid }
         }

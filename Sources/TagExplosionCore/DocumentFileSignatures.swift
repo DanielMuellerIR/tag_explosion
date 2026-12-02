@@ -147,7 +147,7 @@ enum DocumentFileSignatures {
         let headerSize = beInteger(record, at: 20, bytes: 4)
         let version = beInteger(record, at: 36, bytes: 4)
         guard headerSize >= 24, first + 16 + headerSize <= end, (2...8).contains(version) else { return nil }
-        return MediaFileSignature(.ebook, version == 8 ? "azw3" : "mobi")
+        return version == 8 ? MediaFileSignature(.ebook, "azw3", ["mobi"]) : MediaFileSignature(.ebook, "mobi")
     }
 
     private static func beInteger(_ data: Data, at offset: Int, bytes count: Int) -> Int64 {

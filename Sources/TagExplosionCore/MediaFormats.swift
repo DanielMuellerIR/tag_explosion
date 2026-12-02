@@ -95,9 +95,12 @@ public enum MediaFormats {
     /// Fehler, liest das Bild aber nicht wieder — der Schreibweg würde die
     /// Prüfung nach dem Schreiben scheitern lassen. Anzeige-Formate ebenso.
     public static func supportsEmbeddedArtwork(_ url: URL) -> Bool {
-        let ext = url.pathExtension.lowercased()
-        return !tracker.contains(ext) && !displayOnly.contains(ext)
-            && !["mkv", "mka", "webm"].contains(ext)
+        supportsEmbeddedArtwork(subformat: url.pathExtension.lowercased())
+    }
+
+    static func supportsEmbeddedArtwork(subformat: String) -> Bool {
+        !tracker.contains(subformat) && !displayOnly.contains(subformat)
+            && !["mkv", "mka", "webm"].contains(subformat)
     }
 
     /// Darf das Öffnen ohne TagLib-Leser trotzdem gelingen (schreibgeschützt,

@@ -36,7 +36,7 @@ enum Effect {
 impl Effect {
     fn of(method: &str, params: &Value) -> Self {
         match method {
-            "cancel" | "endUpdate" | "close" => Self::Cleanup,
+            "cancel" | "endUpdate" | "close" | "inspectorClose" => Self::Cleanup,
             "preferences" if params.get("values").is_none() => Self::Read,
             "hello"
             | "tools"
@@ -65,6 +65,12 @@ impl Effect {
             | "validationCurrent"
             | "validationReport"
             | "validate"
+            | "inspectorOpen"
+            | "inspectorChild"
+            | "inspectorPage"
+            | "inspectorPreview"
+            | "inspectorPagePreview"
+            | "inspectorCurrent"
             | "prepareUpdate" => Self::Read,
             _ => Self::Mutation,
         }
@@ -671,7 +677,7 @@ exit 127"#,
                 r#"while IFS= read -r line; do
   id=$(printf '%s\n' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
   case "$line" in
-    *'"method":"info"'* | *'"method":"save"'*) late=$id; continue ;;
+    *'"method":"inspectorPagePreview"'* | *'"method":"save"'*) late=$id; continue ;;
   esac
   if [ -n "$late" ]; then printf '{"id":%s,"result":null}\n' "$late"; late=; fi
   printf '{"id":%s,"result":true}\n' "$id"
@@ -679,11 +685,15 @@ done"#,
             );
             let timeout = Duration::from_millis(250);
             let error = engine
-                .call_inner("main", "info", json!({}), timeout, false)
+                .call_inner("main", "inspectorPagePreview", json!({}), timeout, false)
                 .await
                 .unwrap_err();
             assert!(error.contains(text("nicht rechtzeitig", "did not respond in time")));
             assert_eq!(engine.call("main", "state", json!({})).await.unwrap(), true);
+            assert_eq!(
+                engine.call("other", "saveAll", json!({})).await.unwrap(),
+                true
+            );
             let error = engine
                 .call_inner("main", "save", json!({}), timeout, false)
                 .await
@@ -695,6 +705,13 @@ done"#,
                 true
             );
             assert_eq!(engine.call("main", "close", json!({})).await.unwrap(), true);
+            assert_eq!(
+                engine
+                    .call("main", "inspectorClose", json!({}))
+                    .await
+                    .unwrap(),
+                true
+            );
             assert_eq!(
                 engine.call("main", "saveAll", json!({})).await.unwrap_err(),
                 uncertain_result()

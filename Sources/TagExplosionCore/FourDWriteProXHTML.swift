@@ -287,7 +287,7 @@ enum FourDWriteProXHTML {
                         if marker.place != .body { place = marker.place }
                     }
                     pageBuilder.start(name, depth: stack.count, place: place, section: previewSection,
-                                      marker: marker, classes: classes, id: attributes["id"], inline: style)
+                                      marker: marker, classes: classes, attributes: attributes, inline: style)
                 } else {
                     if name == "div" {
                         for className in classes {
@@ -646,7 +646,41 @@ enum FourDWriteProXHTML {
             var rows: [[String]] = []
             var row: [String]?
             var cell: Text?
+            var column = 0
+            var occupiedUntil = Array(repeating: 0, count: InspectorPagePreview.maximumColumns)
             var nestedTableDepth: Int?
+
+            mutating func beginCell(columnSpan: Int, rowSpan: Int, available: Int) -> (used: Int, clipped: Bool) {
+                guard let count = row?.count else { return (0, false) }
+                let limit = min(occupiedUntil.count, count + available)
+                guard count < limit, let start = (count..<limit).first(where: { occupiedUntil[$0] <= rows.count })
+                else { return (0, true) }
+                let freeEnd = (start..<limit).first(where: { occupiedUntil[$0] > rows.count }) ?? limit
+                let width = min(columnSpan, freeEnd - start)
+                let end = start + width
+                let rowLimit = InspectorPagePreview.maximumRows
+                let until = rowSpan == 0 ? rowLimit : rows.count + min(rowSpan, rowLimit - rows.count)
+                for position in start..<end { occupiedUntil[position] = until }
+                row?.append(contentsOf: repeatElement("", count: end - count))
+                column = start
+                cell = Text()
+                return (end - count, width < columnSpan)
+            }
+
+            mutating func finishRow(available: Int) -> (used: Int, clipped: Bool) {
+                guard var current = row else { return (0, false) }
+                row = nil
+                let last = occupiedUntil.lastIndex { $0 > rows.count }.map { $0 + 1 } ?? 0
+                let needed = max(0, last - current.count)
+                let used = min(available, needed)
+                current.append(contentsOf: repeatElement("", count: used))
+                if !current.isEmpty { rows.append(current) }
+                return (used, used < needed)
+            }
+
+            mutating func endRowGroup() {
+                occupiedUntil = Array(repeating: 0, count: occupiedUntil.count)
+            }
         }
 
         private struct Breaks {
@@ -703,7 +737,7 @@ enum FourDWriteProXHTML {
         }
 
         func start(_ name: String, depth: Int, place: Place, section: Int?, marker: SectionClass?,
-                   classes: [String], id: String?, inline: [String: String]) {
+                   classes: [String], attributes: [String: String], inline: [String: String]) {
             if place != .body {
                 bandBreak(name, place: place, section: section)
                 return
@@ -730,17 +764,20 @@ enum FourDWriteProXHTML {
                     if (table?.rows.count ?? 0) < InspectorPagePreview.maximumRows { table?.row = [] }
                     else { clipped = true }
                 }
-                if name == "td" || name == "th", let count = table?.row?.count, table?.cell == nil {
-                    if count < InspectorPagePreview.maximumColumns, remainingCells > 0 {
-                        table?.cell = Text()
-                        remainingCells -= 1
-                    } else { clipped = true }
+                if name == "td" || name == "th", table?.cell == nil {
+                    let columnSpan = max(1, Int(attributes["colspan"] ?? "") ?? 1)
+                    let rowSpan = max(0, Int(attributes["rowspan"] ?? "") ?? 1)
+                    if let allocation = table?.beginCell(columnSpan: columnSpan, rowSpan: rowSpan,
+                                                         available: remainingCells) {
+                        remainingCells -= allocation.used
+                        clipped = clipped || allocation.clipped
+                    }
                 }
                 if Self.paragraphs.contains(name) || name == "br" { table?.cell?.newline() }
                 return
             }
 
-            let breaks = breaks(for: name, classes: classes, id: id, inline: inline)
+            let breaks = breaks(for: name, classes: classes, id: attributes["id"], inline: inline)
             if breaks.before == true { requestBreak() }
             if breaks.after == true { breakAfterDepths.insert(depth) }
             if Self.paragraphs.contains(name) || name == "table" {
@@ -761,12 +798,14 @@ enum FourDWriteProXHTML {
                 return
             }
             if let tableDepth = table?.depth {
-                if name == "td" || name == "th", let cell = table?.cell {
-                    table?.row?.append(cell.value)
+                if name == "td" || name == "th", let cell = table?.cell, let column = table?.column {
+                    table?.row?[column] = cell.value
                     table?.cell = nil
-                } else if name == "tr", let row = table?.row {
-                    if !row.isEmpty { table?.rows.append(row) }
-                    table?.row = nil
+                } else if name == "tr", let allocation = table?.finishRow(available: remainingCells) {
+                    remainingCells -= allocation.used
+                    clipped = clipped || allocation.clipped
+                } else if name == "thead" || name == "tbody" || name == "tfoot" {
+                    table?.endRowGroup()
                 } else if name == "table", tableDepth == depth {
                     if let rows = table?.rows, !rows.isEmpty { appendBlock(.init(rows: rows)) }
                     table = nil

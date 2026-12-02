@@ -52,16 +52,37 @@ abgesicherten Schreibwege wie in der Mac-App bearbeitet.
 
 ## Updates und Rückkehr zur vorigen Version
 
-Die App prüft auf Wunsch GitHub Releases. Ein Linux-Release benötigt das signierte
-AppImage und `linux-updates.json`. Downloads werden vor dem Paketwechsel mit dem
-fest eingebetteten Schlüssel geprüft. Die neue Datei wird im selben Verzeichnis
-vollständig geschrieben und dann atomar eingesetzt. Während Dateioperationen ist
+Die App prüft ab 0.54.29 täglich den eigenen Linux-Kanal. Die Einstellung
+„Automatisch nach Updates suchen“ lässt sich abschalten. Der Kanal
+`linux-stable` liefert `linux-feed.json`. Das mit dem vorhandenen
+Tauri-Schlüssel signierte Manifest bindet Produkt, Architektur, Pakettyp,
+Version, Adresse, Größe, SHA-256 und AppImage-Signatur an die Freigabe.
+Die App prüft diese Angaben vor der Installation. Die neue Datei wird nach
+Zustimmung im selben Verzeichnis vollständig geschrieben und atomar eingesetzt.
+Während Dateioperationen ist
 der Wechsel gesperrt. Offene Bearbeitungen bleiben bis zum regulären Beenden im
 laufenden Prozess; Schließen fragt nach ungespeicherten Änderungen.
 
 Die bisherige Datei bleibt als `TagExplosion.previous.AppImage` erhalten und kann
 bei Startproblemen direkt geöffnet werden. Eine automatische Erkennung beliebiger
 Startprobleme mit anschließendem Rollback findet nicht statt.
+
+### Linux-Feed veröffentlichen und Altversionen erreichen
+
+`./release.sh --linux` erzeugt neben `linux-updates.json` für bestehende
+Clients das signierte `linux-feed.json`. Den Feed veröffentlichen, sobald die
+im Manifest verlinkte Paketdatei und alle Quellen im Versionsrelease verfügbar
+sind. Dafür `linux-feed.json` in das getrennte GitHub-Release mit Tag
+`linux-stable` übernehmen. Dieses Release ohne „Latest“-Marker führen.
+
+Bis ältere Installationen das Brückenrelease erhalten haben, muss GitHubs
+„Latest“ weiterhin ein vollständiges Linux-Release mit `linux-updates.json`
+bezeichnen. macOS liefert Updates unabhängig davon über Sparkle. Das
+Brückenrelease muss mit dem bereits in Altversionen eingebauten Schlüssel
+signiert werden. Schlüssel und Zugangsdaten verschlüsselt sichern und eine
+Wiederherstellung durch eine Testsignatur gegen diesen öffentlichen Schlüssel
+belegen. Bei dauerhaftem Schlüsselverlust ist für bisherige Clients eine
+authentisierte manuelle Neuinstallation erforderlich.
 
 ## Unterschiede zu macOS
 
@@ -111,6 +132,17 @@ Ein relativer Schlüsselpfad bezieht sich auf das Arbeitsverzeichnis beim
 Aufruf. Die Schlüsseldatei wird separat und ausschließlich lesend in den
 Container eingebunden. Debug-, unsignierte und reine Bauten ohne Paket erhalten keinen
 Signierschlüssel.
+
+Für `Tests/Linux/update_smoke.py` ein Debug-AppImage als Ausgangsversion und
+zwei mit demselben Testschlüssel signierte Feeds verwenden. Den öffentlichen
+Testschlüssel beim Debug-Bau in `Linux/tauri.conf.json` und `Linux/updates.pub`
+setzen. `Tests/Linux/make_update_probe.py` bündelt den Debug-Host in einem
+vorbereiteten AppImage. `--feed` bietet die
+tatsächliche Paketversion an. Für `--wrong-version-feed` dieselbe Nutzlast mit
+einer anderen, gegenüber der Ausgangsversion neueren Version und entsprechend
+angepasster Download-URL neu signieren. Größe, SHA-256 und Paketsignatur bleiben
+identisch. Der Test bestätigt diese Angebotsversion und prüft die Ablehnung
+anhand der internen Paketversion. Die Testfeeds bleiben lokal.
 
 Die Browseroberfläche verwendet lokale JavaScript-Module ohne separaten
 Frontend-Bundler. Übersetzungen werden aus dem gemeinsamen String-Catalog

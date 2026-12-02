@@ -16,6 +16,27 @@ enum InspectorZip {
         }
     }
 
+    static func verifiedEntries(in archive: Archive, source: InspectorSource,
+                                cancellation: ExternalToolRunner.Cancellation?) throws -> [Entry] {
+        let expected: UInt64
+        switch source {
+        case .file(let url):
+            expected = try ZipContainer.declaredEntryCount(at: url, limit: openEntryLimit, cancellation: cancellation)
+        case .embedded(let name, let data):
+            expected = try ZipContainer.declaredEntryCount(in: data, path: name, limit: openEntryLimit,
+                                                            cancellation: cancellation)
+        }
+        var entries: [Entry] = []
+        for entry in archive {
+            try Task.checkCancellation()
+            try cancellation?.check()
+            guard entries.count < expected else { throw InspectorError.unsupportedFormat }
+            entries.append(entry)
+        }
+        guard entries.count == expected else { throw InspectorError.unsupportedFormat }
+        return entries
+    }
+
     static func safePath(_ path: String) -> Bool {
         let parts = path.split(separator: "/", omittingEmptySubsequences: false)
         return !path.isEmpty && path.utf8.count <= 1024 && !path.contains("\\")

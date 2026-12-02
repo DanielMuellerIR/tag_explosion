@@ -24,12 +24,13 @@ struct Export: ParsableCommand {
         // Nur archivierbare Medienarten zählen und exportieren — sonst
         // meldete "OK n file(s)" auch Dateien, die das Archiv überspringt
         // (E-Rechnungen sind reine Anzeige).
-        let files = MediaFormats.expandMediaFiles(urls).filter {
-            MediaFormats.isArchivable(url: $0)
-        }
+        let candidates = MediaFormats.expandDetectedFiles(urls).files
+        let files = candidates.filter {
+            $0.format.allowsArchiving && MediaFormats.isArchivable(url: $0.url)
+        }.map(\.url)
         guard !files.isEmpty else {
-            throw ValidationError(
-                "No archivable media files found (e-invoices are display-only).")
+            let note = candidates.contains { $0.format.kind == .invoice } ? " (e-invoices are display-only)" : ""
+            throw ValidationError("No archivable media files found\(note).")
         }
         let jsonURL = URL(fileURLWithPath: output)
         do {

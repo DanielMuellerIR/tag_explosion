@@ -89,6 +89,58 @@ struct ContentDetectionCommandTests {
         let contentTitle = (content["core"] as? [String: Any])?["title"] as? String
         let directTitle = (direct["core"] as? [String: Any])?["title"] as? String
         #expect(contentTitle != nil && contentTitle == directTitle)
+
+        let mobi = directory.appendingPathComponent("buch.mobi")
+        try FileManager.default.copyItem(at: source, to: mobi)
+        let change = try runTagx(arguments: ["ebook", "set", mobi.path, "--title", "KF8-Test", "--no-backup"])
+        #expect(change.status == 0, Comment(rawValue: change.stderr))
+        let updated = try runTagx(arguments: ["ebook", mobi.path, "--json"])
+        #expect(updated.status == 0 && updated.stdout.contains("KF8-Test"), Comment(rawValue: updated.stderr))
+    }
+
+    @Test("Show lehnt leere Medien ab und zeigt erkannte Anzeigeformate")
+    func showRequiresRecognizedMedia() throws {
+        let directory = try workspace()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let empty = directory.appendingPathComponent("unvollstaendig.mkv")
+        try Data().write(to: empty)
+        let rejected = try runTagx(arguments: ["show", empty.path, "--json"])
+        #expect(rejected.status == 1 && rejected.stdout.isEmpty)
+        guard (try? MediaInfoReader.locateExecutable()) != nil else { return }
+        let displayed = try runTagx(arguments: ["show", try TagxFixtures.url("sample.au").path, "--json"])
+        #expect(displayed.status == 0 && displayed.stdout.contains("\"readOnly\" : true"))
+    }
+
+    @Test("Check und Umbenennungsvorschau verwenden den erkannten Dokumenttyp")
+    func checksAndPreviewsRenaming() throws {
+        let directory = try workspace()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("dokument.bin")
+        try FileManager.default.copyItem(at: TagxFixtures.url("doc.docx"), to: url)
+        let checked = try runTagx(arguments: ["check", url.path, "--json"])
+        #expect(checked.status == 0 && !checked.stdout.contains("unreadable"))
+        let args = ["rename", url.path, "--pattern", "%{title}", "--json"]
+        let preview = try runTagx(arguments: args)
+        #expect(preview.status == 0 && preview.stdout.contains("Testdokument.bin"))
+        let rejected = try runTagx(arguments: args + ["--apply"])
+        #expect(rejected.status == 1 && rejected.stderr.contains("read-only"))
+    }
+
+    @Test("Ein widersprüchlicher Symlink wird auch zusammen mit dem Original vom Export ausgeschlossen")
+    func exportKeepsAliasProtection() throws {
+        let directory = try workspace()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let source = directory.appendingPathComponent("ton.mp3")
+        let alias = directory.appendingPathComponent("ton.jpg")
+        let archive = directory.appendingPathComponent("tags.json")
+        try FileManager.default.copyItem(at: TagxFixtures.url("sample.mp3"), to: source)
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: source)
+        for paths in [[alias.path], [source.path, alias.path]] {
+            let rejected = try runTagx(arguments: ["export", "--output", archive.path] + paths)
+            #expect(rejected.status != 0 && !FileManager.default.fileExists(atPath: archive.path))
+        }
+        let exported = try runTagx(arguments: ["export", "--output", archive.path, source.path])
+        #expect(exported.status == 0 && FileManager.default.fileExists(atPath: archive.path))
     }
 
     private func workspace() throws -> URL {

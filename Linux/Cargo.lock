@@ -3866,12 +3866,17 @@ dependencies = [
 
 [[package]]
 name = "tag-explosion-linux"
-version = "0.54.28"
+version = "0.54.30"
 dependencies = [
+ "base64 0.23.1",
  "keyring",
  "libc",
+ "minisign-verify",
+ "reqwest",
+ "rustls",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",

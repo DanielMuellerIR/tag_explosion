@@ -119,6 +119,26 @@ struct FourDWriteProPagePreviewTests {
         }
     }
 
+    @Test("Zusammengeführte Zellen erhalten die Spaltenposition der Werte")
+    func preservesTableSpans() throws {
+        let data = document(body: """
+            <table><tbody>
+              <tr><th>Artikel</th><th>Menge</th><th>Preis</th></tr>
+              <tr><td colspan="2" rowspan="2">Set</td><td>12 Euro</td></tr>
+              <tr><td>18 Euro</td></tr>
+              <tr><td rowspan="0">Einzelstück</td><td>1</td><td>7 Euro</td></tr>
+              <tr><td>2</td><td>14 Euro</td></tr>
+            </tbody><tbody>
+              <tr><td>Neuer Artikel</td><td>1</td><td>3 Euro</td></tr>
+            </tbody></table>
+            """)
+        let preview = try FourDWriteProXHTML.pagePreview(data, cancellation: nil)
+        let rows = preview.pages.flatMap(\.blocks).flatMap { $0.rows ?? [] }
+        #expect(rows == [["Artikel", "Menge", "Preis"], ["Set", "", "12 Euro"], ["", "", "18 Euro"],
+                         ["Einzelstück", "1", "7 Euro"], ["", "2", "14 Euro"], ["Neuer Artikel", "1", "3 Euro"]])
+        #expect(!preview.isTruncated)
+    }
+
     @Test("ZIP-Vorschau wird über die Sitzung geladen und verwirft veraltete Quellen")
     func archiveSession() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

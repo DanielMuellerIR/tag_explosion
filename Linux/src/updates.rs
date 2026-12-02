@@ -1,25 +1,25 @@
-use crate::{engine::Engine, localization::text};
+use crate::{
+    engine::Engine,
+    localization::text,
+    update_feed::{self, Offer, FEED},
+};
 use serde_json::{json, Value};
 use std::{
+    collections::HashMap,
     fs::{self, File, OpenOptions},
     io::Write,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::Duration,
 };
-use tauri::{Emitter, State, WebviewWindow};
-use tauri_plugin_updater::{Update, UpdaterExt};
-
-const FEED: &str =
-    "https://github.com/DanielMuellerIR/tag_explosion/releases/latest/download/linux-updates.json";
+use tauri::{Emitter, Manager, State, WebviewWindow};
 #[derive(Clone, Default)]
 pub struct Updates {
     inner: Arc<Mutex<UpdateState>>,
 }
 #[derive(Default)]
 struct UpdateState {
-    pending: Option<Update>,
-    owner: Option<String>,
+    pending: HashMap<String, Offer>,
     busy: bool,
 }
 
@@ -62,37 +62,33 @@ pub async fn check_update(
         .ok()
         .filter(|value| value.starts_with("http://127.0.0.1:"))
         .unwrap_or_else(|| FEED.into());
+    #[cfg(debug_assertions)]
+    let feed = feed.as_str();
     #[cfg(not(debug_assertions))]
-    let feed = FEED;
-    let updater = window
-        .updater_builder()
-        .target("linux-x86_64-appimage")
-        .timeout(Duration::from_secs(30))
-        .endpoints(vec![feed.parse().map_err(|_| {
-            text("Ungültiger Updatekanal", "Invalid update channel")
-        })?])
-        .map_err(|_| text("Ungültiger Updatekanal", "Invalid update channel"))?
-        .build()
-        .map_err(|_| {
-            text(
-                "Updatekanal ist nicht konfiguriert",
-                "The update channel is not configured",
-            )
-        })?;
-    let found = updater.check().await.map_err(|_| text(
-        "Der Linux-Updatekanal ist derzeit nicht erreichbar. Internetverbindung und veröffentlichten Linux-Release prüfen.",
-        "The Linux update channel is unavailable. Check your internet connection and the published Linux release.",
-    ))?;
+    let feed: &str = FEED;
+    let current = window.package_info().version.to_string();
+    let found = update_feed::check(feed, update_key(&window)?, &current)
+        .await
+        .map_err(|_| text(
+            "Der signierte Linux-Updatekanal ist nicht erreichbar oder konnte nicht geprüft werden.",
+            "The signed Linux update channel is unavailable or could not be verified.",
+        ))?;
     let response = found
         .as_ref()
-        .map(|update| json!({"available": true, "version": update.version, "notes": update.body}))
+        .map(|update| json!({"available": true, "version": update.version, "notes": update.notes}))
         .unwrap_or(json!({"available": false}));
     let mut inner = updates
         .inner
         .lock()
         .map_err(|_| update_state_unavailable())?;
-    inner.pending = found;
-    inner.owner = Some(window.label().into());
+    inner
+        .pending
+        .retain(|label, _| window.get_webview_window(label).is_some());
+    if let Some(update) = found {
+        inner.pending.insert(window.label().into(), update);
+    } else {
+        inner.pending.remove(window.label());
+    }
     Ok(response)
 }
 
@@ -122,8 +118,11 @@ pub async fn install_update(
             .inner
             .lock()
             .map_err(|_| update_state_unavailable())?;
-        if inner.owner.as_deref() != Some(window.label())
-            || inner.pending.as_ref().map(|value| value.version.as_str()) != Some(version.as_str())
+        if inner
+            .pending
+            .get(window.label())
+            .map(|value| value.version.as_str())
+            != Some(version.as_str())
         {
             return Err(text(
                 "Die bestätigte Updateversion stimmt nicht mehr mit der geprüften Version überein",
@@ -131,30 +130,25 @@ pub async fn install_update(
             )
             .into());
         }
-        inner.owner = None;
-        inner.pending.take().ok_or(text(
+        let update = inner.pending.remove(window.label()).ok_or(text(
             "Update bitte erneut prüfen",
             "Check for updates again",
-        ))?
+        ))?;
+        inner.pending.clear();
+        update
     };
     let current = std::env::var_os("APPIMAGE").map(PathBuf::from).ok_or(text(
         "Nur ein benutzereigen installiertes AppImage kann sich selbst aktualisieren",
         "Self-updates require an AppImage installed and owned by the current user",
     ))?;
     let progress = window.clone();
-    let mut downloaded = 0_u64;
-    // Tauri prüft die Herausgebersignatur, bevor bytes zurückgegeben wird.
     let bytes = update
-        .download(
-            move |count, total| {
-                downloaded = downloaded.saturating_add(count as u64);
-                let _ = progress.emit(
-                    "update-progress",
-                    json!({"downloaded": downloaded, "total": total}),
-                );
-            },
-            || {},
-        )
+        .download(update_key(&window)?, move |downloaded, total| {
+            let _ = progress.emit(
+                "update-progress",
+                json!({"downloaded": downloaded, "total": total}),
+            );
+        })
         .await
         .map_err(|_| text(
             "Download oder Signaturprüfung fehlgeschlagen. Die installierte Version bleibt erhalten.",
@@ -180,6 +174,16 @@ pub async fn install_update(
     )
     .await
     .map_err(|_| installation_interrupted())?
+}
+
+fn update_key(window: &WebviewWindow) -> Result<&str, String> {
+    window
+        .config()
+        .plugins
+        .0
+        .get("updater")
+        .and_then(|config| config["pubkey"].as_str())
+        .ok_or_else(|| text("Updateschlüssel fehlt", "Update key is missing").into())
 }
 
 fn installation_interrupted() -> &'static str {

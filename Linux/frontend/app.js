@@ -193,6 +193,9 @@ async function openFromDialog(purpose) {
   await openFiles(await choose(purpose));
 }
 let currentModal = null;
+let pendingAutomaticUpdate = null;
+let manualUpdateInProgress = false;
+let savingSettings = false;
 function dismissDialog() {
   if (currentModal) currentModal(null);
 }
@@ -205,6 +208,7 @@ function modal(title, content, actions = [{ title: "Schließen" }]) {
       if (currentModal === finish) currentModal = null;
       dialog.close();
       resolve(value);
+      scheduleAutomaticUpdate();
     };
     const cancelled = (event) => {
       event.preventDefault();
@@ -268,6 +272,7 @@ async function decisions() {
     updateState(await request("clearAlert"));
     await modal("Hinweis", text);
   }
+  scheduleAutomaticUpdate();
 }
 const renderFileList = createFileList(
   $("file-list"),
@@ -2274,7 +2279,7 @@ async function settings() {
   }
   const automatic = node("input", {
     type: "checkbox",
-    checked: localStorage.getItem("automaticUpdates") === "true",
+    checked: localStorage.getItem("automaticUpdates") !== "false",
   });
   content.append(
     node(
@@ -2301,8 +2306,14 @@ async function settings() {
       { title: "Speichern", value: true, primary: true },
     ])
   ) {
-    preferences = await request("preferences", { values: preferences });
-    localStorage.setItem("automaticUpdates", String(automatic.checked));
+    savingSettings = true;
+    try {
+      preferences = await request("preferences", { values: preferences });
+      localStorage.setItem("automaticUpdates", String(automatic.checked));
+    } finally {
+      savingSettings = false;
+      scheduleAutomaticUpdate();
+    }
   }
 }
 function applyTheme() {
@@ -2311,11 +2322,37 @@ function applyTheme() {
   else document.documentElement.dataset.theme = theme;
 }
 async function updates(automatic = false) {
-  const found = await invoke("check_update");
-  if (!found.available) {
-    if (!automatic) await modal("Updates", t("Diese Version ist aktuell."));
-    return;
+  if (manualUpdateInProgress) return;
+  if (!automatic) manualUpdateInProgress = true;
+  try {
+    const found = await invoke("check_update");
+    if (automatic) {
+      pendingAutomaticUpdate = found.available ? found : null;
+      showPendingAutomaticUpdate();
+    } else {
+      pendingAutomaticUpdate = null;
+      if (found.available) await offerUpdate(found);
+      else await modal("Updates", t("Diese Version ist aktuell."));
+    }
+  } finally {
+    if (!automatic) {
+      manualUpdateInProgress = false;
+      scheduleAutomaticUpdate();
+    }
   }
+}
+function scheduleAutomaticUpdate() {
+  if (pendingAutomaticUpdate) setTimeout(showPendingAutomaticUpdate, 0);
+}
+function showPendingAutomaticUpdate() {
+  if (!pendingAutomaticUpdate || currentModal || closingDecision || manualUpdateInProgress || savingSettings ||
+      state.conflict || state.externalImport || state.staleWrite) return;
+  const found = pendingAutomaticUpdate;
+  pendingAutomaticUpdate = null;
+  if (localStorage.getItem("automaticUpdates") === "false") return;
+  offerUpdate(found, true).catch(error => status(String(error)));
+}
+async function offerUpdate(found, automatic = false) {
   if (
     await modal(
       "Update verfügbar",
@@ -2328,12 +2365,11 @@ async function updates(automatic = false) {
   ) {
     await enqueue(flush);
     await invoke("install_update", { version: found.version });
-    await modal(
-      "Update installiert",
-      t(
-        "Die neue Version wird beim nächsten regulären Start verwendet. Ungespeicherte Änderungen bleiben in dieser Sitzung erhalten.",
-      ),
+    const message = t(
+      "Die neue Version wird beim nächsten regulären Start verwendet. Ungespeicherte Änderungen bleiben in dieser Sitzung erhalten.",
     );
+    if (automatic && (currentModal || closingDecision)) status(message);
+    else await modal("Update installiert", message);
   }
 }
 async function applyCloseResult(result) {
@@ -2375,6 +2411,7 @@ async function close() {
     });
   } finally {
     closingDecision = false;
+    scheduleAutomaticUpdate();
   }
 }
 $("open").onclick = () => openFromDialog().catch(showError);
@@ -2532,7 +2569,7 @@ try {
     const previous = Number(localStorage.getItem("lastUpdateCheck") || 0);
     if (
       nativeWindow.label === "main" &&
-      localStorage.getItem("automaticUpdates") === "true" &&
+      localStorage.getItem("automaticUpdates") !== "false" &&
       Date.now() - previous >= 86400000
     ) {
       localStorage.setItem("lastUpdateCheck", String(Date.now()));

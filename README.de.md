@@ -358,7 +358,7 @@ der Erweiterung vor der Systemvorschau.
 
 ## Installation
 
-Das notarisierte [macOS-DMG 0.54.28](https://github.com/DanielMuellerIR/tag_explosion/releases/tag/v0.54.28) laden, öffnen
+Das notarisierte [macOS-DMG 0.54.30](https://github.com/DanielMuellerIR/tag_explosion/releases/tag/v0.54.30) laden, öffnen
 und `TagExplosion.app` auf den Ordner `Programme` ziehen. Benötigt macOS 14
 oder neuer und Apple Silicon (`arm64`). Es gibt keinen Intel/x86_64- oder
 Universal-Build.

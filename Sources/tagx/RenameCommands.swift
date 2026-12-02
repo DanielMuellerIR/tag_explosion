@@ -26,13 +26,15 @@ private let patternHelp = """
 
 /// Liest die Feldwerte einer Datei passend zu ihrer Medienart.
 func readPatternFields(at url: URL, format: DetectedFormat? = nil) throws -> [String: String] {
-    let format = try format ?? MediaFormats.detect(url)
-    switch format?.kind {
+    guard let format = try format ?? MediaFormats.detect(url) else {
+        throw ValidationError("Not a taggable media file: \(url.path)")
+    }
+    switch format.kind {
     case .audio:
-        return PatternFields.fields(from: try TagFile.read(at: url))
+        return PatternFields.fields(from: try TagFile.read(at: url, format: format))
     case .image:
         return PatternFields.fields(
-            from: try ExifTool.readCoreReading(url: url, includeSidecar: format?.allowsWriting == true).fields)
+            from: try ExifTool.readCoreReading(url: url, includeSidecar: format.allowsWriting).fields)
     case .ebook:
         return PatternFields.fields(
             from: try EbookTool.readSnapshot(url: url, includeCover: false, format: format).value.fields)
@@ -43,8 +45,8 @@ func readPatternFields(at url: URL, format: DetectedFormat? = nil) throws -> [St
         }
     case .document:
         return PatternFields.fields(
-            from: try DocumentTool.readSnapshot(url: url, includeCover: false).value.fields)
-    case .invoice, .playlist, .inspector, nil:
+            from: try DocumentTool.readSnapshot(url: url, includeCover: false, format: format).value.fields)
+    case .invoice, .playlist, .inspector:
         throw ValidationError("Not a taggable media file: \(url.path)")
     }
 }

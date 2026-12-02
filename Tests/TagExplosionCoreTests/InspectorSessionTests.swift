@@ -15,6 +15,7 @@ struct InspectorSessionTests {
 
         var clippedPart: ClippedPart?
         var pagePreview: (@Sendable (ExternalToolRunner.Cancellation?) throws -> InspectorPagePreview?)?
+        var previews: [InspectorTextPreview]? = nil
 
         func supports(_ format: DetectedFormat) -> Bool { format == Self.format }
 
@@ -54,7 +55,7 @@ struct InspectorSessionTests {
             let longCell = String(repeating: "\"\\\u{0001}", count: 2_000)
             let rows = (0..<150).map { [$0.isMultiple(of: 2) ? "ABC" : "XY", String($0), longCell] }
             result.tables = [InspectorTable(id: "rows", title: "Zeilen", columns: ["A", "B", "C"], rows: rows)]
-            result.textPreviews = [InspectorTextPreview(id: "example", title: "Probe", text: "abcdef")]
+            result.textPreviews = previews ?? [InspectorTextPreview(id: "example", title: "Probe", text: "abcdef")]
             let item = InspectorEmbeddedItem(memberID: "sub/../member", displayName: "Mitglied",
                                              formatID: "fixture", byteSize: 1)
             result.members = [InspectorMember(item: item, format: Self.format) { _, allow in
@@ -123,6 +124,22 @@ struct InspectorSessionTests {
             try Data("neuer Stand".utf8).write(to: url, options: .atomic)
             #expect(throws: InspectorError.stale) { try child.page("rows") }
             #expect(throws: InspectorError.stale) { try root.child(id) }
+        }
+    }
+
+    @Test("Eine lange Synopsis verdrängt spätere Kapiteltexte nicht")
+    func sharesTextBudget() throws {
+        let long = String(repeating: "S", count: 8_000)
+        let chapter = "Inhalt des Kapitels"
+        let previews = [InspectorTextPreview(id: "synopsis", title: "Synopsis", text: long),
+                        InspectorTextPreview(id: "chapters", title: "Kapitel", text: chapter)]
+        try inspect(provider: FixtureProvider(previews: previews)) { _, session in
+            let document = try session.document()
+            #expect(document.textPreviews.map(\.id) == ["synopsis", "chapters"])
+            #expect(document.textPreviews[0].isTruncated)
+            #expect(document.textPreviews[1].text == chapter && !document.textPreviews[1].isTruncated)
+            #expect(document.textPreviews.map { $0.text.count }.reduce(0, +) == InspectorLimits.defaultTextCharacters)
+            #expect(try session.document(maxText: 0).textPreviews.allSatisfy { $0.text.isEmpty && $0.isTruncated })
         }
     }
 

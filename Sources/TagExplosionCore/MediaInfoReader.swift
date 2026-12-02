@@ -27,6 +27,12 @@ public struct MediaInfoReport: Sendable, Codable, Equatable {
         self.tracks = tracks
         self.text = text
     }
+
+    package var hasRecognizedFormat: Bool {
+        tracks.contains { track in
+            track.fields.contains { $0.key == "Format" && !$0.value.isEmpty }
+        }
+    }
 }
 
 /// Führt `mediainfo` aus und parst dessen JSON- und Textausgabe.

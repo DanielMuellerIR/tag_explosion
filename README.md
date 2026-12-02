@@ -347,7 +347,7 @@ does not guarantee that Quick Look will choose it over a system preview.
 ## Installation
 
 Download the notarized DMG from the
-[macOS 0.54.28 release](https://github.com/DanielMuellerIR/tag_explosion/releases/tag/v0.54.28), open it, and drag `TagExplosion.app` onto the
+[macOS 0.54.30 release](https://github.com/DanielMuellerIR/tag_explosion/releases/tag/v0.54.30), open it, and drag `TagExplosion.app` onto the
 `Applications` folder. `TagExplosion.app` is Apple-Silicon-only (`arm64`) and
 requires macOS 14 or later. There is no Intel/x86_64 or universal build.
 

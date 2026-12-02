@@ -149,6 +149,41 @@ struct BamDocumentInspectorTests {
         }
     }
 
+    @Test("Ein langer BAM-Textlauf erhält seine kurzen Absätze und den späteren Seitenumbruch")
+    func preservesLongRunWithShortParagraphs() throws {
+        let paragraphs = (1...24).map { "Absatz \($0) " + String(repeating: "Wort ", count: 37) }
+        let text = paragraphs.joined(separator: "\n") + "\u{000C}Text nach dem Seitenumbruch"
+        #expect(text.utf8.count > InspectorPagePreview.maximumBlockBytes)
+        let bytes = try JSONSerialization.data(withJSONObject: [
+            "format": "BAM-Dokument", "version": 1,
+            "document": ["runs": [["text": text]]], "values": []
+        ])
+        try withFile("text.bamdoc", bytes) { url in
+            let preview = try #require(try InspectorSession.open(url: url).pagePreview())
+            #expect(!preview.isTruncated)
+            #expect(preview.pages.flatMap(\.blocks).compactMap(\.text) == paragraphs + ["Text nach dem Seitenumbruch"])
+            #expect(preview.pages.last?.blocks.first?.text == "Text nach dem Seitenumbruch")
+        }
+    }
+
+    @Test("Ein langer BAM-Textlauf nach einem frühen Umbruch verdrängt den ersten Seitenkopf nicht")
+    func keepsFirstPageBandWithLongRun() throws {
+        let text = "Erste Seite\u{000C}" + String(repeating: "Fortsetzung ", count: 5_000)
+        let document: [String: Any] = [
+            "runs": [["text": text]],
+            "pageBands": [["kind": "firstHeader", "runs": [["text": "Briefkopf"]]]]
+        ]
+        let bytes = try JSONSerialization.data(withJSONObject: [
+            "format": "BAM-Dokument", "version": 1, "document": document, "values": []
+        ])
+        try withFile("lang.bamdoc", bytes) { url in
+            let preview = try #require(try InspectorSession.open(url: url).pagePreview())
+            #expect(preview.isTruncated)
+            #expect(preview.pages.first?.header == "Briefkopf")
+            #expect(preview.pages.first?.blocks.first?.text == "Erste Seite")
+        }
+    }
+
     @Test("Leere Blätter und fortlaufende Abschnitte behalten die Reihenfolge der Seitenbänder")
     func preservesBlankPagesAndFollowingBand() throws {
         let document: [String: Any] = [

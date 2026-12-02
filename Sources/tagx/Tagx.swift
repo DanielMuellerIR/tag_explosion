@@ -122,7 +122,10 @@ struct Show: ParsableCommand {
             do {
                 data = try TagFile.read(at: url, format: format)
             } catch {
-                guard MediaFormats.toleratesMissingTagReader(url, format: format) else { throw error }
+                guard MediaFormats.toleratesMissingTagReader(url, format: format),
+                      (try? MediaInfoReader.read(url: url, output: .json).hasRecognizedFormat) == true else {
+                    throw error
+                }
                 data = TagData(properties: [], artworks: [], audio: nil, isReadOnly: true)
             }
             let report = FileReport(
@@ -424,9 +427,7 @@ struct Info: ParsableCommand {
         let detected = try MediaFormats.detect(url)
         let output: MediaInfoReader.Output = json ? .json : (detected == nil ? .both : .text)
         let report = try MediaInfoReader.read(url: url, output: output)
-        if detected == nil, !report.tracks.contains(where: {
-            $0.fields.contains { $0.key == "Format" && !$0.value.isEmpty }
-        }) {
+        if detected == nil, !report.hasRecognizedFormat {
             throw TagError.cannotOpen(path: url.path)
         }
         if json {

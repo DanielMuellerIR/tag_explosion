@@ -11,6 +11,23 @@ jeder Entscheidung steht im jeweiligen Commit.
 Die Versionsabschnitte dokumentieren Quellstände. Veröffentlichte Builds und
 ihre Plattformen stehen unter [Releases](https://github.com/DanielMuellerIR/tag_explosion/releases).
 
+## 0.54.30 — 2026-12-02
+
+- Automatische Linux-Updateangebote warten, bis der offene Dialog beendet ist.
+  Zeitüberschreitungen bei der Inspektion sperren nachfolgende Schreibbefehle nicht.
+- Die CLI prüft erkannte Formate auch bei abweichender Endung, meldet
+  unlesbare Medien als Fehler und schützt falsch benannte Symlinks beim
+  Tag-Export. KF8-Dateien mit `.mobi` bleiben bearbeitbar.
+- Der Inspektor erkennt unvollständige ZIP-Inventare und liest lange
+  Unicode-Namen aus GNU-TAR. Vorschauen erhalten BAM-Textumbrüche,
+  die Zuordnung zusammengeführter Tabellenspalten und Kapiteltexte neben
+  langen Zusammenfassungen.
+
+## 0.54.29 — 2026-12-02
+
+- Linux prüft einen eigenen signierten Updatekanal. Vor dem Paketwechsel
+  müssen Herausgebersignatur, Größe, Prüfsumme und Paketidentität stimmen.
+
 ## 0.54.28 — 2026-12-02
 
 - Loses 4D-Write-Pro-XHTML öffnet beim direkten Auswählen mit passender,

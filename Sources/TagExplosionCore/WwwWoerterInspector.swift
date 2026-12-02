@@ -62,7 +62,8 @@ struct WwwWoerterInspector: InspectorProvider {
         var tables: [String: JSONLPage] = [:]
         var omittedTables = Set<String>()
 
-        try Self.scan(source, transport: transport, cancellation: cancellation) { path, size, read, consume in
+        try Self.scan(source, transport: transport, verifyInventory: true,
+                      cancellation: cancellation) { path, size, read, consume in
             if path == Self.manifestPath {
                 manifest = try Self.manifest(from: read(Self.manifestLimit))
             } else if path == Self.summaryPath || path == Self.markdownPath {
@@ -127,15 +128,18 @@ struct WwwWoerterInspector: InspectorProvider {
         }
     }
 
-    private static func scan(_ source: InspectorSource, transport: Transport,
+    private static func scan(_ source: InspectorSource, transport: Transport, verifyInventory: Bool = false,
                              cancellation: ExternalToolRunner.Cancellation?,
                              visit: (String, Int, ReadMember, ConsumeMember) throws -> Bool) throws {
         switch transport {
         case .zip:
             try requireZipSize(source)
             let archive = try InspectorZip.open(source)
+            let entries = verifyInventory
+                ? try AnySequence(InspectorZip.verifiedEntries(in: archive, source: source, cancellation: cancellation))
+                : AnySequence(archive)
             var seen = Set<String>()
-            for (index, entry) in archive.enumerated() {
+            for (index, entry) in entries.enumerated() {
                 try Task.checkCancellation()
                 try cancellation?.check()
                 guard index < InspectorZip.openEntryLimit else { throw InspectorError.limitExceeded }

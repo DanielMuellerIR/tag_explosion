@@ -8,6 +8,9 @@ class Element {
   append(...items) { this.children.push(...items); }
   replaceChildren(...items) { this.children = items; }
   addEventListener(name, fn) { this.events[name] = fn; }
+  removeEventListener(name) { delete this.events[name]; }
+  showModal() { this.open = true; }
+  close() { this.open = false; }
   setAttribute(name, value) { this[name] = value; }
   removeAttribute(name) { delete this[name]; }
   querySelector() { return new Element('strong'); }
@@ -175,6 +178,7 @@ for (const confirmed of [false, true]) {
   let calls = 0;
   Object.assign(context, {
     closingDecision: false, technicalLoading: false, operations: 0,
+    scheduleAutomaticUpdate() {},
     decisions: async () => { context.state = clean; },
     modal: async title => { assert.equal(title, 'Änderungen verwerfen?'); return confirmed; },
     invoke: async (method, params) => {
@@ -190,6 +194,58 @@ for (const confirmed of [false, true]) {
   assert.equal(calls, confirmed ? 3 : 2);
   assert.equal(context.state, clean);
   assert.equal(context.closingDecision, false);
+}
+{
+  const callbacks = [];
+  const scheduled = () => { for (const callback of callbacks.splice(0)) callback(); };
+  const preference = new Map();
+  const check = deferred();
+  Object.assign(context, {
+    currentModal: null, pendingAutomaticUpdate: null, manualUpdateInProgress: false,
+    closingDecision: false, savingSettings: false, state: {},
+    localStorage: { getItem: key => preference.get(key) },
+    setTimeout: callback => callbacks.push(callback),
+    invoke: method => { assert.equal(method, 'check_update'); return check.promise; },
+  });
+  for (const name of ['dismissDialog', 'modal', 'scheduleAutomaticUpdate', 'showPendingAutomaticUpdate'])
+    vm.runInContext(functionText(name), context);
+  for (const name of ['updates', 'offerUpdate'])
+    vm.runInContext('async ' + functionText(name), context);
+  const dialog = context.$('dialog');
+  const title = () => context.$('dialog-title').textContent;
+  const automatic = context.updates(true);
+  const settings = context.modal('Einstellungen', 'Entwurf');
+  check.resolve({ available: true, version: '0.55.0' });
+  await automatic;
+  assert.equal(title(), 'Einstellungen');
+  context.$('dialog-actions').children[0].events.click({});
+  assert.equal(await settings, 0);
+  const next = context.modal('Folgedialog', 'Entscheidung');
+  scheduled();
+  assert.equal(title(), 'Folgedialog');
+  context.dismissDialog();
+  await next;
+  scheduled();
+  assert.equal(dialog.open, true);
+  assert.equal(title(), 'Update verfügbar');
+  context.dismissDialog();
+  scheduled();
+  assert.equal(dialog.open, false);
+
+  const disabling = context.modal('Einstellungen', 'Automatische Updates abschalten');
+  await context.updates(true);
+  context.savingSettings = true;
+  context.dismissDialog();
+  await disabling;
+  scheduled();
+  assert.equal(dialog.open, false);
+  assert.equal(context.pendingAutomaticUpdate.version, '0.55.0');
+  preference.set('automaticUpdates', 'false');
+  context.savingSettings = false;
+  context.scheduleAutomaticUpdate();
+  scheduled();
+  assert.equal(dialog.open, false);
+  assert.equal(context.pendingAutomaticUpdate, null);
 }
 {
   const editor = context.$('editor');

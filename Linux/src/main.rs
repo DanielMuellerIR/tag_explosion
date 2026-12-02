@@ -3,6 +3,7 @@ mod engine;
 mod file_args;
 mod localization;
 mod menus;
+mod update_feed;
 mod updates;
 
 use engine::Engine;

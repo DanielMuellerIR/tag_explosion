@@ -82,7 +82,7 @@ enum InspectorTar {
                 guard directory || header.type == 0 || header.type == 48 else {
                     throw InspectorError.unsupportedFormat
                 }
-                let path = try Self.normalizedPath(extendedName ?? header.path, directory: directory)
+                let path = try Self.normalizedPath(extendedName ?? header.path(), directory: directory)
                 extendedName = nil
                 extendedSize = nil
                 pendingExtension = false
@@ -187,7 +187,8 @@ enum InspectorTar {
     }
 
     private struct Header {
-        let path: String
+        private let nameBytes: Data
+        private let prefixBytes: Data
         let size: Int
         let type: UInt8
 
@@ -200,9 +201,15 @@ enum InspectorTar {
             guard checksum == sum, posix || gnu else { throw InspectorError.unsupportedFormat }
             size = try Self.size(bytes[124..<136])
             type = bytes[156]
-            let name = try Reader.terminatedUTF8(bytes[..<100])
-            let prefix = posix ? try Reader.terminatedUTF8(bytes[345..<500]) : ""
-            path = prefix.isEmpty ? name : prefix + "/" + name
+            nameBytes = bytes[..<100]
+            prefixBytes = posix ? bytes[345..<500] : Data()
+        }
+
+        func path() throws -> String {
+            // Ein Langname kann im alten Feld mitten in UTF-8 abgeschnitten sein.
+            let name = try Reader.terminatedUTF8(nameBytes)
+            let prefix = try Reader.terminatedUTF8(prefixBytes)
+            return prefix.isEmpty ? name : prefix + "/" + name
         }
 
         private static func size(_ bytes: Data.SubSequence) throws -> Int {
