@@ -389,6 +389,18 @@ struct MacLookupProxyTests {
         #expect(String(decoding: response.body, as: UTF8.self) == "|application/json")
     }
 
+    @Test("Ein leerer oder nur aus Leerraum bestehender Redirect wird nicht verfolgt",
+          arguments: ["empty-redirect", "blank-redirect"])
+    func systemTransportRedirectWithoutTarget(_ path: String) async throws {
+        let server = try LookupLoopbackServer()
+        defer { server.stop() }
+        let response = try await CurlLookupHTTP.send(LookupHTTPRequest(url: server.url(path))) { _, _ in
+            throw MacLookupProxy.Failure.requiresSystemTransport
+        }
+        #expect(response.statusCode == 302)
+        #expect(String(decoding: response.body, as: UTF8.self) == "redirect")
+    }
+
     @Test("Die PAC-Auflösung hat ein Zeitlimit")
     func pendingPAC() throws {
         let server = try LookupLoopbackServer()
@@ -498,6 +510,10 @@ private struct LookupLoopbackServer {
                     self.reply(302, b"redirect", Location="/headers")
                 elif self.path == "/finite-cross-origin":
                     self.reply(302, b"redirect", Location=f"http://127.0.0.1:{target.server_port}/headers")
+                elif self.path == "/empty-redirect":
+                    self.reply(302, b"redirect", Location="")
+                elif self.path == "/blank-redirect":
+                    self.reply(302, b"redirect", Location="   ")
                 elif self.path == "/redirect-loop":
                     self.reply(302, b"redirect", Location="/redirect-loop")
                 elif self.path == "/auth-required":

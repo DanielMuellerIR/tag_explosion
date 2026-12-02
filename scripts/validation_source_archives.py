@@ -75,7 +75,15 @@ def deduplicate(directory):
             if path.samefile(previous):
                 continue
             linked = Path(temp) / "shared.zip"
-            os.link(previous, linked)
+            try:
+                os.link(previous, linked)
+            except OSError as error:
+                if error.errno == errno.EMLINK:
+                    seen[key] = path
+                    continue
+                if error.errno in (errno.ENOTSUP, errno.EPERM):
+                    return
+                raise
             os.replace(linked, path)
 
 

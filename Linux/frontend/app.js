@@ -153,12 +153,13 @@ async function act(method, params = {}, reload = true) {
       result = await request(method, params);
     } finally {
       operations--;
-      if (!result) {
+      const next = Array.isArray(result?.entries) ? result : result?.state;
+      if (Array.isArray(next?.entries)) updateState(next);
+      else {
         try { await refresh(); }
         catch { $("cancel").hidden = !state.busy && !state.loading && !operations; }
       }
     }
-    if (result && Array.isArray(result.entries)) updateState(result);
     await decisions();
     if (reload) await renderSelection();
     return result;
@@ -2284,6 +2285,21 @@ async function updates(automatic = false) {
     );
   }
 }
+async function applyCloseResult(result) {
+  if (result.recovery) {
+    const confirmed = await modal(
+      "Änderungen verwerfen?",
+      t("Ungespeicherte Änderungen werden verworfen."),
+      [
+        { title: "Abbrechen", value: false },
+        { title: "Verwerfen", value: true, danger: true },
+      ],
+    );
+    if (confirmed) await invoke("close_window", { discard: true });
+    return;
+  }
+  if (!result.closed && result.state) updateState(result.state);
+}
 async function close() {
   if (closingDecision) return;
   closingDecision = true;
@@ -2298,24 +2314,11 @@ async function close() {
         if (!result.recovery) throw error;
       }
       result ??= await invoke("close_window");
-      if (result.recovery) {
-        const confirmed = await modal(
-          "Änderungen verwerfen?",
-          t("Ungespeicherte Änderungen werden verworfen."),
-          [
-            { title: "Abbrechen", value: false },
-            { title: "Verwerfen", value: true, danger: true },
-          ],
-        );
-        if (confirmed) await invoke("close_window", { discard: true });
-        return;
-      }
-      if (!result.closed) {
-        updateState(result.state);
+      await applyCloseResult(result);
+      if (!result.closed && !result.recovery && result.state) {
         await decisions();
         if (!state.dirty && !state.conflict) {
-          const next = await invoke("close_window");
-          if (!next.closed) updateState(next.state);
+          await applyCloseResult(await invoke("close_window"));
         }
       }
     });

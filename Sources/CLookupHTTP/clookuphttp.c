@@ -114,6 +114,7 @@ int tagx_lookup_perform(const tagx_lookup_transfer *transfer, long *status, bool
              * und TLS auf null. Danach könnte der Dienst den Auftrag haben. */
             curl_off_t pretransfer = 0;
             const bool timed_out_before_request = result == CURLE_OPERATION_TIMEDOUT
+                && (connect_status == 0 || connect_status == 200)
                 && curl_easy_getinfo(curl, CURLINFO_PRETRANSFER_TIME_T, &pretransfer) == CURLE_OK
                 && pretransfer == 0;
             *can_try_next_proxy = connect_status == 502 || connect_status == 503 || connect_status == 504

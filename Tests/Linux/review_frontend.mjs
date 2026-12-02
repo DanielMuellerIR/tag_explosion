@@ -139,4 +139,55 @@ for (const reject of [false, true]) {
   assert.equal(applied, false);
 }
 assert.equal(failures, 0);
+
+for (const name of ['act', 'refresh', 'applyCloseResult', 'close']) {
+  vm.runInContext('async ' + functionText(name), context);
+}
+vm.runInContext(functionText('updateState'), context);
+{
+  const initial = { entries: [], selection: [], total: 0, revision: 1 };
+  const parsed = { ...initial, revision: 2, dirty: true };
+  const validate = { issues: [] };
+  let refreshes = 0;
+  Object.assign(context, {
+    state: initial, operations: 0, batchChanges: {}, pending: false, emptyStatus: '',
+    flush: async () => {}, decisions: async () => {}, status() {}, renderFileList() {},
+    renderSelection: async () => {},
+    request: async method => {
+      if (method === 'state') { refreshes++; return initial; }
+      if (method === 'parseFilename') return { applied: 1, state: parsed };
+      assert.equal(method, 'validate');
+      return validate;
+    },
+  });
+  context.document.body = { classList: { add() {} } };
+  assert.equal(await context.act('validate', {}, false), validate);
+  assert.equal(refreshes, 1);
+  assert.equal(context.$('cancel').hidden, true);
+  await context.act('parseFilename');
+  assert.equal(context.state, parsed);
+  assert.equal(refreshes, 1);
+  assert.equal(context.$('cancel').hidden, true);
+}
+for (const confirmed of [false, true]) {
+  const clean = { entries: [], selection: [], total: 0, revision: 2 };
+  let calls = 0;
+  Object.assign(context, {
+    closingDecision: false, technicalLoading: false, operations: 0,
+    decisions: async () => { context.state = clean; },
+    modal: async title => { assert.equal(title, 'Änderungen verwerfen?'); return confirmed; },
+    invoke: async (method, params) => {
+      assert.equal(method, 'close_window');
+      calls++;
+      if (calls === 1) return { closed: false, state: { ...clean, dirty: true } };
+      if (calls === 2) return { closed: false, recovery: true };
+      assert.equal(params.discard, true);
+      return { closed: true };
+    },
+  });
+  await context.close();
+  assert.equal(calls, confirmed ? 3 : 2);
+  assert.equal(context.state, clean);
+  assert.equal(context.closingDecision, false);
+}
 console.log('Frontend-Regressionen bestanden');

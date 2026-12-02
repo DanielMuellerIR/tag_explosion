@@ -60,7 +60,7 @@ enum CurlLookupHTTP {
                 #if os(macOS)
                 guard error as? MacLookupProxy.Failure == .requiresSystemTransport else { throw error }
                 response = try await URLSessionLookupClient.systemProxyResponse(current)
-                location = redirectStatuses.contains(response.statusCode) ? response.headers["location"] : nil
+                location = redirectLocation(status: response.statusCode, headers: response.headers)
                 #else
                 throw error
                 #endif
@@ -70,6 +70,13 @@ enum CurlLookupHTTP {
             request = try redirected(request, status: response.statusCode, location: location)
         }
         throw URLError(.httpTooManyRedirects)
+    }
+
+    private static func redirectLocation(status: Int, headers: [String: String]) -> String? {
+        guard redirectStatuses.contains(status),
+              let location = headers["location"]?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !location.isEmpty else { return nil }
+        return location
     }
 
     private static func receive(_ request: LookupHTTPRequest, proxies: [CurlLookupProxy],
@@ -243,7 +250,7 @@ enum CurlLookupHTTP {
                 status = parts.count >= 2 ? Int(parts[1].trimmingCharacters(in: .newlines)) ?? 0 : 0
                 headers.removeAll(keepingCapacity: true)
             } else if line == "\r\n" || line == "\n" {
-                if redirectStatuses.contains(status), let location = headers["location"], !location.isEmpty {
+                if let location = CurlLookupHTTP.redirectLocation(status: status, headers: headers) {
                     redirectLocation = location
                     // libcurl liest ab hier keinen Zwischen-Body. Der Aufrufer entscheidet über das Ziel.
                     return 0

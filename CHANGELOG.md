@@ -11,6 +11,17 @@ jeder Entscheidung steht im jeweiligen Commit.
 Die Versionsabschnitte dokumentieren Quellstände. Veröffentlichte Builds und
 ihre Plattformen stehen unter [Releases](https://github.com/DanielMuellerIR/tag_explosion/releases).
 
+## 0.54.18 — 2026-12-02
+
+- Linux aktualisiert den Dateistand und die Abbrechen-Schaltfläche nach der
+  Validierung und nach dem Übernehmen von Tags aus Dateinamen. Beim Schließen
+  bleibt die Rückfrage auch erreichbar, wenn der Worker inzwischen in den
+  Wiederherstellungszustand gewechselt ist.
+- Der Online-Lookup gibt Redirect-Antworten ohne Ziel zurück und respektiert
+  eine ausdrückliche Proxy-Ablehnung auch bei einem späteren Timeout.
+- Identische Validator-Quellarchive bleiben bei erreichtem Hardlink-Limit unter
+  ihren Versionsnamen erhalten. Weitere Exemplare können die nächste Datei teilen.
+
 ## 0.54.16 — 2026-11-21
 
 - Regeln speichern genau die zuvor bestätigte Vorschau. Alte Sicherungen
