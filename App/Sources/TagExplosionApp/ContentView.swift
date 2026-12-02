@@ -10,6 +10,7 @@ struct ContentView: View {
     /// `SidebarRule`). Wer sie von Hand ein- oder ausblendet, behält das —
     /// bis sich die Anzahl der geöffneten Dateien wieder ändert.
     @State private var columnVisibility = SidebarRule.visibility(fileCount: 0)
+    @State private var inspectorURL: URL?
 
     var body: some View {
         @Bindable var model = model
@@ -19,71 +20,36 @@ struct ContentView: View {
                 .navigationSplitViewColumnWidth(min: 220, ideal: 280)
         } detail: {
             if selected.count == 1, let entry = selected.first {
-                switch entry.kind {
-                case .audio:
-                    EditorView(entry: entry)
-                        .id(entry.url) // Editor-State pro Datei zurücksetzen
-                case .image:
-                    ImageEditorView(entry: entry)
+                VStack(spacing: 0) {
+                    if entry.detectedFormat.hasExtensionMismatch {
+                        Label("Schreibgeschützt: Die Dateiendung fehlt oder passt nicht zum Inhalt.",
+                              systemImage: "lock.fill")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(12)
+                    }
+                    if entry.kind == .inspector {
+                        InspectorView(entry: entry).id(entry.url)
+                    } else {
+                        ZStack {
+                            editor(for: entry)
+                                .opacity(inspectorURL == entry.url ? 0 : 1)
+                                .allowsHitTesting(inspectorURL != entry.url)
+                                .accessibilityHidden(inspectorURL == entry.url)
+                            if inspectorURL == entry.url { InspectorView(entry: entry) }
+                        }
                         .id(entry.url)
-                case .ebook:
-                    EbookEditorView(entry: entry)
-                        .id(entry.url)
-                case .invoice:
-                    InvoiceView(entry: entry)
-                        .id(entry.url)
-                case .document:
-                    DocumentEditorView(entry: entry)
-                        .id(entry.url)
-                case .sidecar:
-                    SidecarEditorView(entry: entry)
-                        .id(entry.url)
-                case .playlist:
-                    PlaylistEditorView(entry: entry)
-                        .id(entry.url)
+                    }
                 }
             } else if selected.count > 1 {
-                if selected.allSatisfy({ $0.kind == .audio }) {
-                    BatchEditorView(entries: selected)
-                        .id(model.selection)
-                } else if selected.allSatisfy({ $0.kind == .image }) {
-                    ImageBatchEditorView(entries: selected)
-                        .id(model.selection)
-                } else if selected.allSatisfy({ $0.kind == .ebook }) {
-                    EbookBatchEditorView(entries: selected)
-                        .id(model.selection)
-                } else if selected.allSatisfy({ $0.kind == .document }) {
-                    DocumentBatchEditorView(entries: selected)
-                        .id(model.selection)
-                } else if selected.allSatisfy({ $0.kind == .sidecar }) {
-                    // NFO und Untertitel haben keine Stapelbearbeitung.
+                if selected.contains(where: { $0.detectedFormat.hasExtensionMismatch }) {
                     ContentUnavailableView(
-                        "Sidecars einzeln auswählen",
-                        systemImage: "doc.badge.gearshape",
-                        description: Text("NFO- und Untertiteldateien werden einzeln bearbeitet.")
-                    )
-                } else if selected.allSatisfy({ $0.kind == .invoice }) {
-                    // Rechnungen sind reine Anzeige — eine Stapelbearbeitung
-                    // gibt es nicht, also einzeln auswählen.
-                    ContentUnavailableView(
-                        "E-Rechnungen einzeln auswählen",
-                        systemImage: "doc.text.magnifyingglass",
-                        description: Text("E-Rechnungen werden nur angezeigt und einzeln geöffnet.")
-                    )
-                } else if selected.allSatisfy({ $0.kind == .playlist }) {
-                    // Jede Playlist hat ihre eigene Eintragsliste — eine
-                    // Stapelbearbeitung über mehrere Listen ergibt keinen Sinn.
-                    ContentUnavailableView(
-                        "Playlists einzeln auswählen",
-                        systemImage: "music.note.list",
-                        description: Text("Playlists und Cue-Sheets werden einzeln bearbeitet.")
-                    )
+                        "Dateien einzeln auswählen",
+                        systemImage: "lock",
+                        description: Text("Die Auswahl enthält schreibgeschützte Dateien."))
                 } else {
-                    ContentUnavailableView(
-                        "Gemischte Auswahl",
-                        systemImage: "rectangle.on.rectangle.slash",
-                        description: Text("Wählen Sie eine Datei aus. Audio, Bilder, E-Books und Dokumente lassen sich auch je Typ gemeinsam bearbeiten.")
-                    )
+                    batchEditor(for: selected)
                 }
             } else {
                 DropPlaceholder()
@@ -91,6 +57,7 @@ struct ContentView: View {
         }
         .navigationTitle(chrome.title)
         .navigationSubtitle(chrome.subtitle)
+        .onChange(of: model.selection) { _, _ in inspectorURL = nil }
         .onChange(of: model.entries.count) { _, count in
             columnVisibility = SidebarRule.visibility(fileCount: count)
         }
@@ -112,12 +79,22 @@ struct ContentView: View {
                 }
                 .help("Dateien oder Ordner öffnen (⌘O)")
 
+                if let entry = model.selectedEntry, entry.kind != .inspector {
+                    Button {
+                        inspectorURL = inspectorURL == entry.url ? nil : entry.url
+                    } label: {
+                        Label(inspectorURL == entry.url ? LocalizedStringKey("Editor") : "Inspektor",
+                              systemImage: inspectorURL == entry.url ? "pencil" : "doc.text.magnifyingglass")
+                    }
+                    .accessibilityIdentifier("inspector.toggle")
+                }
+
                 Button {
                     Task { await model.saveSelected() }
                 } label: {
                     Label("Speichern", systemImage: "checkmark.circle.fill")
                 }
-                .disabled(!model.selectionIsDirty || model.selectionIsSaving
+                .disabled(inspectorURL != nil || !model.selectionIsDirty || model.selectionIsSaving
                           || model.isDestructiveActionLocked)
                 .help("Änderungen der Auswahl speichern (⌘S)")
 
@@ -175,6 +152,74 @@ struct ContentView: View {
 
     /// Titel, Untertitel und vertretene Datei — die Regeln stehen in
     /// `WindowChrome` und sind dort ohne Fenster geprüft.
+    @ViewBuilder
+    private func editor(for entry: FileEntry) -> some View {
+        switch entry.kind {
+        case .audio:
+            EditorView(entry: entry)
+        case .image:
+            ImageEditorView(entry: entry)
+        case .ebook:
+            EbookEditorView(entry: entry)
+        case .invoice:
+            InvoiceView(entry: entry)
+        case .document:
+            DocumentEditorView(entry: entry)
+        case .sidecar:
+            SidecarEditorView(entry: entry)
+        case .playlist:
+            PlaylistEditorView(entry: entry)
+        case .inspector:
+            InspectorView(entry: entry)
+        }
+    }
+
+    @ViewBuilder
+    private func batchEditor(for selected: [FileEntry]) -> some View {
+        if selected.allSatisfy({ $0.kind == .audio }) {
+            BatchEditorView(entries: selected)
+                .id(model.selection)
+        } else if selected.allSatisfy({ $0.kind == .image }) {
+            ImageBatchEditorView(entries: selected)
+                .id(model.selection)
+        } else if selected.allSatisfy({ $0.kind == .ebook }) {
+            EbookBatchEditorView(entries: selected)
+                .id(model.selection)
+        } else if selected.allSatisfy({ $0.kind == .document }) {
+            DocumentBatchEditorView(entries: selected)
+                .id(model.selection)
+        } else if selected.allSatisfy({ $0.kind == .sidecar }) {
+            // NFO und Untertitel haben keine Stapelbearbeitung.
+            ContentUnavailableView(
+                "Sidecars einzeln auswählen",
+                systemImage: "doc.badge.gearshape",
+                description: Text("NFO- und Untertiteldateien werden einzeln bearbeitet.")
+            )
+        } else if selected.allSatisfy({ $0.kind == .invoice }) {
+            // Rechnungen sind reine Anzeige — eine Stapelbearbeitung
+            // gibt es nicht, also einzeln auswählen.
+            ContentUnavailableView(
+                "E-Rechnungen einzeln auswählen",
+                systemImage: "doc.text.magnifyingglass",
+                description: Text("E-Rechnungen werden nur angezeigt und einzeln geöffnet.")
+            )
+        } else if selected.allSatisfy({ $0.kind == .playlist }) {
+            // Jede Playlist hat ihre eigene Eintragsliste — eine
+            // Stapelbearbeitung über mehrere Listen ergibt keinen Sinn.
+            ContentUnavailableView(
+                "Playlists einzeln auswählen",
+                systemImage: "music.note.list",
+                description: Text("Playlists und Cue-Sheets werden einzeln bearbeitet.")
+            )
+        } else {
+            ContentUnavailableView(
+                "Gemischte Auswahl",
+                systemImage: "rectangle.on.rectangle.slash",
+                description: Text("Wählen Sie eine Datei aus. Audio, Bilder, E-Books und Dokumente lassen sich auch je Typ gemeinsam bearbeiten.")
+            )
+        }
+    }
+
     private var chrome: WindowChrome {
         WindowChrome.make(
             selected: model.selectedEntries.map(\.chromeEntry),

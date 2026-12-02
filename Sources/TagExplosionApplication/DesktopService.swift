@@ -11,6 +11,7 @@ public final class DesktopService {
     private var revisions: [String: Int] = [:]
     private var writing = false
     private var updating = false
+    private let inspection = DesktopInspection()
     private var lookupCredentials = LookupCredentials()
     private var lookup: OnlineLookupService?
     private var candidates: [String: LookupCandidate] = [:]
@@ -58,6 +59,9 @@ public final class DesktopService {
             return DesktopResponse(id: request.id, result: result, error: nil)
         } catch let error as DesktopFailure {
             return DesktopResponse(id: request.id, result: nil, error: error)
+        } catch InspectorError.stale {
+            return DesktopResponse(id: request.id, result: nil,
+                error: DesktopFailure("inspector_stale", String(localized: "Die Datei wurde seit dem Öffnen des Inspektors geändert.")))
         } catch {
             return DesktopResponse(id: request.id, result: nil,
                                    error: DesktopFailure("operation_failed", error.localizedDescription))
@@ -130,6 +134,7 @@ public final class DesktopService {
         }
         defer { closingSessions.remove(session) }
         cancelInfo(in: session)
+        inspection.cancel(window: session)
         validation[session]?.cancel()
         coverJobs[session]?.cancel()
         if hasJobs(in: session) {
@@ -148,6 +153,7 @@ public final class DesktopService {
             await model.requestWindowClose { permitted = true }
         }
         if permitted {
+            inspection.close(window: session)
             models.removeValue(forKey: session)
             revisions.removeValue(forKey: session)
             validationResults.removeValue(forKey: session)
@@ -239,9 +245,15 @@ public final class DesktopService {
         case "open":
             await model.open(urls: p["paths"].values.compactMap(\.text).map { URL(fileURLWithPath: $0) })
             changed(request.session)
+        case "inspectorOpen":
+            return try await inspection.open(entry: entry(p, in: model), window: request.session, reload: p["reload"].flag)
+        case "inspectorChild", "inspectorPage", "inspectorPreview", "inspectorPagePreview",
+             "inspectorCurrent", "inspectorClose":
+            return try await inspection.request(request.method, params: p, window: request.session)
         case "cancel":
             cancelInfo(in: request.session)
             if p["operation"].text != "info" {
+                inspection.cancel(window: request.session)
                 model.cancelBatchSave(); model.cancelLoading(); validation[request.session]?.cancel()
                 coverJobs[request.session]?.cancel()
             }
@@ -338,8 +350,13 @@ public final class DesktopService {
                 return try BackupHistory.diff(current: url, against: version)
             })
         case "invoice":
-            let url = try entry(p, in: model).url
-            return try await .encoding(BlockingWork.run { try EInvoiceReader.read(url: url) })
+            let target = try entry(p, in: model)
+            let url = target.url
+            let pdf = target.detectedFormat.subformat == "pdf"
+            return try await .encoding(BlockingWork.run {
+                try LocalFile.requireReadable(url)
+                return try pdf ? EInvoiceReader.readPDF(url: url) : EInvoiceReader.readXML(url: url)
+            })
         case "importChapters", "importLRC":
             try requireRevision(p, session: request.session)
             let target = try entry(p, in: model)

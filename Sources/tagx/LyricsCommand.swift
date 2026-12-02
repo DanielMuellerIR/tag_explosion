@@ -38,6 +38,7 @@ func loadSyncedLyrics(for url: URL, data: TagData) throws -> (lines: [SyncedLyri
 /// dass kein Sidecar-Schreibschritt nötig ist.
 private func prepareLyricsSidecar(_ lines: [SyncedLyricLine], for url: URL) throws -> SidecarState? {
     let sidecar = LRC.sidecarURL(for: url)
+    try MediaFormats.requireUnprotectedDestination(sidecar)
     let state = SidecarState.current(of: sidecar)
     let previous = try LRC.loadSidecar(for: url) ?? []
     try state.requireUnchanged(at: sidecar)
@@ -148,7 +149,7 @@ struct LyricsSet: ParsableCommand {
         if from != nil, text != nil {
             throw ValidationError("Use either --from or --text, not both.")
         }
-        let url = try resolveFile(file)
+        let url = try resolveWritableFile(file, kind: .audio)
         guard FixedFields.supportsLyrics(url) else {
             throw ValidationError("This format cannot store lyrics: \(url.lastPathComponent)")
         }
@@ -293,7 +294,7 @@ struct LyricsClear: ParsableCommand {
 
     func run() throws {
         safeMode.apply()
-        let url = try resolveFile(file)
+        let url = try resolveWritableFile(file, kind: .audio)
         let snapshot = try FileSnapshot.capture(at: url) { try TagFile.read(at: url) }
         let existing = snapshot.value
         let properties = FixedFields.settingLyrics("", in: existing.properties)

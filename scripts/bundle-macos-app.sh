@@ -5,6 +5,8 @@ set -eu
 here=$1
 config=$2
 version=$3
+app=$4
+dist=$5
 
 # Update-Feed: normale und Release-Builds nutzen immer den öffentlichen
 # GitHub-Pages-Feed; für einen echten Upgrade-Test kann per Umgebungsvariable
@@ -12,9 +14,8 @@ version=$3
 sparkle_feed_url="${SPARKLE_FEED_URL:-https://danielmuellerir.github.io/tag_explosion/appcast.xml}"
 
 # 3) App-Bundle zusammensetzen
-app="$here/TagExplosion.app"
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$dist"
 cp "$here/App/.build/$config/TagExplosionApp" "$app/Contents/MacOS/TagExplosion"
 printf 'APPL????' > "$app/Contents/PkgInfo"
 
@@ -54,7 +55,7 @@ package_validator() {
     python3 "$here/scripts/$verifier" "$bundle" --sources "$sources"
     ditto "$bundle" "$app/Contents/Resources/$destination"
     # AppleDouble-Dateien würden das geprüfte Quelleninventar beim Entpacken ändern.
-    python3 "$here/scripts/validation_source_archives.py" mac "$sources" "$here/TagExplosion-$version-$suffix.zip"
+    python3 "$here/scripts/validation_source_archives.py" mac "$sources" "$dist/TagExplosion-$version-$suffix.zip"
 }
 
 validation_key="$(shasum -a 256 "$here/licenses/validation/components.lock.json" | cut -c1-16)"
@@ -149,6 +150,15 @@ ${icon_key}
         <dict><key>UTTypeIdentifier</key><string>org.matroska.mka</string>
             <key>UTTypeConformsTo</key><array><string>public.audio</string></array>
             <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>mka</string></array></dict></dict>
+        <dict><key>UTTypeIdentifier</key><string>io.github.danielmuellerir.tagexplosion.write-pro</string>
+            <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+            <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>4wp</string></array></dict></dict>
+        <dict><key>UTTypeIdentifier</key><string>io.github.danielmuellerir.tagexplosion.wwwoerter</string>
+            <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+            <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>wwwoerter</string></array></dict></dict>
+        <dict><key>UTTypeIdentifier</key><string>io.github.danielmuellerir.tagexplosion.bamdoc</string>
+            <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+            <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>bamdoc</string></array></dict></dict>
     </array>
     <key>CFBundleDocumentTypes</key>
     <array>
@@ -213,6 +223,17 @@ ${icon_key}
                 <string>public.folder</string>
             </array>
         </dict>
+        <dict>
+            <key>CFBundleTypeName</key><string>Inspektor-Dokument</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>io.github.danielmuellerir.tagexplosion.write-pro</string>
+                <string>io.github.danielmuellerir.tagexplosion.wwwoerter</string>
+                <string>io.github.danielmuellerir.tagexplosion.bamdoc</string>
+            </array>
+        </dict>
     </array>
 </dict>
 </plist>
@@ -229,4 +250,4 @@ plutil -replace SUFeedURL -string "$sparkle_feed_url" "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist" >/dev/null
 
 # Auch die erzeugten ZIPs müssen portabel entpackt exakt zum Bundle passen.
-python3 "$here/scripts/verify-validation-distribution.py" "$app" --artifacts "$here" --version "$version"
+python3 "$here/scripts/verify-validation-distribution.py" "$app" --artifacts "$dist" --version "$version"

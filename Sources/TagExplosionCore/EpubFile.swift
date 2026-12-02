@@ -88,11 +88,28 @@ enum EpubFile {
         return EbookContents(fields: fields, cover: artwork)
     }
 
+    static func inspectorMetadata(source: InspectorSource) throws -> (EbookCoreFields, String?, InspectorMember?) {
+        let archive = try InspectorZip.open(source)
+        let (document, opfPath) = try loadOpf(in: archive, path: source.displayName, forInspection: true)
+        let version = document.rootElement().flatMap { attribute($0, "version") }
+        let member = coverEntry(in: document, opfPath: opfPath, archive: archive)
+            .flatMap { entry in
+                InspectorZip.safePath(entry.path) ? ZipContainer.inspectorImageMember(entry, source: source, id: "cover") : nil
+            }
+        return (coreFields(in: document), version, member)
+    }
+
+    private static func coverEntry(in document: XMLDocument, opfPath: String, archive: Archive) -> Entry? {
+        guard let href = coverHref(in: document),
+              let entry = archive[resolve(href: href, relativeTo: opfPath)], entry.type == .file else {
+            return nil
+        }
+        return entry
+    }
+
     private static func cover(in document: XMLDocument, opfPath: String,
                               archive: Archive) throws -> Artwork? {
-        guard let coverHref = coverHref(in: document) else { return nil }
-        let coverPath = resolve(href: coverHref, relativeTo: opfPath)
-        guard let entry = archive[coverPath] else { return nil }
+        guard let entry = coverEntry(in: document, opfPath: opfPath, archive: archive) else { return nil }
         let data = try ZipContainer.data(of: entry, in: archive, maximumSize: ZipContainer.artworkSizeLimit)
         let mime = Artwork.sniffMimeType(from: data) ?? ""
         return Artwork(data: data, mimeType: mime, pictureType: "Front Cover")
@@ -330,18 +347,25 @@ enum EpubFile {
             case .update, .create: throw TagError.saveFailed(path: url.path)
             }
         }
-        guard let containerEntry = archive["META-INF/container.xml"] else {
-            throw TagError.cannotOpen(path: url.path)
+        let (document, opfPath) = try loadOpf(in: archive, path: url.path)
+        return (document, opfPath, archive)
+    }
+
+    private static func loadOpf(in archive: Archive, path: String, forInspection: Bool = false) throws -> (XMLDocument, String) {
+        guard let containerEntry = archive["META-INF/container.xml"],
+              !forInspection || containerEntry.type == .file else {
+            throw TagError.cannotOpen(path: path)
         }
         let containerData = try ZipContainer.data(of: containerEntry, in: archive)
-        let container = try XMLTools.document(from: containerData, path: url.path)
+        let container = try XMLTools.document(from: containerData, path: path)
         guard let rootfile = descendants(named: "rootfile", in: container.rootElement()).first,
               let opfPath = attribute(rootfile, "full-path"),
-              let opfEntry = archive[opfPath] else {
-            throw TagError.cannotOpen(path: url.path)
+              let opfEntry = archive[opfPath],
+              !forInspection || (InspectorZip.safePath(opfPath) && opfEntry.type == .file) else {
+            throw TagError.cannotOpen(path: path)
         }
         let opfData = try ZipContainer.data(of: opfEntry, in: archive)
-        return (try XMLTools.document(from: opfData, path: url.path), opfPath, archive)
+        return (try XMLTools.document(from: opfData, path: path), opfPath)
     }
 
     /// Prüft die EPUB-Invarianten der vollständig geschriebenen Temp-Datei,

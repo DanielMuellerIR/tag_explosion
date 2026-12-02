@@ -120,12 +120,14 @@ public enum KodiNFOFile {
     /// Ist die Datei eine NFO (bekanntes XML-Wurzelelement oder Nur-URL)?
     /// Liest nur den Anfang der Datei.
     public static func sniff(url: URL) -> Bool {
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
-        defer { try? handle.close() }
-        guard let data = try? handle.read(upToCount: sniffLimit), !data.isEmpty else { return false }
-        guard let text = try? decode(data, path: url.path) else { return false }
+        guard let data = try? LocalFile.prefix(of: url, limit: sniffLimit) else { return false }
+        return sniff(data, allowURLOnly: true)
+    }
+
+    static func sniff(_ data: Data, allowURLOnly: Bool) -> Bool {
+        guard !data.isEmpty, let text = try? decode(data, path: "") else { return false }
         if NFOXMLLayout.rootName(in: text) != nil { return true }
-        return isURLOnly(text)
+        return allowURLOnly && isURLOnly(text)
     }
 
     /// Nur-URL-NFO: jede nicht-leere Zeile ist eine http(s)-Adresse.
@@ -144,7 +146,7 @@ public enum KodiNFOFile {
 
     /// Deklarierte Legacy-Kodierungen gelten auch beim Lesen. Ohne solche
     /// Angabe bleibt der bisherige UTF-8-/Latin-1-Fallback erhalten.
-    private static func decode(_ data: Data, path: String) throws -> String {
+    static func decode(_ data: Data, path: String) throws -> String {
         var bytes = data
         if bytes.starts(with: [0xEF, 0xBB, 0xBF]) { bytes = bytes.dropFirst(3) }
         // Die XML-Deklaration ist ASCII. Ersatzzeichen beim kurzen Vorlesen
@@ -165,6 +167,7 @@ public enum KodiNFOFile {
     // MARK: - Lesen
 
     public static func read(url: URL) throws -> NFOContents {
+        try LocalFile.requireReadable(url)
         let data: Data
         do {
             data = try Data(contentsOf: url)
@@ -328,6 +331,7 @@ public enum KodiNFOFile {
     /// Aufrufer). Eine Nur-URL-NFO wird nie beschrieben.
     public static func write(url: URL, fields: NFOFields, original: NFOFields,
                              expecting stamp: FileStamp? = nil) throws {
+        let stamp = try MediaFormats.requireWritable(url, kind: .sidecar, expecting: stamp)
         try validate(fields, original: original)
         guard fields != original else {
             try FileStamp.requireUnchanged(stamp, at: url)

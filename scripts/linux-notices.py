@@ -83,7 +83,7 @@ for path in notices:
     shutil.copy2(path, legal / 'ZIPFoundation' / path.name)
 
 metadata = json.loads(subprocess.check_output(['cargo', 'metadata', '--manifest-path', str(root / 'Linux/Cargo.toml'), '--locked', '--filter-platform', 'x86_64-unknown-linux-gnu', '--format-version', '1']))
-output = root / 'build/linux'
+output = root / 'dist/linux'
 output.mkdir(parents=True, exist_ok=True)
 version = (root / 'VERSION').read_text().strip()
 archive = output / f'TagExplosion-{version}-linux-library-sources.zip'

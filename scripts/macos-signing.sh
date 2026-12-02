@@ -144,13 +144,16 @@ tagx_notarize_submit() {
 
 # 4) App notarisieren + Ticket anheften. Das ZIP ist nur der Upload-Container
 #    für notarytool; verteilt wird das DMG aus Schritt 5.
-tagx_notarize_app() {
-    local app=$1 zip=$2
+tagx_notarize_app() (
+    app=$1
+    staging="$(mktemp -d)"
+    trap 'rm -rf "$staging"' EXIT
+    trap 'exit 1' HUP INT TERM
+    zip="$staging/TagExplosion.zip"
     ditto -c -k --keepParent "$app" "$zip"
     echo "== Notarisierung der App eingereicht (dauert 1-10 min) =="
     tagx_notarize_submit "$zip"
-    rm -f "$zip"
     xcrun stapler staple "$app"
     xcrun stapler validate "$app"
     spctl --assess --type execute -vv "$app"
-}
+)

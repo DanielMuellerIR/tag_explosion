@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tag Explosion — verteilbares DMG bauen (signiert, notarisiert, gestapelt).
 #
-# Ergebnis: TagExplosion-<version>.dmg mit Hintergrundbild, /Applications-
+# Ergebnis: dist/TagExplosion-<version>.dmg mit Hintergrundbild, /Applications-
 # Symlink und Finder-Layout. Die App im DMG ist notarisiert und gestapelt, das
 # DMG selbst ebenfalls — es öffnet also auch offline ohne Gatekeeper-Warnung.
 #
@@ -41,12 +41,13 @@ tagx_require_notary_profile
 ./build.sh --release "${extra_args[@]+"${extra_args[@]}"}"
 
 version="$(tr -d '[:space:]' < "$here/VERSION")"
-dmg="$here/TagExplosion-$version.dmg"
+dist="$here/dist"
+dmg="$dist/TagExplosion-$version.dmg"
 [ -f "$dmg" ] || { echo "✗ DMG fehlt: $dmg" >&2; exit 1; }
 
 # Beweisen, dass das ausgelieferte DMG wirklich gestapelt ist.
 xcrun stapler validate "$dmg"
-python3 "$here/scripts/verify-validation-distribution.py" "$dmg" --artifacts "$here" --version "$version"
+python3 "$here/scripts/verify-validation-distribution.py" "$dmg" --artifacts "$dist" --version "$version"
 
 echo
 echo "RELEASE OK: $dmg"

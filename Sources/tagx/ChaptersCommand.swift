@@ -61,7 +61,7 @@ struct ChaptersSet: ParsableCommand {
 
     func run() throws {
         safeMode.apply()
-        let url = try resolveFile(file)
+        let url = try resolveWritableFile(file, kind: .audio)
         // Inhalt und Stempel gehören zusammen (siehe `tagx set`).
         let snapshot = try FileSnapshot.capture(at: url) { try TagFile.read(at: url) }
         let existing = snapshot.value
@@ -110,7 +110,7 @@ struct ChaptersClear: ParsableCommand {
 
     func run() throws {
         safeMode.apply()
-        let url = try resolveFile(file)
+        let url = try resolveWritableFile(file, kind: .audio)
         let snapshot = try FileSnapshot.capture(at: url) { try TagFile.read(at: url) }
         guard snapshot.value.supportsChapters else {
             throw ValidationError(TagError.chaptersUnsupported(path: url.path).localizedDescription)

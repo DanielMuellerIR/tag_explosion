@@ -1,6 +1,5 @@
 // Zentrale Format-/Endungslisten des Cores. App und CLI leiten ihre
 // Dateierkennung hieraus ab, damit nichts auseinanderdriftet.
-import EInvoiceCore
 import Foundation
 
 public enum MediaFormats {
@@ -104,9 +103,13 @@ public enum MediaFormats {
     /// Darf das Öffnen ohne TagLib-Leser trotzdem gelingen (schreibgeschützt,
     /// nur Technik-Anzeige)? Gilt für Video-Container (AVI, manche MOV) und
     /// die reinen Anzeige-Formate.
-    public static func toleratesMissingTagReader(_ url: URL) -> Bool {
+    public static func toleratesMissingTagReader(_ url: URL, format: DetectedFormat? = nil) -> Bool {
+        if let format, format.detectionSource == .contentSniff {
+            return video.contains(format.subformat) || displayOnly.contains(format.subformat)
+                || format.subformat == "aac"
+        }
         let ext = url.pathExtension.lowercased()
-        return video.contains(ext) || displayOnly.contains(ext)
+        return video.contains(ext) || displayOnly.contains(ext) || ext == "aac"
     }
 
     /// E-Book-Endungen: epub/pdf immer; mobi/azw3/fb2 nur mit Calibre
@@ -155,6 +158,8 @@ public enum MediaFormats {
         /// Cue-Sheet oder Playlist (PlaylistTool): Beschriftung editierbar,
         /// Einträge selbst nicht.
         case playlist
+        /// Dokument oder Container mit schreibgeschützter Inspektion.
+        case inspector
     }
 
     /// Kann diese Medienart in ein Tag-Archiv (Export/Import)? E-Rechnungen
@@ -166,35 +171,24 @@ public enum MediaFormats {
     /// Sidecars: nur NFO-Felder; Untertitel und Nur-URL-NFOs bleiben
     /// draußen — dafür gibt es `isArchivable(url:)`.
     public static func isArchivable(_ kind: Kind) -> Bool {
-        kind != .invoice && kind != .playlist
+        switch kind {
+        case .audio, .image, .ebook, .document, .sidecar: return true
+        case .invoice, .playlist, .inspector: return false
+        }
     }
 
-    /// Dateibezogene Variante: entscheidet bei Sidecars nach Endung und
-    /// Inhalt (Untertitel und Nur-URL-NFOs tragen keine archivierbaren Felder).
+    /// Untertitel und Nur-URL-NFOs tragen keine archivierbaren Felder.
     public static func isArchivable(url: URL) -> Bool {
-        guard let kind = kind(of: url) else { return false }
-        guard kind == .sidecar else { return isArchivable(kind) }
-        guard SidecarTool.isNFO(url) else { return false }
+        guard let format = try? detect(url), format.allowsArchiving else { return false }
+        if format.kind != .sidecar { return true }
         return (try? KodiNFOFile.read(url: url).isURLOnly) == false
     }
 
+    /// Endungsorientierte Zuordnung für Dateifilter und Formatabfragen.
+    /// Beim Öffnen oder Schreiben zählt das Ergebnis von `detect`.
     public static func kind(of url: URL) -> Kind? {
-        let ext = url.pathExtension.lowercased()
-        if audio.contains(ext) { return .audio }
-        if image.contains(ext) { return .image }
-        if ebook.contains(ext) { return .ebook }
-        if video.contains(ext) { return .audio }
-        if document.contains(ext) { return .document }
-        if sidecar.contains(ext) {
-            // `.nfo` nur mit passendem Inhalt (siehe `sidecar`).
-            if ext == SidecarTool.nfoExtension { return KodiNFOFile.sniff(url: url) ? .sidecar : nil }
-            return .sidecar
-        }
-        if playlist.contains(ext) { return .playlist }
-        // XML nur annehmen, wenn der Inhalt tatsächlich eine E-Rechnung ist —
-        // sonst zöge ein Ordner-Drop beliebige Fremd-XMLs in die Liste.
-        if invoice.contains(ext), isInvoiceXML(url) { return .invoice }
-        return nil
+        guard (try? LocalFile.requireAvailable(url)) != nil else { return nil }
+        return extensionFormat(of: url)?.kind
     }
 
     /// Pfad der NFO-Sidecar zu einer Videodatei (`film.mkv` → `film.nfo`);
@@ -218,12 +212,6 @@ public enum MediaFormats {
         return nil
     }
 
-    /// Schneller Inhaltstest: Der Rechnungs-Core liest den XML-Stream nur bis
-    /// zum ersten Start-Element und prüft dessen aufgelösten Namensraum.
-    private static func isInvoiceXML(_ url: URL) -> Bool {
-        EInvoiceReader.sniffXML(url: url)
-    }
-
     /// Liefert die Identität, unter der die App dieselbe Datei wiedererkennt.
     /// `standardizedFileURL` räumt `.` und `..` auf, `resolvingSymlinksInPath`
     /// führt anschließend einen Unix-Symlink auf sein Ziel zurück. So erzeugen
@@ -232,42 +220,86 @@ public enum MediaFormats {
         url.standardizedFileURL.resolvingSymlinksInPath()
     }
 
-    /// Verzeichnisse mit einer Medien-Endung sind keine Medien-Dateien. Diese
-    /// Prüfung liegt bewusst zentral, damit App, CLI und Archiv gleich filtern.
-    private static func isRegularFile(_ url: URL) -> Bool {
-        (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
-    }
-
     /// Verzeichnisse rekursiv auflösen, nur Medien-Dateien behalten, sortiert
     /// (Finder-artig, stabil).
     public static func expandMediaFiles(_ urls: [URL]) -> [URL] {
-        var files: [URL] = []
-        var seen: Set<URL> = []
+        expandDetectedFiles(urls).files.map(\.url)
+    }
+
+    public static func expandDetectedFiles(_ urls: [URL])
+        -> (files: [DetectedFile], unavailable: [URL]) {
+        var formats: [URL: DetectedFormat] = [:]
+        var stamps: [URL: FileStamp] = [:]
+        var unavailable: [URL] = []
         let fm = FileManager.default
         for url in urls {
-            let canonical = canonicalFileURL(url)
-            var isDir: ObjCBool = false
-            guard fm.fileExists(atPath: canonical.path, isDirectory: &isDir) else { continue }
-            if isDir.boolValue {
-                if let iterator = fm.enumerator(
-                    at: canonical,
-                    includingPropertiesForKeys: [.isRegularFileKey]
-                ) {
-                    for case let child as URL in iterator {
-                        let childCanonical = canonicalFileURL(child)
-                        if isRegularFile(childCanonical), kind(of: childCanonical) != nil,
-                           seen.insert(childCanonical).inserted {
-                            files.append(childCanonical)
-                        }
+            do {
+                try LocalFile.requireAvailable(url)
+                let canonical = canonicalFileURL(url)
+                var isDir: ObjCBool = false
+                guard fm.fileExists(atPath: canonical.path, isDirectory: &isDir) else { continue }
+                if isDir.boolValue {
+                    scanDirectory(canonical, into: &formats)
+                } else if let stamp = FileStamp.current(of: canonical),
+                          let format = try detectSelection(url, target: canonical) {
+                    try FileStamp.requireUnchanged(stamp, at: canonical)
+                    if url != canonical { try FileStamp.requireUnchanged(stamp, at: url) }
+                    // Die explizite Probe gewinnt vor der Ordnerzuordnung.
+                    // Bei derselben Datei bleibt ein widersprüchlicher Name
+                    // auch dann geschützt, wenn beide Pfade ausgewählt wurden.
+                    if stamps[canonical] != stamp || formats[canonical]?.hasExtensionMismatch != true {
+                        formats[canonical] = format
                     }
+                    stamps[canonical] = stamp
                 }
-            } else if isRegularFile(canonical), kind(of: canonical) != nil,
-                      seen.insert(canonical).inserted {
-                files.append(canonical)
+            } catch TagError.notLocallyAvailable {
+                unavailable.append(url)
+            } catch {
+                continue
             }
         }
-        return hidingSidecars(of: files).sorted {
+        let sorted = hidingSidecars(of: Array(formats.keys), formats: formats).sorted {
             $0.path.localizedStandardCompare($1.path) == .orderedAscending
+        }
+        return (sorted.compactMap { url in
+            formats[url].map { DetectedFile(url: url, format: $0, stamp: stamps[url]) }
+        },
+                unavailable)
+    }
+
+    private static func detectSelection(_ url: URL, target: URL) throws -> DetectedFormat? {
+        let selected = try detect(url)
+        guard url.pathExtension.lowercased() != target.pathExtension.lowercased(),
+              selected?.hasExtensionMismatch != true else { return selected }
+        let resolved = try detect(target)
+        guard let format = selected ?? resolved else { return nil }
+        if let selected, let resolved, !resolved.hasExtensionMismatch,
+           selected.kind == resolved.kind, selected.subformat == resolved.subformat {
+            return selected
+        }
+        return DetectedFormat(kind: format.kind, subformat: format.subformat,
+                              detectionSource: .contentSniff, hasExtensionMismatch: true,
+                              writeProTransport: format.writeProTransport)
+    }
+
+    private static func scanDirectory(_ directory: URL, into formats: inout [URL: DetectedFormat]) {
+        guard let iterator = FileManager.default.enumerator(
+            at: directory, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey]
+        ) else { return }
+        for case let child as URL in iterator {
+            let resource = try? child.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+            if resource?.isDirectory == true {
+                if (try? LocalFile.requireAvailable(child)) == nil { iterator.skipDescendants() }
+                continue
+            }
+            // Symlink-Endungen sagen nichts über das Ziel. Reguläre Dateien
+            // ohne bekannte Endung bleiben schon vor jeder Inhaltsprobe draußen.
+            let isLink = resource?.isSymbolicLink == true
+            guard isLink || extensionKind(child.pathExtension.lowercased()) != nil else { continue }
+            let target = isLink ? canonicalFileURL(child) : child.standardizedFileURL
+            guard formats[target] == nil, (try? LocalFile.requireReadable(child)) != nil,
+                  let format = extensionFormat(of: target) else { continue }
+            formats[target] = format
         }
     }
 
@@ -278,12 +310,13 @@ public enum MediaFormats {
     /// Gleiche Regel für `.nfo` neben einem gelisteten Video: Der
     /// Video-Editor zeigt den NFO-Abschnitt. Untertitel bleiben eigene
     /// Einträge (sie teilen sich meist nicht einmal den Namen: `film.de.srt`).
-    static func hidingSidecars(of files: [URL]) -> [URL] {
+    static func hidingSidecars(of files: [URL], formats: [URL: DetectedFormat] = [:]) -> [URL] {
         // Die Schreibweise einer Endung kann auf dem Volume unerheblich
         // sein (.XMP neben .nef). Der Index grenzt Kandidaten ein; bei einer
         // abweichenden Schreibweise entscheidet die echte Dateiidentität.
         var owners: [String: Set<URL>] = [:]
         for file in files {
+            guard formats[file]?.hasExtensionMismatch != true else { continue }
             let ext = file.pathExtension.lowercased()
             let candidate: URL?
             if !isXMPSidecar(file), image.contains(ext) {
@@ -296,7 +329,8 @@ public enum MediaFormats {
             if let candidate { owners[candidate.path.lowercased(), default: []].insert(candidate) }
         }
         return files.filter { file in
-            guard isXMPSidecar(file) || SidecarTool.isNFO(file),
+            guard formats[file]?.hasExtensionMismatch != true,
+                  isXMPSidecar(file) || SidecarTool.isNFO(file),
                   let candidates = owners[file.path.lowercased()] else { return true }
             if candidates.contains(file) { return false }
             guard let stamp = FileStamp.current(of: file) else { return true }

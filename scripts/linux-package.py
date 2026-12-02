@@ -23,7 +23,7 @@ shutil.copy2(root / '.build/release/tagx-engine', appdir / 'usr/bin/tagx-engine'
 shutil.copy2(root / 'Linux/icons/icon.png', appdir / 'tag-explosion.png')
 resources = appdir / 'usr/share/tag-explosion'
 resources.mkdir(parents=True, exist_ok=True)
-output = root / 'build/linux'
+output = root / 'dist/linux'
 output.mkdir(parents=True, exist_ok=True)
 
 # Die Laufzeitinventare und passenden Quellen bleiben dieselben verbindlichen
@@ -80,6 +80,8 @@ while queue:
             shutil.copy2(origin, destination)
             origins[name] = str(origin)
         queue.append(destination)
+if 'liblzma.so.5' not in origins:
+    raise SystemExit('liblzma fehlt in den Engine-Bibliotheken')
 (resources / 'library-origins.json').write_text(json.dumps(origins, indent=2) + '\n')
 # RUNPATH wirkt nur beim Laden dieser ELF-Dateien. Ein globaler
 # LD_LIBRARY_PATH würde auch Systemwerkzeuge wie MediaInfo beeinflussen.

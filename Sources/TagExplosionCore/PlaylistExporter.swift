@@ -207,6 +207,7 @@ public enum PlaylistExporter {
             guard let stamp = FileStamp.current(of: playlist) else {
                 throw TagError.cannotOpen(path: playlist.path)
             }
+            try MediaFormats.requireUnprotectedDestination(playlist)
             try TrashBackup.shared.backUp(playlist, reason: BackupReason.playlist)
             // Der Stand vor der Sicherung bleibt bis zum Austausch verbindlich.
             try AtomicFileRewrite.run(url: playlist, expecting: stamp, mutate: mutate, validate: validate)

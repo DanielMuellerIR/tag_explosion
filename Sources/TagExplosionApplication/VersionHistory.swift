@@ -16,7 +16,8 @@ extension AppModel {
     @discardableResult
     public func restoreVersion(_ version: BackupVersion, for entry: FileEntry,
                         backup: TrashBackup = .shared) async -> Bool {
-        guard !entry.isSaving, !isDestructiveActionLocked else { return false }
+        guard entry.kind != .inspector, !entry.detectedFormat.hasExtensionMismatch,
+              !entry.isSaving, !isDestructiveActionLocked else { return false }
         let url = entry.url
         let kind = entry.kind
         let destination = URL(fileURLWithPath: version.entry.originalPath)

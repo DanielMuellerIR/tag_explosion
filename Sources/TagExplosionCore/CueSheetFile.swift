@@ -150,8 +150,8 @@ enum CueSheetFile: PlaylistBackend {
 
     // MARK: - Lesen
 
-    static func read(url: URL, base: URL) throws -> PlaylistContents {
-        let file = try PlaylistTextFile.load(url: url)
+    static func read(url: URL, base: URL?, data: Data? = nil) throws -> PlaylistContents {
+        let file = try data.map(PlaylistTextFile.parse) ?? PlaylistTextFile.load(url: url)
         let parsed = parse(file)
         // Ein Cue-Sheet ohne jeden TRACK und ohne FILE ist keins.
         guard !parsed.tracks.isEmpty || file.lines.contains(where: { command(of: $0.text)?.name == "FILE" })
@@ -164,7 +164,7 @@ enum CueSheetFile: PlaylistBackend {
                 title: track.title, performer: track.performer,
                 startMilliseconds: track.start, isrc: track.isrc))
         }
-        fillDurations(&entries)
+        fillDurations(&entries, resolveFiles: base != nil)
 
         let fields = PlaylistCoreFields(
             title: parsed.title, performer: parsed.performer, date: parsed.date,
@@ -179,13 +179,14 @@ enum CueSheetFile: PlaylistBackend {
     /// Spielzeit je Track: bis zum nächsten Track derselben Datei; der letzte
     /// Track einer Datei reicht bis zu deren Ende (Länge per TagLib, sofern
     /// die Datei existiert und lesbar ist).
-    private static func fillDurations(_ entries: inout [PlaylistEntry]) {
+    private static func fillDurations(_ entries: inout [PlaylistEntry], resolveFiles: Bool) {
         var fileLengths: [String: Int?] = [:]
         var nextByPath: [String?: Int] = [:]
         // Rückwärts genügt ein gemerkter nächster Track je Datei. Vorwärts
         // müsste jeder Eintrag den verbleibenden Rest der Liste durchsuchen.
         for index in entries.indices.reversed() {
-            let next = nextByPath.updateValue(index, forKey: entries[index].resolvedPath)
+            let key = resolveFiles ? entries[index].resolvedPath : entries[index].location
+            let next = nextByPath.updateValue(index, forKey: key)
             guard let start = entries[index].startMilliseconds else { continue }
             if let next, let nextStart = entries[next].startMilliseconds, nextStart >= start {
                 entries[index].durationMilliseconds = nextStart - start

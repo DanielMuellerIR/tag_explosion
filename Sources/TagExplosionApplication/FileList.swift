@@ -26,7 +26,7 @@ extension FileEntry {
         case .sidecar:
             if case .nfo = sidecarContents { return nfoFields.directors.joined(separator: ", ") }
             return ""
-        case .invoice: return ""
+        case .invoice, .inspector: return ""
         }
     }
 }

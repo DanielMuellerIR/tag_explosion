@@ -35,6 +35,7 @@ public enum FileExport {
     public static func write(_ data: Data, to url: URL, backup: TrashBackup = .shared) throws {
         let target = MediaFormats.canonicalFileURL(url)
         let stamp = FileStamp.current(of: target)
+        try MediaFormats.requireUnprotectedDestination(url)
         let mutate: (URL) throws -> Void = { try data.write(to: $0) }
         let validate: (URL) throws -> Void = { temporary in
             guard try Data(contentsOf: temporary) == data else {

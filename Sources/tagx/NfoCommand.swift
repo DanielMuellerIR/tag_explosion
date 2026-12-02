@@ -14,12 +14,17 @@ struct Nfo: ParsableCommand {
 }
 
 /// `.nfo` direkt oder das Video daneben (`film.mkv` → `film.nfo`).
-func resolveNFO(_ path: String) throws -> URL {
+func resolveNFO(_ path: String, writing: Bool = false) throws -> URL {
     let url = try resolveFile(path)
-    if SidecarTool.isNFO(url) { return url }
+    if try SidecarTool.isNFO(url) || MediaFormats.detect(url)?.subformat == SidecarTool.nfoExtension {
+        if writing { try MediaFormats.requireWritable(url, kind: .sidecar) }
+        return url
+    }
+    if writing { try MediaFormats.requireWritable(url, kind: .audio) }
     guard let nfo = MediaFormats.nfoURL(forVideo: url) else {
         throw ValidationError("No .nfo sidecar next to: \(path)")
     }
+    if writing { try MediaFormats.requireWritable(nfo, kind: .sidecar) }
     return nfo
 }
 
@@ -115,7 +120,7 @@ struct NfoSet: ParsableCommand {
 
     func run() throws {
         safeMode.apply()
-        let url = try resolveNFO(file)
+        let url = try resolveNFO(file, writing: true)
         let snapshot = try KodiNFOFile.readSnapshot(url: url)
         guard !snapshot.value.isURLOnly else {
             throw ValidationError(TagError.urlOnlyNFO(path: url.path).localizedDescription)

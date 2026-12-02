@@ -29,7 +29,7 @@ as_root apt-get update -qq
 # curl/ca-certificates: Quelltext laden · libcurl: Online-Metadaten und Cover.
 # python3/zip: vollständige Fixtures.
 as_root apt-get install -y -qq --no-install-recommends \
-    build-essential cmake pkg-config zlib1g-dev libutfcpp-dev \
+    build-essential cmake pkg-config zlib1g-dev libutfcpp-dev liblzma-dev \
     curl ca-certificates libcurl4-openssl-dev \
     mediainfo libimage-exiftool-perl ffmpeg python3-minimal zip libqpdf-dev imagemagick
 

@@ -227,6 +227,12 @@ scanned photo to a botched write would be a poor trade for a corrected artist
 name, so the app is built to make that outcome unlikely — and recoverable when
 it happens anyway.
 
+When you open individual files, Tag Explosion can identify PDF, JPEG, PNG,
+GIF, WebP, invoice XML, and Kodi NFO by their contents. Files without a
+matching extension are read-only, including associated sidecars, renaming,
+and tag archives. Folder scans filter by extension and skip known cloud
+placeholders.
+
 **Every change is written to a copy first.** The new version is created next to
 the original, then checked (does the file still open, are channels, sample rate
 and duration unchanged, is the cover count right), synchronized to the file
@@ -341,7 +347,7 @@ does not guarantee that Quick Look will choose it over a system preview.
 ## Installation
 
 Download the notarized DMG from the
-[macOS 0.47.7 release](https://github.com/DanielMuellerIR/tag_explosion/releases/tag/v0.47.7), open it, and drag `TagExplosion.app` onto the
+[macOS 0.54.28 release](https://github.com/DanielMuellerIR/tag_explosion/releases/tag/v0.54.28), open it, and drag `TagExplosion.app` onto the
 `Applications` folder. `TagExplosion.app` is Apple-Silicon-only (`arm64`) and
 requires macOS 14 or later. There is no Intel/x86_64 or universal build.
 
@@ -365,6 +371,56 @@ Later updates arrive through the built-in updater
 GitHub Pages; the app sends no other data.
 
 ## CLI
+
+`tagx inspect` reads media, documents, e-invoices, playlists and sidecars
+through one read-only interface. The desktop apps expose the same inspection
+in the Inspector view. JSON includes stable section, table and member IDs.
+
+Opening a file directly checks its content. A recognized file with a missing
+or conflicting extension opens read-only, including through the format-specific
+CLI readers. Folder scans use extensions to select candidates.
+
+The Inspector loads table pages and embedded files on demand. A page contains
+at most 64 rows. Embedded items are read-only and can be opened up to four
+levels deep. JSON reports indicate when values were shortened.
+
+4D Write Pro (`.4wp`) opens directly in the Inspector. It shows document
+metadata, page layouts, 4D expressions, a text excerpt and embedded images.
+Expressions and resource references are displayed as text. Matching ZIP
+documents can also be opened without a filename extension. Loose UTF-8 4D
+Write Pro XHTML opens directly when its root declares the 4D namespace,
+including with `.html`, `.xhtml`, another extension, or no extension.
+
+`.wwwoerter` companion files from an unpublished macOS and Linux project
+can be opened as ZIP or TAR+XZ. The Inspector shows audio chapters, edition
+candidates, alignment tables and summaries. Synopsis and chapter summaries
+are collapsed on opening. Embedded EPUBs and their covers open read-only.
+
+`.bamdoc` files from an unpublished office application for macOS and Linux
+show layout, references, recorded values and additional fields. Embedded
+4D Write Pro documents and images are decoded on demand and open read-only.
+
+On both platforms, the **Page preview** tab opens a simplified view of 4D
+Write Pro and BAM documents. It shows text, tables, headers and footers.
+Page breaks and layout are approximated. Embedded images are available
+through the Inspector's file list. The page view uses local text and
+layout data with no scripts or external resources.
+
+```sh
+tagx inspect recording.flac --json
+tagx inspect report.4wp --table expressions --json
+tagx inspect report.xhtml --table image-references --json
+tagx inspect book.epub --list-members --json
+tagx inspect book.epub --member cover --json
+tagx inspect companion.wwwoerter --member epub_0.epub --member cover --json
+tagx inspect document.bamdoc --member originalArchive --list-members --json
+tagx inspect playlist.m3u8 --table entries --offset 24 --limit 24 --json
+```
+
+Use the member ID shown by `--list-members` and repeat `--member` for nested
+items. Use `--section <id>` to select a field group, `--filter <text>` for
+table rows and `--max-text <characters>` to limit text previews. Inspection
+returns exit code 1 if it cannot read the requested file or item.
 
 ```sh
 tagx show --json song.mp3                      # all tags as JSON
@@ -430,7 +486,7 @@ Requirements: Xcode toolchain, Homebrew with `taglib`; `mediainfo` at
 runtime, optional `exiftool` and `ffmpeg` for the tests.
 
 ```sh
-./build.sh          # builds tagx and TagExplosion.app in the project folder
+./build.sh          # builds tagx in .build/ and TagExplosion.app in build/macos/
 swift test          # tests generate their own fixtures
 swift test --package-path App   # app tests (headless, no window)
 ```

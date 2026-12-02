@@ -25,7 +25,7 @@ extension FileEntry {
                                      hasCover: EbookTool.supportsCover(url: url) ? hasCover : nil)
         case .document:
             return LibraryCheck.Item(url: url, document: documentFields)
-        case .invoice, .playlist, .sidecar:
+        case .invoice, .playlist, .sidecar, .inspector:
             return nil
         }
     }

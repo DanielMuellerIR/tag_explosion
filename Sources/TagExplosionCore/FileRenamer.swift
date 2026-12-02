@@ -276,8 +276,8 @@ public enum FileRenamer {
     /// Konflikten wird komplett abgelehnt, damit nie ein Teil eines Albums
     /// umbenannt ist und der Rest nicht.
     ///
-    /// Jede Datei wird direkt vor ihrem `moveItem` noch einmal geprüft
-    /// (Quelle vorhanden, Ziel frei). `moveItem` selbst überschreibt nie.
+    /// Die Vorprüfung erfasst die Dateistempel und prüft freie Ziele. Vor
+    /// jedem Umzug muss der Stempel noch stimmen. `moveItem` überschreibt nie.
     /// Schlägt ein Eintrag fehl, laufen die übrigen weiter; das Ergebnis
     /// nennt jeden Eintrag einzeln.
     ///
@@ -311,6 +311,7 @@ public enum FileRenamer {
             let targetURL = item.targetURL
             var outcome = Outcome(source: item.source, target: targetURL.path, error: nil)
             do {
+                let sourceStamp = try MediaFormats.requireWritable(sourceURL)
                 var sharedTargets: [String] = []
                 for candidate in sidecarCandidates(of: sourceURL) {
                     if let owner = owners[candidate.path], owner != item.source {
@@ -320,21 +321,36 @@ public enum FileRenamer {
                         sharedTargets.append(target)
                     }
                 }
-                let moves = [(sourceURL, targetURL)] + item.sidecarMoves.map { ($0.sourceURL, $0.targetURL) }
-                for (source, target) in moves { try requireMovable(from: source, to: target) }
-                var completed: [(URL, URL)] = []
+                var moves = [(sourceURL, targetURL, sourceStamp)]
+                for move in item.sidecarMoves {
+                    let source = move.sourceURL
+                    guard let stamp = FileStamp.current(of: source) else {
+                        throw RenameError.sourceMissing(path: source.path)
+                    }
+                    try MediaFormats.requireUnprotectedDestination(source)
+                    moves.append((source, move.targetURL, stamp))
+                }
+                for (_, target, stamp) in moves {
+                    try requireFreeTarget(target, for: stamp)
+                }
+                var completed: [(URL, URL, FileStamp)] = []
                 do {
-                    for (source, target) in moves {
+                    for (source, target, stamp) in moves {
+                        try FileStamp.requireUnchanged(stamp, at: source)
                         try moveItem(source, target)
-                        completed.append((source, target))
+                        completed.append((source, target, stamp))
                     }
                 } catch {
                     // In umgekehrter Reihenfolge zurück; auch nach einem
                     // Rückwegfehler die übrigen Dateien wiederherstellen.
                     var rollbackErrors: [String] = []
-                    for (source, target) in completed.reversed() {
-                        do { try moveItem(target, source) }
-                        catch { rollbackErrors.append("\(target.path): \(error.localizedDescription)") }
+                    for (source, target, stamp) in completed.reversed() {
+                        do {
+                            try FileStamp.requireUnchanged(stamp, at: target)
+                            try moveItem(target, source)
+                        } catch {
+                            rollbackErrors.append("\(target.path): \(error.localizedDescription)")
+                        }
                     }
                     if !rollbackErrors.isEmpty {
                         throw RenameError.sidecarRollbackFailed(
@@ -350,7 +366,7 @@ public enum FileRenamer {
                 outcome.additionalSidecarTargets = targets.count > 1 ? Array(targets.dropFirst()) : nil
                 // Jeden Journalpfad nachziehen, auch wenn ein anderer scheitert.
                 var warnings: [String] = []
-                for (source, target) in moves {
+                for (source, target, _) in moves {
                     do { try journal.relocate(from: source, to: target) }
                     catch { warnings.append(error.localizedDescription) }
                 }
@@ -366,17 +382,11 @@ public enum FileRenamer {
         return outcomes
     }
 
-    /// Quelle vorhanden, Ziel frei (oder dieselbe Datei in anderer Schreibweise).
-    private static func requireMovable(from sourceURL: URL, to targetURL: URL) throws {
-        let fm = FileManager.default
-        guard fm.fileExists(atPath: sourceURL.path) else {
-            throw RenameError.sourceMissing(path: sourceURL.path)
-        }
-        let sameFile = FileStamp.current(of: sourceURL).flatMap { sourceStamp in
-            FileStamp.current(of: targetURL).map { sourceStamp.hasSameFileIdentity(as: $0) }
-        } ?? false
-        if !sameFile, fm.fileExists(atPath: targetURL.path) {
-            throw RenameError.targetExists(path: targetURL.path)
+    /// Das Ziel kann dieselbe Datei in einer anderen Schreibweise sein.
+    private static func requireFreeTarget(_ target: URL, for sourceStamp: FileStamp) throws {
+        let sameFile = FileStamp.current(of: target).map { sourceStamp.hasSameFileIdentity(as: $0) } ?? false
+        if !sameFile, FileManager.default.fileExists(atPath: target.path) {
+            throw RenameError.targetExists(path: target.path)
         }
     }
 

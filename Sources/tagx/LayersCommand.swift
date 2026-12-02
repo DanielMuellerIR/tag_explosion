@@ -72,7 +72,7 @@ struct LayersStrip: ParsableCommand {
             }
             kinds.insert(kind)
         }
-        let url = try resolveFile(file)
+        let url = try resolveWritableFile(file, kind: .audio)
         // Inhalt und Stempel gehören zusammen (siehe `tagx set`).
         let snapshot = try FileSnapshot.capture(at: url) { try TagFile.read(at: url) }
         // Fehlende oder nicht entfernbare Schichten ablehnen, bevor eine

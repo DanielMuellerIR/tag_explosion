@@ -1,6 +1,7 @@
 import { editRules } from "./rules.js";
 import { labels, translate, setLanguage } from "./translations.js";
 import { createFileList } from "./file-list.js";
+import { createInspector } from "./inspector.js";
 const tauri = window.__TAURI__;
 const invoke = tauri.core.invoke;
 const nativeWindow = tauri.window.getCurrentWindow();
@@ -654,7 +655,43 @@ async function copyField(target, keys = null) {
   draw();
   await modal("Aus anderem Feld kopieren", node("div", {}, search, list));
 }
+const inspectorPanel = $("inspector");
+const inspector = createInspector({ panel: inspectorPanel, request, node, button, t });
+let inspectedPath = null;
+let editorScrollTop = 0;
+
+function showInspector(path) {
+  if (inspectedPath === path) return inspector.verify().catch(() => {});
+  inspectedPath = path;
+  editorScrollTop = $("editor").scrollTop;
+  $("editor").hidden = true;
+  inspectorPanel.hidden = false;
+  updateInspectorTabs();
+  return inspector.open(path);
+}
+
+function hideInspector() {
+  if (inspectedPath === null) return;
+  inspectedPath = null;
+  inspector.close();
+  inspectorPanel.hidden = true;
+  $("editor").hidden = false;
+  $("editor").scrollTop = editorScrollTop;
+  updateInspectorTabs();
+}
+
+function updateInspectorTabs() {
+  for (const tab of $("tabs").children)
+    tab.setAttribute("aria-selected", String(tab.dataset.view === (inspectedPath ? "inspector" : activeTab)));
+}
+
+setInterval(() => {
+  if (inspectedPath && !document.hidden) inspector.verify().catch(() => {});
+}, 3000);
+
 async function renderSelection() {
+  if (inspectedPath !== null && (state.selection.length !== 1 || state.selection[0] !== inspectedPath))
+    hideInspector();
   if (pending || Object.keys(batchChanges).length) return;
   draft = null;
   $("tabs").replaceChildren();
@@ -669,19 +706,29 @@ async function renderSelection() {
   draft = await request("entry", { path: state.selection[0] });
   $("window-title").querySelector("strong").textContent = draft.title;
   $("window-subtitle").textContent = draft.path.split("/").pop();
+  if (draft.kind === "inspector") {
+    $("editor").replaceChildren();
+    showInspector(draft.path);
+    return;
+  }
   const tabs = [
     ["tags", draft.kind === "invoice" ? "Rechnung" : "Tags"],
     ["info", "Technik"],
   ];
   if (draft.kind === "image") tabs.splice(1, 0, ["metadata", "Alle Metadaten"]);
-  if (draft.kind === "ebook" && draft.path.toLowerCase().endsWith(".pdf"))
+  if (draft.kind === "ebook" && draft.detectedFormat?.subformat === "pdf")
     tabs.splice(1, 0, ["invoice", "E-Rechnung"]);
   if (!tabs.some(([key]) => key === activeTab)) activeTab = "tags";
+  tabs.push(["inspector", "Inspektor"]);
+  const path = draft.path;
   for (const [key, title] of tabs)
     $("tabs").append(
       button(
         title,
         async () => {
+          if (key === "inspector") return showInspector(path);
+          hideInspector();
+          if (activeTab === key) return;
           if (technicalLoading) await request("cancel", { operation: "info" });
           return enqueue(async () => {
             await flush();
@@ -689,9 +736,11 @@ async function renderSelection() {
             await renderSelection();
           });
         },
-        { role: "tab", "aria-selected": activeTab === key },
+        { role: "tab", "data-view": key },
       ),
     );
+  updateInspectorTabs();
+  if (inspectedPath) inspector.verify().catch(() => {});
   const content = node("div", { class: "editor-content" });
   $("editor").replaceChildren(content);
   if (activeTab === "info") {
@@ -709,7 +758,9 @@ async function renderSelection() {
   content.append(await hero());
   if (draft.readOnly)
     content.append(
-      node("p", { class: "notice" }, t("Diese Datei ist nur lesbar.")),
+      node("p", { class: "notice" }, t(draft.detectedFormat?.hasExtensionMismatch
+        ? "Schreibgeschützt: Die Dateiendung fehlt oder passt nicht zum Inhalt."
+        : "Diese Datei ist nur lesbar.")),
     );
   switch (draft.kind) {
     case "audio":
@@ -756,7 +807,7 @@ async function renderSelection() {
         );
       if (draft.info)
         content.append(...section("Informationen", readonly(draft.info)));
-      if (draft.subkind === "subtitle")
+      if (draft.subkind === "subtitle" && !draft.readOnly)
         content.append(button("Untertitel verschieben …", shiftSubtitle));
       break;
     case "playlist":
@@ -1740,7 +1791,7 @@ async function history() {
             });
             await modal("Änderungen", readonly(diff));
           }),
-          button("Wiederherstellen …", async () => {
+          draft.detectedFormat?.hasExtensionMismatch ? null : button("Wiederherstellen …", async () => {
             if (
               await modal(
                 "Version wiederherstellen?",

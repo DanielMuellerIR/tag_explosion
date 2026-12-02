@@ -97,6 +97,10 @@ Details in [docs/PLAN.md](docs/PLAN.md). Kurzfassung:
   prüfen; `TagExplosion.previous.AppImage` bewahrt die vorige Datei. GTK/WebKit
   kommen vom System; Engine-Bibliotheken ausschließlich unter `usr/lib/tagx`.
   `scripts/linux-package.py` verlangt Prüfer- und Bibliotheksquellen samt Notices.
+  Der Linux-Updater lädt seinen Feed vom als „Latest“ markierten GitHub-Release.
+  Fehlt für eine neue Version noch ein signiertes AppImage, muss das letzte
+  vollständige Linux-Release als „Latest“ markiert bleiben, während ein neues
+  macOS-DMG unabhängig davon über Sparkle ausgeliefert werden kann.
 
 ## Status
 

@@ -361,6 +361,16 @@
         }
       }
     },
+    "4D-Ausdrücke": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "4D expressions"
+          }
+        }
+      }
+    },
     "Abbrechen": {
       "localizations": {
         "en": {
@@ -371,12 +381,42 @@
         }
       }
     },
+    "Abschnitte": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sections"
+          }
+        }
+      }
+    },
     "Absolute Pfade": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Absolute paths"
+          }
+        }
+      }
+    },
+    "Absätze": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paragraphs"
+          }
+        }
+      }
+    },
+    "Abtastrate (Hz)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sample rate (Hz)"
           }
         }
       }
@@ -407,6 +447,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "AcoustID client key"
+          }
+        }
+      }
+    },
+    "Adresse": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Location"
           }
         }
       }
@@ -661,6 +711,26 @@
         }
       }
     },
+    "Art": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Type"
+          }
+        }
+      }
+    },
+    "Attribute": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attributes"
+          }
+        }
+      }
+    },
     "Audio-, Bild-, Video-, E-Book-, Dokument-, Playlist- und E-Rechnungs-Dateien oder Ordner hierher ziehen,\num Metadaten anzuzeigen und zu bearbeiten.": {
       "localizations": {
         "en": {
@@ -721,6 +791,16 @@
         }
       }
     },
+    "Ausdruck": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expression"
+          }
+        }
+      }
+    },
     "Ausgewählte Bilder": {
       "localizations": {
         "en": {
@@ -757,6 +837,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Selected E-books"
+          }
+        }
+      }
+    },
+    "Ausrichtung": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Orientation"
           }
         }
       }
@@ -847,6 +937,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Start (ms)"
+          }
+        }
+      }
+    },
+    "Bekannte Dauer (ms)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Known duration (ms)"
           }
         }
       }
@@ -1011,6 +1111,36 @@
         }
       }
     },
+    "Bildmetadaten": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Image metadata"
+          }
+        }
+      }
+    },
+    "Bildverweise": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Image references"
+          }
+        }
+      }
+    },
+    "Bildvorschau laden": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Load image preview"
+          }
+        }
+      }
+    },
     "Bisher": {
       "localizations": {
         "en": {
@@ -1021,12 +1151,72 @@
         }
       }
     },
+    "Bitrate (kbit/s)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bit rate (kbps)"
+          }
+        }
+      }
+    },
+    "Blattbreite": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Page width"
+          }
+        }
+      }
+    },
+    "Blatthöhe": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Page height"
+          }
+        }
+      }
+    },
+    "Breite": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Width"
+          }
+        }
+      }
+    },
+    "Breite (px)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Width (px)"
+          }
+        }
+      }
+    },
     "Breitengrad": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Latitude"
+          }
+        }
+      }
+    },
+    "Buch": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Book"
           }
         }
       }
@@ -1381,6 +1571,16 @@
         }
       }
     },
+    "Datei ist nicht lokal verfügbar": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File is not locally available"
+          }
+        }
+      }
+    },
     "Datei konnte nicht gelesen werden": {
       "localizations": {
         "en": {
@@ -1407,6 +1607,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "File changed outside the app"
+          }
+        }
+      }
+    },
+    "Dateien einzeln auswählen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select one file at a time"
           }
         }
       }
@@ -1521,12 +1731,42 @@
         }
       }
     },
+    "Dauer (ms)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duration (ms)"
+          }
+        }
+      }
+    },
     "Der Editorstand hat sich geändert. Laden Sie den aktuellen Stand und versuchen Sie es erneut.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "The editor state changed. Reload the current state and try again."
+          }
+        }
+      }
+    },
+    "Der Eintrag konnte nicht geöffnet werden.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The item could not be opened."
+          }
+        }
+      }
+    },
+    "Der Inspektor ist geschlossen.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The inspector is closed."
           }
         }
       }
@@ -1557,6 +1797,106 @@
           "stringUnit": {
             "state": "translated",
             "value": "The request exceeds its size limit."
+          }
+        }
+      }
+    },
+    "Die Anzeige ist gekürzt.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The display is truncated."
+          }
+        }
+      }
+    },
+    "Die Auswahl enthält schreibgeschützte Dateien.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The selection contains read-only files."
+          }
+        }
+      }
+    },
+    "Die Bildvorschau ist nicht verfügbar.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The image preview is unavailable."
+          }
+        }
+      }
+    },
+    "Die Datei konnte nicht untersucht werden.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The file could not be inspected."
+          }
+        }
+      }
+    },
+    "Die Datei wurde seit dem Öffnen des Inspektors geändert.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The file has changed since the inspector was opened."
+          }
+        }
+      }
+    },
+    "Die Playlist verwendet einen älteren Zeichensatz.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The playlist uses a legacy encoding."
+          }
+        }
+      }
+    },
+    "Die Seitenvorschau ist nicht verfügbar.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The page preview is unavailable."
+          }
+        }
+      }
+    },
+    "Die Tabelle konnte nicht geladen werden.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The table could not be loaded."
+          }
+        }
+      }
+    },
+    "Die Vorschau ist gekürzt.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The preview is truncated."
+          }
+        }
+      }
+    },
+    "Die Vorschau ist gekürzt. %lld Zeichen insgesamt.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The preview is truncated. %lld characters total."
           }
         }
       }
@@ -1921,6 +2261,16 @@
         }
       }
     },
+    "Dokument": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Document"
+          }
+        }
+      }
+    },
     "Dokument-Info (nur Anzeige)": {
       "localizations": {
         "en": {
@@ -1957,6 +2307,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Documents"
+          }
+        }
+      }
+    },
+    "Dokumentmetadaten": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Document metadata"
           }
         }
       }
@@ -2081,6 +2441,16 @@
         }
       }
     },
+    "Eigene Metadaten": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom metadata"
+          }
+        }
+      }
+    },
     "Ein anderes Fenster schreibt gerade Dateien.": {
       "localizations": {
         "en": {
@@ -2111,6 +2481,16 @@
         }
       }
     },
+    "Eingebettete Dateien": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Embedded files"
+          }
+        }
+      }
+    },
     "Ende (ms)": {
       "localizations": {
         "en": {
@@ -2137,6 +2517,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "EPUB OPF · PDF Info/XMP · Calibre (mobi/azw3/fb2)"
+          }
+        }
+      }
+    },
+    "Erneut öffnen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reopen"
+          }
+        }
+      }
+    },
+    "Erster Beginn (ms)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "First cue start (ms)"
           }
         }
       }
@@ -2511,12 +2911,32 @@
         }
       }
     },
+    "Feldkennung": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Term"
+          }
+        }
+      }
+    },
     "Feldname": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Field name"
+          }
+        }
+      }
+    },
+    "Filtern": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filter"
           }
         }
       }
@@ -2551,6 +2971,16 @@
         }
       }
     },
+    "Firma": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Company"
+          }
+        }
+      }
+    },
     "Folge": {
       "localizations": {
         "en": {
@@ -2567,6 +2997,56 @@
           "stringUnit": {
             "state": "translated",
             "value": "Format"
+          }
+        }
+      }
+    },
+    "Fundort": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Location"
+          }
+        }
+      }
+    },
+    "Fußband der Folgeseiten": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Following pages footer band"
+          }
+        }
+      }
+    },
+    "Fußband der ersten Seite": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "First page footer band"
+          }
+        }
+      }
+    },
+    "Fußzeile der Folgeseiten": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Following pages footer"
+          }
+        }
+      }
+    },
+    "Fußzeile der ersten Seite": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "First page footer"
           }
         }
       }
@@ -2791,6 +3271,26 @@
         }
       }
     },
+    "Gruppe": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Group"
+          }
+        }
+      }
+    },
+    "Größe (Byte)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Byte size"
+          }
+        }
+      }
+    },
     "Gutschrift": {
       "localizations": {
         "en": {
@@ -2807,6 +3307,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Plot"
+          }
+        }
+      }
+    },
+    "Hintergrundbild": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Background image"
+          }
+        }
+      }
+    },
+    "Hintergrundbildgröße": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Background image size"
           }
         }
       }
@@ -2857,6 +3377,66 @@
           "stringUnit": {
             "state": "translated",
             "value": "Homebrew could not install the tools: %@"
+          }
+        }
+      }
+    },
+    "Höhe": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Height"
+          }
+        }
+      }
+    },
+    "Höhe (px)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Height (px)"
+          }
+        }
+      }
+    },
+    "Höhe des Fußbandes der Folgeseiten": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Following pages footer height"
+          }
+        }
+      }
+    },
+    "Höhe des Fußbandes der ersten Seite": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "First page footer height"
+          }
+        }
+      }
+    },
+    "Höhe des Kopfbandes der Folgeseiten": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Following pages header height"
+          }
+        }
+      }
+    },
+    "Höhe des Kopfbandes der ersten Seite": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "First page header height"
           }
         }
       }
@@ -2967,6 +3547,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Open in New Window"
+          }
+        }
+      }
+    },
+    "Inspektor": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inspector"
+          }
+        }
+      }
+    },
+    "Inspektor wird geladen …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading inspector …"
+          }
+        }
+      }
+    },
+    "Inspektoransicht": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inspector view"
           }
         }
       }
@@ -3371,6 +3981,26 @@
         }
       }
     },
+    "Keine Zeilen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No rows"
+          }
+        }
+      }
+    },
+    "Keine archivierbaren Tags ausgewählt.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The selection has no tags that can be archived."
+          }
+        }
+      }
+    },
     "Keine synchronisierten Lyrics (SYLT)": {
       "localizations": {
         "en": {
@@ -3421,6 +4051,16 @@
         }
       }
     },
+    "Kennzeichen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flags"
+          }
+        }
+      }
+    },
     "Key beantragen": {
       "localizations": {
         "en": {
@@ -3437,6 +4077,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Small words"
+          }
+        }
+      }
+    },
+    "Kodi-Metadaten": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kodi metadata"
           }
         }
       }
@@ -3491,12 +4141,62 @@
         }
       }
     },
+    "Kopf-/Fußzeilen-Autofit": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Header and footer auto-fit"
+          }
+        }
+      }
+    },
+    "Kopfband der Folgeseiten": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Following pages header band"
+          }
+        }
+      }
+    },
+    "Kopfband der ersten Seite": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "First page header band"
+          }
+        }
+      }
+    },
     "Kopfzeile": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Header line"
+          }
+        }
+      }
+    },
+    "Kopfzeile der Folgeseiten": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Following pages header"
+          }
+        }
+      }
+    },
+    "Kopfzeile der ersten Seite": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "First page header"
           }
         }
       }
@@ -3537,6 +4237,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Runtime"
+          }
+        }
+      }
+    },
+    "Lesezeichen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bookmarks"
+          }
+        }
+      }
+    },
+    "Letztes Ende (ms)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last cue end (ms)"
           }
         }
       }
@@ -3737,6 +4457,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gaps in the track numbering"
+          }
+        }
+      }
+    },
+    "MIME-Typ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MIME type"
+          }
+        }
+      }
+    },
+    "MediaInfo-Spuren": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MediaInfo streams"
           }
         }
       }
@@ -4111,12 +4851,32 @@
         }
       }
     },
+    "Notizen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notes"
+          }
+        }
+      }
+    },
     "Nr.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "No."
+          }
+        }
+      }
+    },
+    "Nummer": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Number"
           }
         }
       }
@@ -4187,6 +4947,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "URL-only NFO: contains only scraper URLs and is never written."
+          }
+        }
+      }
+    },
+    "Nächste Seite": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next page"
           }
         }
       }
@@ -4351,6 +5121,16 @@
         }
       }
     },
+    "Pfad": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Path"
+          }
+        }
+      }
+    },
     "Platzhalter wie in Dateinamen-Mustern, zum Beispiel": {
       "localizations": {
         "en": {
@@ -4481,6 +5261,16 @@
         }
       }
     },
+    "Profil": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Profile"
+          }
+        }
+      }
+    },
     "Prüfen": {
       "localizations": {
         "en": {
@@ -4557,6 +5347,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Invoice"
+          }
+        }
+      }
+    },
+    "Rechnungsfelder": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invoice fields"
           }
         }
       }
@@ -4721,12 +5521,112 @@
         }
       }
     },
+    "Rumpf": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Body"
+          }
+        }
+      }
+    },
+    "Ränder der ersten Seite": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "First page margins"
+          }
+        }
+      }
+    },
+    "Schreibgeschützt: Die Dateiendung fehlt oder passt nicht zum Inhalt.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read-only: The file extension is missing or does not match the contents."
+          }
+        }
+      }
+    },
+    "Schriften": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fonts"
+          }
+        }
+      }
+    },
+    "Seite": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Page"
+          }
+        }
+      }
+    },
+    "Seite %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Page %lld"
+          }
+        }
+      }
+    },
+    "Seitenlayout": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Page layout"
+          }
+        }
+      }
+    },
+    "Seitenvorschau": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Page preview"
+          }
+        }
+      }
+    },
+    "Seitenvorschau wird geladen …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading page preview …"
+          }
+        }
+      }
+    },
     "Serientitel": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Show title"
+          }
+        }
+      }
+    },
+    "Spezifikationskennung": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Specification identifier"
           }
         }
       }
@@ -5071,6 +5971,26 @@
         }
       }
     },
+    "Sprache laut Dateiname": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filename language"
+          }
+        }
+      }
+    },
+    "Spur": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stream"
+          }
+        }
+      }
+    },
     "Später": {
       "localizations": {
         "en": {
@@ -5101,6 +6021,16 @@
         }
       }
     },
+    "Standardränder": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default margins"
+          }
+        }
+      }
+    },
     "Status": {
       "localizations": {
         "en": {
@@ -5117,6 +6047,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Keywords"
+          }
+        }
+      }
+    },
+    "Struktur": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Structure"
           }
         }
       }
@@ -5157,6 +6097,56 @@
           "stringUnit": {
             "state": "translated",
             "value": "Remove synchronized lyrics"
+          }
+        }
+      }
+    },
+    "Tabellen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tables"
+          }
+        }
+      }
+    },
+    "Tabellen-Datenquelle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Table data source"
+          }
+        }
+      }
+    },
+    "Tabellenkennung": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Table ID"
+          }
+        }
+      }
+    },
+    "Tabellenzeile": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Table row"
+          }
+        }
+      }
+    },
+    "Tabellenzeilen filtern": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filter table rows"
           }
         }
       }
@@ -5321,12 +6311,42 @@
         }
       }
     },
+    "Texteinträge": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cues"
+          }
+        }
+      }
+    },
+    "Textvorschau": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text preview"
+          }
+        }
+      }
+    },
     "Thema": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Subject"
+          }
+        }
+      }
+    },
+    "Themen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subjects"
           }
         }
       }
@@ -5521,6 +6541,16 @@
         }
       }
     },
+    "Typ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Type"
+          }
+        }
+      }
+    },
     "Umbenennen": {
       "localizations": {
         "en": {
@@ -5611,6 +6641,16 @@
         }
       }
     },
+    "Untertitel": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subtitles"
+          }
+        }
+      }
+    },
     "Untertitel (nur Anzeige)": {
       "localizations": {
         "en": {
@@ -5621,12 +6661,32 @@
         }
       }
     },
+    "Untertiteltext": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subtitle text"
+          }
+        }
+      }
+    },
     "Unverändert": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Unchanged"
+          }
+        }
+      }
+    },
+    "Vereinfachte Vorschau ohne Druck- oder Layoutgarantie.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Simplified preview. Print and layout fidelity are not guaranteed."
           }
         }
       }
@@ -5861,6 +6921,16 @@
         }
       }
     },
+    "Vorherige Seite": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Previous page"
+          }
+        }
+      }
+    },
     "Vorlagen": {
       "localizations": {
         "en": {
@@ -6017,6 +7087,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Select a single file. Audio, images, e-books, and documents can also be edited in batches of the same type."
+          }
+        }
+      }
+    },
+    "Zeichen insgesamt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "characters total"
+          }
+        }
+      }
+    },
+    "Zeilenenden": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Line endings"
           }
         }
       }
@@ -6567,6 +7657,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Across all files"
+          }
+        }
+      }
+    },
+    "Übergeordnete Dateien": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parent files"
           }
         }
       }
@@ -8467,6 +9567,1016 @@
           "stringUnit": {
             "state": "translated",
             "value": "Downloading update"
+          }
+        }
+      }
+    },
+    "Audioanker": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio anchors"
+          }
+        }
+      }
+    },
+    "Audiokapitel": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio chapters"
+          }
+        }
+      }
+    },
+    "Audiozeit (s)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio time (s)"
+          }
+        }
+      }
+    },
+    "Befund": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verdict"
+          }
+        }
+      }
+    },
+    "Bester Trefferwert": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Best score"
+          }
+        }
+      }
+    },
+    "Block": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Block"
+          }
+        }
+      }
+    },
+    "Blöcke": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blocks"
+          }
+        }
+      }
+    },
+    "Buchzusammenfassung": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Book summary"
+          }
+        }
+      }
+    },
+    "Container": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Container"
+          }
+        }
+      }
+    },
+    "Dauer (s)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duration (s)"
+          }
+        }
+      }
+    },
+    "Ende (s)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "End (s)"
+          }
+        }
+      }
+    },
+    "Erstes Wort": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "First word"
+          }
+        }
+      }
+    },
+    "Grund": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reason"
+          }
+        }
+      }
+    },
+    "Hinweise im Manifest": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manifest notes"
+          }
+        }
+      }
+    },
+    "Index": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Index"
+          }
+        }
+      }
+    },
+    "Kandidat": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Candidate"
+          }
+        }
+      }
+    },
+    "Kapitelquelle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chapter source"
+          }
+        }
+      }
+    },
+    "Kapitelzusammenfassungen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chapter summaries"
+          }
+        }
+      }
+    },
+    "Konfidenz": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confidence"
+          }
+        }
+      }
+    },
+    "Kurzfassung": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Short summary"
+          }
+        }
+      }
+    },
+    "Letztes Wort": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last word"
+          }
+        }
+      }
+    },
+    "Logischer Pfad": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Logical path"
+          }
+        }
+      }
+    },
+    "Manifest": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manifest"
+          }
+        }
+      }
+    },
+    "Markdown-Zusammenfassung": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Markdown summary"
+          }
+        }
+      }
+    },
+    "Mögliche Ausgaben": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Candidate editions"
+          }
+        }
+      }
+    },
+    "Nachspann": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backmatter"
+          }
+        }
+      }
+    },
+    "Paralleltexte": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parallel texts"
+          }
+        }
+      }
+    },
+    "Paralleltexte vorhanden": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Has parallel texts"
+          }
+        }
+      }
+    },
+    "Quellausgabe": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Source candidate"
+          }
+        }
+      }
+    },
+    "Quellblock": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Source block"
+          }
+        }
+      }
+    },
+    "Quellkapitel": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Source chapter"
+          }
+        }
+      }
+    },
+    "Quellwort": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Source word"
+          }
+        }
+      }
+    },
+    "Relativer Pfad": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relative path"
+          }
+        }
+      }
+    },
+    "Schemaversion": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schema version"
+          }
+        }
+      }
+    },
+    "Sprachhinweis": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Language hint"
+          }
+        }
+      }
+    },
+    "Start (s)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start (s)"
+          }
+        }
+      }
+    },
+    "Stichproben": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Samples"
+          }
+        }
+      }
+    },
+    "Synopsis": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Synopsis"
+          }
+        }
+      }
+    },
+    "Teaser": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Teaser"
+          }
+        }
+      }
+    },
+    "Textblöcke": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text blocks"
+          }
+        }
+      }
+    },
+    "Trefferwert": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Score"
+          }
+        }
+      }
+    },
+    "Unsichere Textbereiche": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text uncertainty regions"
+          }
+        }
+      }
+    },
+    "Verknüpftes Audio": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Linked audio"
+          }
+        }
+      }
+    },
+    "Vermuteter Titel": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Title guess"
+          }
+        }
+      }
+    },
+    "Version des Erstellungswerkzeugs": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Builder version"
+          }
+        }
+      }
+    },
+    "Wortzuordnungen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Word alignments"
+          }
+        }
+      }
+    },
+    "Wortzuordnungen vorhanden": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Has word alignments"
+          }
+        }
+      }
+    },
+    "Zielausgabe": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Target candidate"
+          }
+        }
+      }
+    },
+    "Zielblock": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Target block"
+          }
+        }
+      }
+    },
+    "Zielkapitel": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Target chapter"
+          }
+        }
+      }
+    },
+    "Zielwort": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Target word"
+          }
+        }
+      }
+    },
+    "Zuordnungsstatistik": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alignment statistics"
+          }
+        }
+      }
+    },
+    "Übersetzungen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Translations"
+          }
+        }
+      }
+    },
+    "Übersetzungen von Teaser und Kurzfassung": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Teaser and short summary translations"
+          }
+        }
+      }
+    },
+    "Abschnitt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Section"
+          }
+        }
+      }
+    },
+    "Angewendet am": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Applied on"
+          }
+        }
+      }
+    },
+    "Archivmitglieder": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archive members"
+          }
+        }
+      }
+    },
+    "Aufgezeichnete Tabellen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recorded tables"
+          }
+        }
+      }
+    },
+    "Aufgezeichneter Wert": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recorded value"
+          }
+        }
+      }
+    },
+    "Automatische Bandhöhe": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatic band height"
+          }
+        }
+      }
+    },
+    "BAM-Dokument": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BAM document"
+          }
+        }
+      }
+    },
+    "Blattbreite (pt)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Page width (pt)"
+          }
+        }
+      }
+    },
+    "Blatthöhe (pt)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Page height (pt)"
+          }
+        }
+      }
+    },
+    "Diese BAM-Dokumentversion ist neuer oder unbekannt.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This BAM document version is newer or unrecognized."
+          }
+        }
+      }
+    },
+    "Dokumentkennung": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Document identifier"
+          }
+        }
+      }
+    },
+    "Dokumentstruktur": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Document structure"
+          }
+        }
+      }
+    },
+    "Erste Seite abweichend": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Different first page"
+          }
+        }
+      }
+    },
+    "Erste Seite rechts": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "First page on the right"
+          }
+        }
+      }
+    },
+    "Erste Seitenzahl": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "First page number"
+          }
+        }
+      }
+    },
+    "Erwartete PDF-Seiten": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expected PDF pages"
+          }
+        }
+      }
+    },
+    "Formatversion": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Format version"
+          }
+        }
+      }
+    },
+    "Herkunft der Referenz": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reference provenance"
+          }
+        }
+      }
+    },
+    "Herkunft des Werts": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Value provenance"
+          }
+        }
+      }
+    },
+    "Ja": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yes"
+          }
+        }
+      }
+    },
+    "Katalogkennung": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Catalog identifier"
+          }
+        }
+      }
+    },
+    "Kennung": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Identifier"
+          }
+        }
+      }
+    },
+    "Konvertierungsverluste": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conversion losses"
+          }
+        }
+      }
+    },
+    "Kopf- und Fußbänder": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Header and footer bands"
+          }
+        }
+      }
+    },
+    "Links/rechts abweichend": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Different left and right pages"
+          }
+        }
+      }
+    },
+    "Merkmal": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feature"
+          }
+        }
+      }
+    },
+    "Modus": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mode"
+          }
+        }
+      }
+    },
+    "Nein": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No"
+          }
+        }
+      }
+    },
+    "Referenzbilder": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reference images"
+          }
+        }
+      }
+    },
+    "Referenzen und aufgezeichnete Werte": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "References and recorded values"
+          }
+        }
+      }
+    },
+    "Referenzkennung": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reference identifier"
+          }
+        }
+      }
+    },
+    "Revision": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revision"
+          }
+        }
+      }
+    },
+    "Ränder (O/R/U/L, pt)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Margins (T/R/B/L, pt)"
+          }
+        }
+      }
+    },
+    "Ränder der ersten Seite (O/R/U/L, pt)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "First page margins (T/R/B/L, pt)"
+          }
+        }
+      }
+    },
+    "Ränder links (O/R/U/L, pt)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Left page margins (T/R/B/L, pt)"
+          }
+        }
+      }
+    },
+    "Ränder rechts (O/R/U/L, pt)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Right page margins (T/R/B/L, pt)"
+          }
+        }
+      }
+    },
+    "SHA-256 der Quelle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Source SHA-256"
+          }
+        }
+      }
+    },
+    "Textauszug": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text excerpt"
+          }
+        }
+      }
+    },
+    "Textläufe": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text runs"
+          }
+        }
+      }
+    },
+    "Verankerte Bilder": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anchored images"
+          }
+        }
+      }
+    },
+    "Vergleichsbasis eingebettet": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Embedded baseline"
+          }
+        }
+      }
+    },
+    "Vorlage eingebettet": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Embedded template"
+          }
+        }
+      }
+    },
+    "Vorlagenkennung": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Template identifier"
+          }
+        }
+      }
+    },
+    "Vorlagenname": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Template name"
+          }
+        }
+      }
+    },
+    "Vorlagenstatus": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Template status"
+          }
+        }
+      }
+    },
+    "Werttyp": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Value type"
+          }
+        }
+      }
+    },
+    "Zusatzfelder": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Additional fields"
           }
         }
       }

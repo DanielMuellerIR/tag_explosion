@@ -165,7 +165,7 @@ public enum BackupHistory {
             }
         case .playlist:
             return try flatten(PlaylistTool.read(url: url).fields)
-        case .invoice, nil:
+        case .invoice, .inspector, nil:
             // Reine Anzeige bzw. unbekannt: Es gibt keine Felder zu vergleichen;
             // die Historie zeigt dann nur Zeit und Größe.
             return [:]
@@ -262,6 +262,7 @@ public enum BackupHistory {
         let fileManager = FileManager.default
         let expected = state == .unknown ? FileState.current(of: destination) : state
         try expected.requireUnchanged(at: destination)
+        try MediaFormats.requireUnprotectedDestination(destination)
         try verify(version)
 
         let mutate: (URL) throws -> Void = { temp in

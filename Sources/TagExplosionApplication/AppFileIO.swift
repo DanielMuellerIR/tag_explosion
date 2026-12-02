@@ -8,22 +8,30 @@ public enum AppFileIO {
     /// Liest den Datei-Zustand passend zur Medienart (Hintergrund-tauglich);
     /// gemeinsamer Lesepfad für Öffnen, Neuladen und Speichern-Read-back.
     public nonisolated static func readLoaded(url: URL, kind: MediaKind) throws -> LoadedData {
+        try readLoaded(url: url, kind: kind, format: nil)
+    }
+
+    private nonisolated static func readLoaded(url: URL, kind: MediaKind, format: DetectedFormat?)
+        throws -> LoadedData {
+        try LocalFile.requireReadable(url)
+        let followsSidecars = format?.hasExtensionMismatch != true
+        let subformat = format?.subformat ?? url.pathExtension.lowercased()
         switch kind {
         case .audio:
             do {
-                var data = try TagFile.read(at: url)
+                var data = try format.map { try TagFile.read(at: url, format: $0) } ?? TagFile.read(at: url)
                 var sidecars = AudioSidecars()
                 // Formate ohne ID3v2 haben kein SYLT; dort zählt die Sidecar
                 // `<name>.lrc`. Eine unlesbare Sidecar blockiert das Öffnen
                 // nicht — sie gilt dann als leer. Ihr Stempel wandert mit,
                 // damit das Speichern eine fremde Änderung erkennt.
-                if !data.supportsSyncedLyrics, FixedFields.supportsLyrics(url) {
+                if followsSidecars, !data.supportsSyncedLyrics, FixedFields.supportsLyrics(url) {
                     sidecars.lrcState = SidecarState.current(of: LRC.sidecarURL(for: url))
                     if let sidecar = try? LRC.loadSidecar(for: url) {
                         data.syncedLyrics = sidecar
                     }
                 }
-                sidecars.nfo = readVideoNFO(for: url)
+                if followsSidecars { sidecars.nfo = readVideoNFO(for: url) }
                 return .audio(data, sidecars: sidecars)
             } catch {
                 // Container, für die TagLib keinen Tag-Leser hat (AVI, manche
@@ -32,20 +40,20 @@ public enum AppFileIO {
                 // für sie, bearbeitbar sind sie nicht. Ohne diesen Weg endet
                 // das Öffnen mit einem Fehler statt mit einer Ansicht. Eine
                 // NFO daneben bleibt trotzdem editierbar.
-                guard MediaFormats.toleratesMissingTagReader(url) else {
+                guard MediaFormats.toleratesMissingTagReader(url, format: format) else {
                     throw error
                 }
                 return .audio(TagData(properties: [], artworks: [], audio: nil, isReadOnly: true),
-                              sidecars: AudioSidecars(nfo: readVideoNFO(for: url)))
+                              sidecars: AudioSidecars(nfo: followsSidecars ? readVideoNFO(for: url) : nil))
             }
-        case .image: return .image(try ExifTool.readCoreReading(url: url))
+        case .image: return .image(try ExifTool.readCoreReading(url: url, includeSidecar: followsSidecars))
         case .ebook:
             // Felder und Cover in einem Schnappschuss: Der Editor zeigt damit
             // garantiert das Cover derselben Dateifassung, und ein erneut
             // ausgewähltes gleiches Cover ist als Nichts-Tun erkennbar.
             do {
                 let contents = try EbookTool.readSnapshot(
-                    url: url, includeCover: EbookTool.supportsCover(url: url)).value
+                    url: url, includeCover: subformat != "pdf", format: format).value
                 return .ebook(contents.fields, cover: contents.cover?.data)
             } catch let error as TagError {
                 // PDF-Metadaten brauchen exiftool — die E-Rechnungs-Anzeige
@@ -53,23 +61,25 @@ public enum AppFileIO {
                 // soll ein Rechnungs-PDF trotzdem aufgehen: als reiner
                 // Anzeige-Eintrag mit der eingebetteten Rechnung.
                 if case .toolNotFound = error,
-                   url.pathExtension.lowercased() == "pdf",
-                   let document = try? EInvoiceReader.read(url: url) {
+                   subformat == "pdf",
+                   let document = try? EInvoiceReader.readPDF(url: url) {
                     return .invoice(document)
                 }
                 throw error
             }
         case .invoice:
             // E-Rechnung (XML): vollständig parsen — reine Anzeige.
-            return .invoice(try EInvoiceReader.read(url: url))
+            return .invoice(try EInvoiceReader.readXML(url: url))
         case .document:
             let contents = try DocumentTool.readSnapshot(
-                url: url, includeCover: DocumentTool.supportsCover(url: url)).value
+                url: url, includeCover: DocumentTool.supportsCover(url: url, format: format), format: format).value
             return .document(contents.fields, cover: contents.cover?.data, info: contents.info)
         case .sidecar:
-            return .sidecar(try SidecarTool.readSnapshot(url: url).value)
+            return .sidecar(try SidecarTool.readSnapshot(url: url, format: format).value)
         case .playlist:
-            return .playlist(try PlaylistTool.readSnapshot(url: url).value)
+            return .playlist(try PlaylistTool.readSnapshot(url: url, format: format).value)
+        case .inspector:
+            return .inspector(try InspectorSession.open(url: url, format: format))
         }
     }
 
@@ -92,10 +102,14 @@ public enum AppFileIO {
     public nonisolated static func prepareAudioSidecars(_ audio: FileEntry.AudioSnapshot,
                                                 for url: URL) throws {
         let lrcURL = audio.sidecarLyrics.map { _ in LRC.sidecarURL(for: url) }
-        if let lrcURL { try audio.lrcState.requireUnchanged(at: lrcURL) }
+        if let lrcURL {
+            try audio.lrcState.requireUnchanged(at: lrcURL)
+            try MediaFormats.requireUnprotectedDestination(lrcURL)
+        }
         if let nfo = audio.nfo {
             try KodiNFOFile.validate(nfo.fields, original: nfo.original)
             try FileStamp.requireUnchanged(nfo.stamp, at: nfo.url)
+            try MediaFormats.requireWritable(nfo.url, kind: .sidecar)
         }
         if let lrcURL { try TrashBackup.shared.backUp(lrcURL, reason: BackupReason.sidecar) }
         if let nfo = audio.nfo { try TrashBackup.shared.backUp(nfo.url, reason: BackupReason.sidecar) }
@@ -155,6 +169,16 @@ public enum AppFileIO {
         }
     }
 
+    public nonisolated static func readStamped(url: URL, format: DetectedFormat, expecting stamp: FileStamp? = nil)
+        throws -> (LoadedData, FileStamp?) {
+        try readStamped(url: url, kind: format.kind) { url, kind in
+            try FileStamp.requireUnchanged(stamp, at: url)
+            let loaded = try readLoaded(url: url, kind: kind, format: format)
+            try FileStamp.requireUnchanged(stamp, at: url)
+            return loaded
+        }
+    }
+
     /// Der eigentliche Hintergrundzugriff bekommt ausschließlich den Snapshot.
     /// Damit kann ein UI-Edit während await nicht in diesen Schreibvorgang rutschen.
     public nonisolated static func write(snapshot: FileEntry.SaveSnapshot,
@@ -166,6 +190,7 @@ public enum AppFileIO {
         // zusätzlich bis in den atomaren Austausch (expecting:) und wird dort
         // unmittelbar vor dem rename ein letztes Mal geprüft.
         try FileStamp.requireUnchanged(stamp, at: url)
+        try MediaFormats.requireWritable(url, kind: kind)
         // Unbrauchbare Eingaben schon vor der Sicherung ablehnen: Der
         // Schreibweg würde ein Nicht-Bild sonst als angebliches Cover in die
         // Datei legen, und ein Serienindex ohne Serie scheiterte erst NACH
@@ -213,6 +238,9 @@ public enum AppFileIO {
         let imageDestination: ImageWriteDestination? = kind == .image
             ? ExifTool.writeDestination(for: url, preferSidecar: preferImageSidecar)
             : nil
+        if let imageDestination, imageDestination.url != url {
+            try MediaFormats.requireUnprotectedDestination(imageDestination.url)
+        }
         // Abgesicherter Modus: erst die unveränderte Kopie in den Papierkorb,
         // dann schreiben. Scheitert die Sicherung, wird bewusst nicht geschrieben.
         try TrashBackup.shared.backUp(imageDestination?.url ?? url, reason: snapshot.backupReason)

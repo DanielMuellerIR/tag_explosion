@@ -232,6 +232,12 @@ lassen. Ein Hörbuch oder ein gescanntes Foto für einen korrigierten
 Künstlernamen zu verlieren, wäre ein schlechtes Geschäft. Deshalb ist die App so
 gebaut, dass das unwahrscheinlich wird — und im Ernstfall umkehrbar bleibt.
 
+Beim Öffnen einzelner Dateien erkennt Tag Explosion PDF, JPEG, PNG, GIF,
+WebP, Rechnungs-XML und Kodi-NFO auch anhand ihres Inhalts. Fehlt die passende
+Endung, bleibt die Datei schreibgeschützt. Das gilt auch für zugehörige
+Sidecars, das Umbenennen und Tag-Archive. Bei Ordnern filtert die Anwendung
+nach Endung. Bekannte Cloud-Platzhalter werden übersprungen.
+
 **Jede Änderung entsteht zuerst an einer Kopie.** Die neue Fassung wird neben
 dem Original angelegt, geprüft (lässt sich die Datei noch öffnen, sind Kanäle,
 Samplerate und Spielzeit unverändert, stimmt die Zahl der Cover), mit dem
@@ -352,7 +358,7 @@ der Erweiterung vor der Systemvorschau.
 
 ## Installation
 
-Das notarisierte [macOS-DMG 0.47.7](https://github.com/DanielMuellerIR/tag_explosion/releases/tag/v0.47.7) laden, öffnen
+Das notarisierte [macOS-DMG 0.54.28](https://github.com/DanielMuellerIR/tag_explosion/releases/tag/v0.54.28) laden, öffnen
 und `TagExplosion.app` auf den Ordner `Programme` ziehen. Benötigt macOS 14
 oder neuer und Apple Silicon (`arm64`). Es gibt keinen Intel/x86_64- oder
 Universal-Build.
@@ -378,6 +384,61 @@ Spätere Updates kommen über den eingebauten Updater
 Update-Feed auf GitHub Pages ab; weitere Daten sendet sie nicht.
 
 ## CLI
+
+`tagx inspect` liest Medien, Dokumente, E-Rechnungen, Playlists und Sidecars
+über einen gemeinsamen schreibgeschützten Einstieg. Beide Desktop-Apps
+bieten dieselbe Ansicht im Inspektor. JSON enthält feste IDs für Abschnitte,
+Tabellen und eingebettete Dateien.
+
+Beim direkten Öffnen prüft Tag Explosion den Inhalt. Erkannte Dateien mit
+fehlender oder widersprüchlicher Endung öffnen schreibgeschützt, auch in den
+formatspezifischen CLI-Lesern. Ordnerscans wählen Kandidaten anhand der Endung.
+
+Der Inspektor lädt Tabellenseiten und eingebettete Dateien bei Bedarf. Eine
+Seite enthält bis zu 64 Zeilen, eingebettete Dateien lassen sich bis zur
+vierten Ebene öffnen. Der JSON-Bericht kennzeichnet gekürzte Werte.
+
+4D Write Pro (`.4wp`) öffnet direkt im Inspektor. Er zeigt Dokumentmetadaten,
+Seitenlayout, 4D-Ausdrücke, einen Textauszug und eingebettete Bilder.
+Ausdrücke und Ressourcenverweise erscheinen als Text. Passende ZIP-Dokumente
+lassen sich auch ohne Dateiendung öffnen. Loses 4D-Write-Pro-XHTML in UTF-8
+öffnet direkt, wenn das Wurzelelement den 4D-Namensraum deklariert. Das
+gilt für `.html`, `.xhtml`, eine abweichende oder fehlende Endung.
+
+`.wwwoerter`-Begleitdateien eines unveröffentlichten Projekts für macOS und
+Linux lassen sich als ZIP oder TAR+XZ öffnen. Der Inspektor zeigt Audiokapitel,
+Ausgaben, Alignment-Tabellen und Zusammenfassungen. Synopsis und
+Kapitelzusammenfassungen sind beim Öffnen eingeklappt. Eingebettete EPUBs
+und ihre Cover lassen sich schreibgeschützt öffnen.
+
+`.bamdoc`-Dateien einer unveröffentlichten Büroanwendung für macOS und Linux
+zeigen Layout, Referenzen, aufgezeichnete Werte und Zusatzfelder. Eingebettete
+4D-Write-Pro-Dokumente und Bilder werden beim Öffnen des Mitglieds dekodiert
+und erscheinen schreibgeschützt im selben Inspektor.
+
+Der Tab **Seitenvorschau** zeigt auf macOS und Linux eine vereinfachte
+Darstellung von 4D-Write-Pro- und BAM-Dokumenten mit Text, Tabellen sowie
+Kopf- und Fußzeilen. Seitenumbrüche und Layout sind angenähert.
+Eingebettete Bilder öffnen weiterhin aus der Dateiliste des Inspektors.
+Die Seitenansicht verwendet lokale Text- und Layoutdaten ohne Skripte oder
+externe Ressourcen.
+
+```sh
+tagx inspect aufnahme.flac --json
+tagx inspect bericht.4wp --table expressions --json
+tagx inspect bericht.xhtml --table image-references --json
+tagx inspect buch.epub --list-members --json
+tagx inspect buch.epub --member cover --json
+tagx inspect begleitdatei.wwwoerter --member epub_0.epub --member cover --json
+tagx inspect dokument.bamdoc --member originalArchive --list-members --json
+tagx inspect liste.m3u8 --table entries --offset 24 --limit 24 --json
+```
+
+Die Mitglieds-ID liefert `--list-members`. Für verschachtelte Inhalte
+`--member` wiederholen. `--section <id>` wählt einen Abschnitt, `--filter <text>`
+filtert Tabellenzeilen und `--max-text <zeichen>` begrenzt Textvorschauen.
+Kann der Inspektor die Datei oder den gewählten Eintrag nicht lesen, liefert
+der Befehl Exit-Code 1.
 
 ```sh
 tagx show --json song.mp3                      # alle Tags als JSON
@@ -442,7 +503,7 @@ Voraussetzungen: Xcode-Toolchain, Homebrew mit `taglib`; zur Laufzeit
 `mediainfo`, optional `exiftool` und `ffmpeg` für die Tests.
 
 ```sh
-./build.sh          # baut tagx und TagExplosion.app im Projektordner
+./build.sh          # baut tagx in .build/ und TagExplosion.app in build/macos/
 swift test          # Tests generieren sich ihre Fixtures selbst
 swift test --package-path App   # App-Tests (headless, ohne Fenster)
 ```

@@ -111,8 +111,9 @@ public enum SubtitleFile {
     /// Flags, die im Dateinamen hinter der Sprache stehen dürfen.
     public static let knownFlags: Set<String> = ["forced", "sdh", "hi", "cc", "default"]
 
-    public static func format(of url: URL) -> SubtitleFormat? {
-        SubtitleFormat(rawValue: url.pathExtension.lowercased())
+    public static func format(of url: URL, detectedFormat: DetectedFormat? = nil) -> SubtitleFormat? {
+        if let detectedFormat, detectedFormat.kind != .sidecar { return nil }
+        return SubtitleFormat(rawValue: detectedFormat?.subformat ?? url.pathExtension.lowercased())
     }
 
     // MARK: - Dateiname
@@ -301,20 +302,23 @@ public enum SubtitleFile {
 
     // MARK: - Lesen
 
-    public static func read(url: URL) throws -> SubtitleContents {
-        guard let format = format(of: url) else { throw TagError.cannotOpen(path: url.path) }
+    public static func read(url: URL, format: DetectedFormat? = nil) throws -> SubtitleContents {
+        try LocalFile.requireReadable(url)
+        guard let subtitleFormat = self.format(of: url, detectedFormat: format) else {
+            throw TagError.cannotOpen(path: url.path)
+        }
         let data: Data
         do {
             data = try Data(contentsOf: url)
         } catch {
             throw TagError.cannotOpen(path: url.path)
         }
-        return parse(data, format: format, url: url)
+        return parse(data, format: subtitleFormat, url: url)
     }
 
-    public static func readSnapshot(url: URL, expecting stamp: FileStamp? = nil)
-        throws -> FileSnapshot<SubtitleContents> {
-        try FileSnapshot.capture(at: url, expecting: stamp) { try read(url: url) }
+    public static func readSnapshot(url: URL, expecting stamp: FileStamp? = nil,
+                                    format: DetectedFormat? = nil) throws -> FileSnapshot<SubtitleContents> {
+        try FileSnapshot.capture(at: url, expecting: stamp) { try read(url: url, format: format) }
     }
 
     static func parse(_ data: Data, format: SubtitleFormat, url: URL) -> SubtitleContents {
@@ -425,6 +429,7 @@ public enum SubtitleFile {
     public static func write(url: URL, fields: SubtitleEditableFields,
                              original: SubtitleEditableFields,
                              expecting stamp: FileStamp? = nil) throws {
+        let stamp = try MediaFormats.requireWritable(url, kind: .sidecar, expecting: stamp)
         try requireWritable(fields, original: original, url: url)
         guard fields != original else {
             try FileStamp.requireUnchanged(stamp, at: url)
@@ -545,6 +550,7 @@ public enum SubtitleFile {
     /// Prüfung vergleicht Cue-Anzahl und ersten Beginn mit der Erwartung.
     public static func shift(url: URL, milliseconds delta: Int,
                              expecting stamp: FileStamp? = nil) throws {
+        let stamp = try MediaFormats.requireWritable(url, kind: .sidecar, expecting: stamp)
         guard format(of: url) != nil else { throw TagError.cannotOpen(path: url.path) }
         try requireShiftRange(delta)
         guard delta != 0 else {

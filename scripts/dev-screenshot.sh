@@ -20,7 +20,7 @@ out="${1:?Ausgabe-PNG angeben}"; shift
 # anderes — etwa die notarisierte Installation in /Applications: TCC-Rechte
 # (Bedienungshilfen, Bildschirmaufnahme) haengen an der Code-Signatur, ein
 # ad-hoc signierter Build bekommt sie also nicht.
-app="${TAGX_APP:-$here/TagExplosion.app}"
+app="${TAGX_APP:-$here/build/macos/TagExplosion.app}"
 [ -d "$app" ] || { echo "App fehlt: $app — erst ./build.sh oder TAGX_APP setzen" >&2; exit 1; }
 
 # Der Testkit erwartet <app> <ausgabeordner>; das Ziel-PNG kommt als eigenes

@@ -150,7 +150,8 @@ public enum LRC {
 
     /// Liest eine LRC-Datei (UTF-8).
     public static func load(from url: URL) throws -> Document {
-        try parse(Data(contentsOf: url), sourceName: url.lastPathComponent)
+        try LocalFile.requireReadable(url)
+        return try parse(Data(contentsOf: url), sourceName: url.lastPathComponent)
     }
 
     package static func parse(_ data: Data, sourceName: String) throws -> Document {
@@ -191,8 +192,13 @@ public enum LRC {
     public static func writeSidecar(_ lines: [SyncedLyricLine], for mediaURL: URL,
                                     expecting state: SidecarState,
                                     backUp: Bool = true) throws {
+        try LocalFile.requireAvailable(mediaURL)
+        if FileManager.default.fileExists(atPath: mediaURL.path) {
+            try MediaFormats.requireWritable(mediaURL, kind: .audio)
+        }
         try validate(lines)
         let url = sidecarURL(for: mediaURL)
+        try MediaFormats.requireUnprotectedDestination(url)
         let observed = state == .unknown ? SidecarState.current(of: url) : state
         try observed.requireUnchanged(at: url)
         let stamp: FileStamp?

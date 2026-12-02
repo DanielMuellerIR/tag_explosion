@@ -46,6 +46,12 @@ enum ComicArchiveFile: DocumentBackend {
     // MARK: - Lesen
 
     static func read(url: URL) throws -> (DocumentCoreFields, [DocumentInfoItem]) {
+        let (fields, info, _) = try readMetadata(url: url, includeCoverMember: false)
+        return (fields, info)
+    }
+
+    static func readMetadata(url: URL, includeCoverMember: Bool)
+        throws -> (DocumentCoreFields, [DocumentInfoItem], InspectorMember?) {
         let archive = try ZipContainer.open(url: url, accessMode: .read)
         var fields = DocumentCoreFields()
         var info: [DocumentInfoItem] = []
@@ -72,7 +78,10 @@ enum ComicArchiveFile: DocumentBackend {
         } else {
             info.append(DocumentInfoItem(label: "ComicInfo.xml", value: "missing"))
         }
-        return (fields, info)
+        let member = includeCoverMember
+            ? pages.first.flatMap { archive[$0] }.map { ZipContainer.inspectorImageMember($0, url: url, id: "cover") }
+            : nil
+        return (fields, info, member)
     }
 
     static func readCover(url: URL) throws -> Artwork? {

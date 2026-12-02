@@ -17,6 +17,32 @@ struct TagRulesTests {
         try TagRulesIO.parse(Data(json.utf8))
     }
 
+    @Test("Regelimport schützt Platzhalter und begrenzt lokale Dateien")
+    func boundedLocalRuleLoad() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let valid = Data(TagRulesIO.exampleJSON.utf8)
+        let placeholder = directory.appendingPathComponent("rules.json.nextcloud")
+        try valid.write(to: placeholder)
+        #expect(throws: TagError.notLocallyAvailable(path: placeholder.path)) {
+            try TagRulesIO.load(placeholder)
+        }
+
+        let local = directory.appendingPathComponent("rules.json")
+        try valid.write(to: local)
+        #expect(try TagRulesIO.load(local) == TagRulesIO.parse(valid))
+        try Data("{".utf8).write(to: local)
+        #expect(throws: TagRulesError.self) { try TagRulesIO.load(local) }
+
+        let handle = try FileHandle(forWritingTo: local)
+        defer { try? handle.close() }
+        try handle.truncate(atOffset: 8 * 1024 * 1024 + 1)
+        #expect(throws: TagRulesError.invalidJSON(line: nil, reason: "Rules file exceeds 8 MiB")) {
+            try TagRulesIO.load(local)
+        }
+    }
+
     @Test("Bereinigung erhält zusätzliche Werte auch bei unverändertem ersten Wert")
     func preservesAdditionalValues() throws {
         let properties = [TagProperty(key: "ARTIST", value: "Miles"),

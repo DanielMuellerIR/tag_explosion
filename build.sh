@@ -64,8 +64,9 @@ echo "tagx: $here/.build/$config/tagx"
 swift build -c "$config" --package-path "$here/App"
 
 # Bundle, Signatur und notarisiertes Distributionsimage sind getrennte Schritte.
-sh "$here/scripts/bundle-macos-app.sh" "$here" "$config" "$version"
-app="$here/TagExplosion.app"
+app="$here/build/macos/TagExplosion.app"
+dist="$here/dist"
+sh "$here/scripts/bundle-macos-app.sh" "$here" "$config" "$version" "$app" "$dist"
 . "$here/scripts/macos-signing.sh"
 
 if [ "$release" = "0" ]; then
@@ -77,11 +78,11 @@ fi
 identity="$(tagx_developer_id)"
 echo "== Signiere als: $identity =="
 tagx_sign_release_app "$here" "$app" "$portable_taglib_root" "$identity"
-tagx_notarize_app "$app" "$here/TagExplosion-$version.zip"
+tagx_notarize_app "$app"
 
 if [ "$build_dmg" = "0" ]; then
     echo "App (notarisiert): $app"
     exit 0
 fi
-exec sh "$here/scripts/make-macos-dmg.sh" "$here" "$app" "$here/TagExplosion-$version.dmg" \
+exec sh "$here/scripts/make-macos-dmg.sh" "$here" "$app" "$dist/TagExplosion-$version.dmg" \
     "$finder_layout" "$identity"

@@ -371,7 +371,8 @@ public final class AppModel {
     /// false = Backup fehlgeschlagen, Speichern wird abgebrochen.
     private func backupIfNeeded(before dirtyEntries: [FileEntry]) async -> Bool {
         guard preferences.enabled(.automaticBackup), dirtyEntries.count > 1 else { return true }
-        let files = dirtyEntries.map(\.url)
+        let files = dirtyEntries.filter(\.canArchiveTags).map(\.url)
+        guard !files.isEmpty else { return true }
         do {
             _ = try await Task.detached(priority: .userInitiated) {
                 try TagArchiveIO.writeBackups(files: files)
@@ -576,7 +577,7 @@ public final class AppModel {
         // entscheidet danach anhand der Puffer. Ein erst in diesem Fenster
         // gestarteter Schreibvorgang taucht dort nicht mehr auf, und das
         // Fenster schlösse mitten im Umschreiben.
-        guard entry.kind == .sidecar, !entry.isSaving, !entry.isDirty,
+        guard entry.kind == .sidecar, entry.hasWriteAccess, !entry.isSaving, !entry.isDirty,
               !isDestructiveActionLocked else { return false }
         let url = entry.url
         let stamp = entry.diskStamp
@@ -594,6 +595,7 @@ public final class AppModel {
             return try await reloadAfterMutation(entry: entry) {
                 try await BlockingWork.run {
                     try FileStamp.requireUnchanged(stamp, at: url)
+                    try MediaFormats.requireWritable(url, kind: .sidecar)
                     try TrashBackup.shared.backUp(url)
                     try SubtitleFile.shift(url: url, milliseconds: milliseconds, expecting: stamp)
                     return try Self.readStamped(url: url, kind: .sidecar)
@@ -625,11 +627,11 @@ public final class AppModel {
         export: @escaping @Sendable ([URL], URL) throws -> Void
     ) async {
         let files = exportEntries
-            .filter { MediaFormats.isArchivable(url: $0.url) }
+            .filter(\.canArchiveTags)
             .map(\.url)
         guard !files.isEmpty else {
             alertMessage = String(localized:
-                "Nichts zu exportieren: E-Rechnungen sind reine Anzeige und tragen keine editierbaren Tags.")
+                "Keine archivierbaren Tags ausgewählt.")
             return
         }
         // Wie jeder Export ein laufender Schreibauftrag ohne Editor-Puffer:
@@ -821,7 +823,8 @@ public final class AppModel {
     /// — derselbe Schutz wie beim Speichern gegen parallele Schreibzugriffe.
     @discardableResult
     public func stripLayer(entry: FileEntry, kind: TagLayerKind) async -> Bool {
-        guard !entry.isDirty, !entry.isSaving, !isDestructiveActionLocked else { return false }
+        guard entry.kind == .audio, entry.hasWriteAccess, !entry.isReadOnly,
+              !entry.isDirty, !entry.isSaving, !isDestructiveActionLocked else { return false }
         let url = entry.url
         let stamp = entry.diskStamp
         do {
@@ -829,6 +832,7 @@ public final class AppModel {
                 try await BlockingWork.run {
                     // Fremde Änderung seit dem Öffnen? Dann nicht anfassen.
                     try FileStamp.requireUnchanged(stamp, at: url)
+                    try MediaFormats.requireWritable(url, kind: .audio)
                     try TrashBackup.shared.backUp(url, reason: BackupReason.layers)
                     try TagFile.stripLayers([kind], from: url, expecting: stamp)
                     return try Self.readStamped(url: url, kind: .audio)
@@ -865,10 +869,10 @@ public final class AppModel {
     /// Liest eine Datei neu von der Platte und ersetzt den Originalzustand.
     private func reload(entry: FileEntry) async {
         let url = entry.url
-        let kind = entry.kind
+        let format = entry.detectedFormat
         do {
             let (loaded, stamp) = try await Task.detached(priority: .userInitiated) {
-                try Self.readStamped(url: url, kind: kind)
+                try AppFileIO.readStamped(url: url, format: format)
             }.value
             guard entry.replaceOriginal(loaded, stamp: stamp) else { throw TagError.cannotOpen(path: url.path) }
         } catch {
@@ -883,6 +887,10 @@ public final class AppModel {
     /// enthält dann den fremden Stand, das Überschreiben bleibt also umkehrbar.
     @discardableResult
     public func save(entry: FileEntry, ignoringDiskChange: Bool = false) async -> Bool {
+        guard entry.hasWriteAccess else {
+            entry.lastError = String(localized: "Die Datei ist schreibgeschützt.")
+            return false
+        }
         let url = entry.url
         let kind = entry.kind
         let stamp = ignoringDiskChange ? nil : entry.diskStamp

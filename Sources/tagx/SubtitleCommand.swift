@@ -30,7 +30,10 @@ struct SubtitleShow: ParsableCommand {
 
     func run() throws {
         let url = try resolveFile(file)
-        let contents = try SubtitleFile.readSnapshot(url: url).value
+        guard let format = try MediaFormats.detect(url), format.kind == .sidecar else {
+            throw TagError.cannotOpen(path: url.path)
+        }
+        let contents = try SubtitleFile.readSnapshot(url: url, format: format).value
         if json {
             try printJSON(Report(file: url.path, info: contents.info, fields: contents.fields))
             return
@@ -67,7 +70,7 @@ struct SubtitleSet: ParsableCommand {
 
     func run() throws {
         safeMode.apply()
-        let url = try resolveFile(file)
+        let url = try resolveWritableFile(file, kind: .sidecar)
         let snapshot = try SubtitleFile.readSnapshot(url: url)
         let original = snapshot.value.fields
         var fields = original
@@ -105,7 +108,10 @@ struct SubtitleShift: ParsableCommand {
 
     func run() throws {
         safeMode.apply()
-        let url = try resolveFile(file)
+        let url = try resolveWritableFile(file, kind: .sidecar)
+        guard SubtitleFile.format(of: url) != nil else {
+            throw TagError.cannotOpen(path: url.path)
+        }
         // Bereichsprüfung im Core: `inf`, `nan` oder 1e16 sind gültige
         // Doubles, aber keine Verschiebung — Fehler statt Laufzeitabbruch.
         let milliseconds: Int

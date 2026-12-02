@@ -201,9 +201,10 @@ Artefakte, bevor er einen Feed erzeugt. Diese lokale Implementierung bestätigt
 noch keinen tatsächlich veröffentlichten Feed oder durchgeführten Sparkle-
 Upgrade-Lauf. Eine öffentliche Veröffentlichung benötigt einen eigenen Auftrag.
 
-Die lokalen Release-Verzeichnisse teilen bytegleiche Quellen-ZIPs per Hardlink.
+In `dist/` (macOS) und `dist/linux/` teilen bytegleiche Prüfer-Quellen-ZIPs
+innerhalb desselben Verzeichnisses ihren Speicherplatz per Hardlink.
 Jede Version behält ihren regulären Dateinamen und ihre Prüfsumme. Der Paketbau
 ersetzt geänderte Archive atomar. Fertige ZIPs deshalb als unveränderlich behandeln.
 Bestehende Pakete lassen sich mit
-`python3 scripts/validation_source_archives.py deduplicate VERZEICHNIS`
+`python3 scripts/validation_source_archives.py deduplicate dist/`
 anhand ihrer SHA-256-Prüfsumme nachträglich zusammenführen.

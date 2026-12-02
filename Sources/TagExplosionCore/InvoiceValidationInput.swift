@@ -19,9 +19,11 @@ public struct InvoiceValidationSource: Codable, Sendable, Equatable {
     /// Auch gleich große Änderungen mit zurückgesetzter Änderungszeit
     /// erkennen. Die Oberfläche prüft dies zusätzlich an ihrer Übergabegrenze.
     public func isCurrent(at url: URL) -> Bool {
+        let isPDF: Bool
+        if case .pdfEmbedded = origin { isPDF = true } else { isPDF = false }
         guard url.standardizedFileURL == self.url,
               FileStamp.current(of: url) == stamp,
-              let bytes = try? InvoiceValidationInput.readBytes(at: url, limit: InvoiceValidationInput.limit(for: url)),
+              let bytes = try? InvoiceValidationInput.readBytes(at: url, limit: InvoiceValidationInput.limit(pdf: isPDF)),
               validationDigest(bytes) == fileSHA256 else { return false }
         return FileStamp.current(of: url) == stamp
     }
@@ -49,10 +51,14 @@ public struct InvoiceValidationInput: Sendable {
     public static func capture(at url: URL, cancellation: ExternalToolRunner.Cancellation? = nil) throws -> Self {
         try cancellation?.check()
         let url = url.standardizedFileURL
+        var pdf = false
         let snapshot = try FileSnapshot.capture(at: url) {
-            try readBytes(at: url, limit: limit(for: url), cancellation: cancellation)
+            try LocalFile.requireAvailable(url)
+            let format = try? MediaFormats.detect(url)
+            pdf = format.map { $0.subformat == "pdf" } ?? (url.pathExtension.lowercased() == "pdf")
+            return try readBytes(at: url, limit: limit(pdf: pdf), cancellation: cancellation)
         }
-        let payload = url.pathExtension.lowercased() == "pdf"
+        let payload = pdf
             ? try EInvoiceReader.payload(fromPDF: snapshot.value)
             : EInvoicePayload(xml: snapshot.value)
         guard payload.xml.count <= maximumXMLBytes else { throw Failure.tooLarge }
@@ -61,11 +67,11 @@ public struct InvoiceValidationInput: Sendable {
         try cancellation?.check()
         return Self(payload: payload, source: .init(url: url, stamp: snapshot.stamp,
             fileSHA256: validationDigest(snapshot.value), xmlSHA256: validationDigest(payload.xml), origin: payload.source),
-            pdf: url.pathExtension.lowercased() == "pdf" ? snapshot.value : nil)
+            pdf: pdf ? snapshot.value : nil)
     }
 
-    static func limit(for url: URL) -> Int {
-        url.pathExtension.lowercased() == "pdf" ? maximumPDFBytes : maximumXMLBytes
+    static func limit(pdf: Bool) -> Int {
+        pdf ? maximumPDFBytes : maximumXMLBytes
     }
 
     static func readBytes(at url: URL, limit: Int,
@@ -73,6 +79,7 @@ public struct InvoiceValidationInput: Sendable {
         // O_NONBLOCK verhindert ein Hängen auf FIFOs, auch wenn der Pfad
         // zwischen Vorprüfung und open ausgetauscht wird. fstat prüft den
         // tatsächlich geöffneten Deskriptor statt erneut den Dateinamen.
+        try LocalFile.requireAvailable(url)
         let descriptor = open(url.path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
         guard descriptor >= 0 else { throw CocoaError(.fileReadUnknown) }
         let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)

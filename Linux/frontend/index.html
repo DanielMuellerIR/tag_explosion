@@ -19,7 +19,7 @@
   <aside id="sidebar" aria-label="Dateien">
     <div class="list-controls">
       <input id="search" type="search" placeholder="Dateiname, Titel oder Interpret" aria-label="Dateien suchen">
-      <select id="kind" aria-label="Medienart"><option value="">Alle Medienarten</option><option value="audio">Audio / Video</option><option value="image">Bilder</option><option value="ebook">E-Books</option><option value="document">Dokumente</option><option value="invoice">E-Rechnungen</option><option value="sidecar">Sidecars</option><option value="playlist">Playlists</option></select>
+      <select id="kind" aria-label="Medienart"><option value="">Alle Medienarten</option><option value="audio">Audio / Video</option><option value="image">Bilder</option><option value="ebook">E-Books</option><option value="document">Dokumente</option><option value="invoice">E-Rechnungen</option><option value="sidecar">Sidecars</option><option value="playlist">Playlists</option><option value="inspector">Inspektor</option></select>
       <select id="sort" aria-label="Sortierung"><option value="input">Öffnungsreihenfolge</option><option value="filename">Dateiname</option><option value="title">Titel</option><option value="artist">Interpret</option></select>
       <div class="row"><label><input type="checkbox" id="dirty-only"> Ungespeichert</label><label><input type="checkbox" id="errors-only"> Fehler</label></div>
       <small id="selection-count"></small>
@@ -30,6 +30,7 @@
   <main>
     <div id="tabs" role="tablist" aria-label="Ansichten"></div>
     <div id="editor" tabindex="-1"></div>
+    <div id="inspector" tabindex="-1" hidden></div>
   </main>
 </div>
 <footer role="status"><span id="status">Dateien oder Ordner hierher ziehen</span><button id="cancel" hidden>Abbrechen</button></footer>

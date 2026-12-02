@@ -5,7 +5,7 @@ Tag Explosion selbst steht unter der MIT-Lizenz, © 2026 Daniel Müller (siehe
 mitgeliefert, gelinkt oder aufgerufen werden, und gibt die Lizenztexte
 vollständig wieder, wo die jeweilige Lizenz das verlangt.
 
-Stand: 2026-11-08. Portabler macOS-Release: TagLib 2.3.2;
+Stand: 2026-12-02. Portabler macOS-Release: TagLib 2.3.2;
 Entwicklungsbuilds verwenden die installierte System-TagLib.
 
 ## Übersicht
@@ -15,6 +15,7 @@ Entwicklungsbuilds verwenden die installierte System-TagLib.
 | [TagLib](https://taglib.org) | Audio-/Video-Tags lesen und schreiben; `libtag`/`libtag_c` ins App-Bundle kopiert und dynamisch gelinkt. Der Bibliothekscode bleibt unverändert; beim Bündeln werden nur die Install-Namen der `.dylib`-Dateien umgeschrieben und die Dateien neu signiert (siehe unten) | LGPL-2.1-only **oder** MPL-1.1 |
 | [Sparkle](https://sparkle-project.org) | Signierte App-Updates; `Sparkle.framework` im App-Bundle. Der Framework-Code bleibt unverändert; beim Bündeln wird der ungenutzte Ordner `XPCServices` entfernt (die App läuft ohne Sandbox) und das Framework neu signiert | MIT (mit weiteren Copyright-Vermerken) |
 | [ZIPFoundation](https://github.com/weichsel/ZIPFoundation) | ZIP-Container-Zugriff für EPUB, Office, OpenDocument und CBZ; statisch in Core, CLI und App | MIT |
+| [liblzma (XZ Utils)](https://tukaani.org/xz/#licensing) | Streaming-Dekoder für TAR+XZ. macOS verwendet die Systembibliothek, Linux bündelt die dynamisch gelinkte Ubuntu-Bibliothek mit Originalhinweis und Paketquellen | Bibliothekskern gemeinfrei bis 5.4.x, ab 5.5.2beta 0BSD. Weitere Hinweise im Linux-Quellenarchiv |
 | [swift-argument-parser](https://github.com/apple/swift-argument-parser) | Argumentparser der CLI `tagx`; statisch gelinkt | Apache-2.0 |
 | [MediaInfo](https://mediaarea.net/MediaInfo) | Technik-Ansicht; **nicht gebündelt**, nur als externes Programm aufgerufen | BSD-2-Clause |
 | [ExifTool](https://exiftool.org) | Bild- und PDF-Metadaten; **nicht gebündelt**, nur aufgerufen | Perl Artistic License / GPL-1.0-or-later |
@@ -26,6 +27,13 @@ Entwicklungsbuilds verwenden die installierte System-TagLib.
 
 Der eigene C++-Shim in `Sources/CTagShim/` ist Teil dieses Projekts und steht
 unter MIT. Er ist der einzige Berührungspunkt mit der TagLib-API.
+
+Der Dekoder in `Sources/CXZShim/` verwendet unter macOS die
+[öffentlichen ABI-Deklarationen von XZ Utils 5.4.4](https://github.com/tukaani-project/xz/tree/v5.4.4/src/liblzma/api/lzma).
+Die übernommenen Deklarationen sind gemeinfrei. Linux verwendet die
+Header der Distribution. Das Paket führt die tatsächlich gebündelte
+`liblzma.so.5` mit Paketversion, Prüfsumme, Copyright-Datei und
+versionsgleichen Quellen im Bibliotheksinventar.
 
 ## Warum das lizenzrechtlich zusammenpasst
 

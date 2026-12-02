@@ -5,7 +5,7 @@ import TagExplosionApplication
 
 struct FileListControls: View {
     @Environment(AppModel.self) private var model
-    private let kinds: [MediaKind] = [.audio, .image, .ebook, .document, .invoice, .playlist, .sidecar]
+    private let kinds: [MediaKind] = [.audio, .image, .ebook, .document, .invoice, .playlist, .sidecar, .inspector]
     var body: some View {
         @Bindable var model = model
         VStack(alignment: .leading, spacing: 6) {

@@ -12,7 +12,8 @@ extension TagArchiveIO {
                              includeCovers: Bool) throws -> TagArchive {
         var entries: [TagArchive.Entry] = []
         for url in files {
-            guard let kind = MediaFormats.kind(of: url) else { continue }
+            guard let format = try MediaFormats.detect(url), format.allowsArchiving else { continue }
+            let kind = format.kind
             var entry = TagArchive.Entry(
                 path: relativePath(of: url, to: baseDirectory), kind: kind)
             switch kind {
@@ -56,7 +57,7 @@ extension TagArchiveIO {
                 let contents = try KodiNFOFile.readSnapshot(url: url).value
                 guard !contents.isURLOnly else { continue }
                 entry.nfo = contents.fields
-            case .invoice, .playlist:
+            case .invoice, .playlist, .inspector:
                 // E-Rechnungen sind reine Anzeige — es gibt keine editierbaren
                 // Tags, die ein Archiv sichern oder wiederherstellen könnte.
                 // Playlists beschriften fremde Dateien (siehe isArchivable).

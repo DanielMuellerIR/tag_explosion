@@ -65,8 +65,8 @@ enum M3UPlaylistFile: PlaylistBackend {
 
     // MARK: - Lesen
 
-    static func read(url: URL, base: URL) throws -> PlaylistContents {
-        let file = try PlaylistTextFile.load(url: url)
+    static func read(url: URL, base: URL?, data: Data? = nil) throws -> PlaylistContents {
+        let file = try data.map(PlaylistTextFile.parse) ?? PlaylistTextFile.load(url: url)
         let parsed = parse(file)
         var entries: [PlaylistEntry] = []
         for (offset, item) in parsed.items.enumerated() {

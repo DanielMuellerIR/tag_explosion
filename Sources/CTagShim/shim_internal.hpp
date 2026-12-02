@@ -3,6 +3,7 @@
 #include "include/ctagshim.h"
 
 #include <fileref.h>
+#include <tfilestream.h>
 #include <tpropertymap.h>
 
 #include <algorithm>
@@ -14,8 +15,9 @@
 #include <stdexcept>
 #include <string_view>
 
-// Das opake C-Handle hält den FileRef; TagLib verwaltet darin Datei und Tags.
 struct tx_file {
+    // Typisierte TagLib-Dateien leihen den Stream. Der FileRef muss vor ihm zerstört werden.
+    std::unique_ptr<TagLib::FileStream> stream;
     TagLib::FileRef ref;
     bool readOnly = false;
 };
@@ -70,6 +72,23 @@ inline char* dup_bytes(std::string_view bytes) {
 
 inline char* dup_string(const TagLib::String& string) {
     return dup_bytes(string.to8Bit(true));
+}
+
+inline std::string utf8_prefix(const TagLib::String& string, int32_t limit, bool& truncated) {
+    auto units = std::min(string.size(), static_cast<unsigned int>(limit));
+    if (units > 0 && units < string.size()) {
+        const auto last = string[static_cast<int>(units) - 1];
+        if (last >= 0xD800 && last <= 0xDBFF) --units;
+    }
+    truncated |= units < string.size();
+    auto bytes = string.substr(0, units).to8Bit(true);
+    if (bytes.size() > static_cast<size_t>(limit)) {
+        auto end = static_cast<size_t>(limit);
+        while (end > 0 && (static_cast<unsigned char>(bytes[end]) & 0xC0) == 0x80) --end;
+        bytes.resize(end);
+        truncated = true;
+    }
+    return bytes;
 }
 
 // TagLib fügt ID3-Frames erst der besitzenden Liste und dann dem Index

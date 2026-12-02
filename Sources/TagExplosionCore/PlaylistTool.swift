@@ -187,7 +187,7 @@ protocol PlaylistBackend {
     static var supportedFields: Set<PlaylistField> { get }
     /// Liest die Datei; Pfade werden relativ zu `base` (Ordner der
     /// ORIGINAL-Playlist) aufgelöst.
-    static func read(url: URL, base: URL) throws -> PlaylistContents
+    static func read(url: URL, base: URL?, data: Data?) throws -> PlaylistContents
     /// Formatregeln für Werte (z.B. keine Anführungszeichen in cue-Werten).
     static func validate(_ fields: PlaylistCoreFields, original: PlaylistCoreFields) throws
     /// Ändert die Datei DIREKT (Aufrufer arbeitet auf der Geschwisterkopie).
@@ -199,8 +199,18 @@ public enum PlaylistTool {
     /// Alle Playlist-Endungen.
     public static let extensions: Set<String> = PlaylistFormat.extensions
 
+    private static func playlistFormat(for url: URL, format: DetectedFormat?) -> PlaylistFormat? {
+        guard let format else { return PlaylistFormat(url: url) }
+        guard format.kind == .playlist else { return nil }
+        return PlaylistFormat(rawValue: format.subformat)
+    }
+
     static func implementation(for url: URL) throws -> PlaylistBackend.Type {
-        switch PlaylistFormat(url: url) {
+        try implementation(for: PlaylistFormat(url: url), url: url)
+    }
+
+    private static func implementation(for format: PlaylistFormat?, url: URL) throws -> PlaylistBackend.Type {
+        switch format {
         case .cue: return CueSheetFile.self
         case .m3u, .m3u8: return M3UPlaylistFile.self
         case .pls: return PLSPlaylistFile.self
@@ -211,21 +221,34 @@ public enum PlaylistTool {
 
     // MARK: - Fähigkeiten
 
-    /// Felder, die das Format der Datei speichern kann. Unbekannte Endung: leer.
-    public static func supportedFields(url: URL) -> Set<PlaylistField> {
-        (try? implementation(for: url))?.supportedFields ?? []
+    /// Felder, die das Format der Datei speichern kann. Unbekanntes Format: leer.
+    public static func supportedFields(url: URL, format: DetectedFormat? = nil) -> Set<PlaylistField> {
+        (try? implementation(for: playlistFormat(for: url, format: format), url: url))?.supportedFields ?? []
     }
 
     // MARK: - Lesen
 
-    public static func read(url: URL) throws -> PlaylistContents {
-        try implementation(for: url).read(url: url, base: url.deletingLastPathComponent())
+    public static func read(url: URL, format: DetectedFormat? = nil) throws -> PlaylistContents {
+        try LocalFile.requireReadable(url)
+        return try readWithFormat(url: url, base: url.deletingLastPathComponent(), data: nil, format: format)
+    }
+
+    static func readWithFormat(url: URL, base: URL?, data: Data?, format: DetectedFormat?)
+        throws -> PlaylistContents {
+        guard let playlistFormat = playlistFormat(for: url, format: format) else {
+            throw TagError.cannotOpen(path: url.path)
+        }
+        let backend = try implementation(for: playlistFormat, url: url)
+        var contents = try backend.read(url: url, base: base, data: data)
+        // M3U und M3U8 teilen sich einen Parser. Der Inhaltstyp hat Vorrang vor dessen Endungsangabe.
+        contents.format = playlistFormat
+        return contents
     }
 
     /// Inhalt unter einem Dateistempel (gleiche Regel wie bei Dokumenten).
-    public static func readSnapshot(url: URL, expecting stamp: FileStamp? = nil)
-        throws -> FileSnapshot<PlaylistContents> {
-        try FileSnapshot.capture(at: url, expecting: stamp) { try read(url: url) }
+    public static func readSnapshot(url: URL, expecting stamp: FileStamp? = nil,
+                                    format: DetectedFormat? = nil) throws -> FileSnapshot<PlaylistContents> {
+        try FileSnapshot.capture(at: url, expecting: stamp) { try read(url: url, format: format) }
     }
 
     // MARK: - Schreiben
@@ -269,6 +292,7 @@ public enum PlaylistTool {
         url: URL, fields: PlaylistCoreFields, original: PlaylistCoreFields,
         expecting stamp: FileStamp? = nil
     ) throws {
+        let stamp = try MediaFormats.requireWritable(url, kind: .playlist, expecting: stamp)
         try requireWritable(fields, original: original, url: url)
         guard fields != original else {
             try FileStamp.requireUnchanged(stamp, at: url)
@@ -283,7 +307,7 @@ public enum PlaylistTool {
             }
         } validate: { temp in
             try TagError.withOriginalPath(url) {
-                let readBack = try backend.read(url: temp, base: base).fields
+                let readBack = try backend.read(url: temp, base: base, data: nil).fields
                 guard readBack == fields else { throw TagError.saveFailed(path: temp.path) }
             }
         }
@@ -360,14 +384,14 @@ public enum PlaylistTool {
     }
 
     /// Baut den Anzeige-Eintrag aus Rohwerten (Pfadauflösung inklusive).
-    static func makeEntry(number: Int, location: String, base: URL, title: String,
+    static func makeEntry(number: Int, location: String, base: URL?, title: String,
                           performer: String, album: String = "",
                           durationMilliseconds: Int? = nil, startMilliseconds: Int? = nil,
                           isrc: String = "", locationIsURI: Bool = false) -> PlaylistEntry {
-        let resolved = resolve(location: location, base: base, locationIsURI: locationIsURI)
+        let resolved = base.map { resolve(location: location, base: $0, locationIsURI: locationIsURI) }
         return PlaylistEntry(
-            number: number, location: location, resolvedPath: resolved.path,
-            exists: fileExists(resolved.path), isRemote: resolved.isRemote,
+            number: number, location: location, resolvedPath: resolved?.path,
+            exists: fileExists(resolved?.path), isRemote: resolved?.isRemote ?? false,
             title: title, performer: performer, album: album,
             durationMilliseconds: durationMilliseconds, startMilliseconds: startMilliseconds,
             isrc: isrc)

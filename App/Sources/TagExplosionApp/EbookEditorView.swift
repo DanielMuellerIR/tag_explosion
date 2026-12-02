@@ -59,10 +59,11 @@ struct EbookEditorView: View {
         .task(id: entry.url) {
             invoiceDocument = nil
             tab = .metadata
-            guard entry.url.pathExtension.lowercased() == "pdf" else { return }
+            guard entry.detectedFormat.subformat == "pdf" else { return }
             let target = entry.url
             let found = await Task.detached(priority: .utility) {
-                try? EInvoiceReader.read(url: target)
+                guard (try? LocalFile.requireReadable(target)) != nil else { return nil as EInvoiceDocument? }
+                return try? EInvoiceReader.readPDF(url: target)
             }.value
             // Der Hintergrundleser läuft auch nach einem Abbruch zu Ende. Ohne
             // diese Prüfung setzte er das Dokument der VORHERIGEN Datei in den
@@ -82,6 +83,7 @@ struct EbookEditorView: View {
                         .foregroundStyle(.red)
                 }
                 fieldsSection
+                    .disabled(!entry.hasWriteAccess)
             }
             .padding(20)
             .frame(maxWidth: 760, alignment: .leading)
@@ -95,7 +97,7 @@ struct EbookEditorView: View {
     private var header: some View {
         HStack(alignment: .top, spacing: 16) {
             if supportsCover {
-                coverWell
+                coverWell.disabled(!entry.hasWriteAccess)
             }
             VStack(alignment: .leading, spacing: 6) {
                 Text(entry.url.lastPathComponent)

@@ -20,19 +20,20 @@ extension FileEntry {
                 return PatternFields.fields(from: SubtitleContents(info: subtitle.info, fields: subtitleFields), url: url)
             case nil: return [:]
             }
-        case .invoice, .playlist: return [:]
+        case .invoice, .playlist, .inspector: return [:]
         }
     }
 
     /// Rechnungen sind reine Anzeige, Playlists tragen keine Tags im Sinne
     /// der Muster: kein Umbenennen aus Tags, keine Tags aus dem Dateinamen.
-    public var supportsFilenamePatterns: Bool { kind != .invoice && kind != .playlist }
+    public var supportsFilenamePatterns: Bool { hasWriteAccess && kind != .playlist }
 
     /// Überträgt aus dem Dateinamen geparste Werte in den Bearbeitungspuffer.
     /// Der Eintrag wird dadurch „dirty" und läuft beim Speichern über den
     /// gewohnten Weg (Sicherung, atomarer Austausch). Wirft, wenn ein
     /// Schlüssel für diese Medienart kein Feld hat.
     public func applyParsedFields(_ parsed: [String: String]) throws {
+        guard supportsFilenamePatterns else { throw TagError.readOnly(path: url.path) }
         switch kind {
         case .audio: PatternFields.apply(parsed, to: &properties)
         case .image: try PatternFields.apply(parsed, to: &imageFields)
@@ -46,7 +47,7 @@ extension FileEntry {
                     key: parsed.keys.sorted().first ?? "", kind: "subtitle")
             }
             try PatternFields.apply(parsed, to: &nfoFields)
-        case .invoice, .playlist:
+        case .invoice, .playlist, .inspector:
             throw PatternFields.ApplyError.unsupportedField(
                 key: parsed.keys.sorted().first ?? "", kind: kind.rawValue)
         }

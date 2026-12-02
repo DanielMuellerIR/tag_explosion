@@ -57,12 +57,14 @@ let package = Package(
             dependencies: pdfDependencies
         ),
         .target(name: "CLookupHTTP", linkerSettings: [.linkedLibrary("curl")]),
+        .target(name: "CXZShim", linkerSettings: [.linkedLibrary("lzma")]),
         // Portabler Kern: Datenmodell, Tag-IO, MediaInfo-Wrapper. Kein AppKit/SwiftUI.
         .target(
             name: "TagExplosionCore",
             dependencies: [
                 "CTagShim",
                 "CLookupHTTP",
+                "CXZShim",
                 "EInvoiceCore",
                 .product(name: "ZIPFoundation", package: "ZIPFoundation"),
             ]
@@ -78,7 +80,8 @@ let package = Package(
             ]
         ),
         // Nur von Tests verwendet; nicht Bestandteil des App-Bundles.
-        .target(name: "TagExplosionTestSupport", path: "Tests/Support", exclude: ["XRechnungRuntimeProbe.c"]),
+        .target(name: "TagExplosionTestSupport", path: "Tests/Support",
+                exclude: ["XRechnungRuntimeProbe.c", "inspector_fixtures.py"]),
         .testTarget(
             name: "TagExplosionCoreTests",
             dependencies: ["TagExplosionCore", "EInvoiceCore", "TagExplosionTestSupport", "tagx"],

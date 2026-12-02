@@ -289,6 +289,7 @@ public extension String {
 /// Fehler des Cores mit verständlicher Beschreibung.
 public enum TagError: Error, LocalizedError, Sendable, Equatable {
     case cannotOpen(path: String)
+    case notLocallyAvailable(path: String)
     case saveFailed(path: String)
     case fileSystemWriteFailed(path: String, reason: String)
     case readOnly(path: String)
@@ -356,6 +357,7 @@ public enum TagError: Error, LocalizedError, Sendable, Equatable {
         } catch let error as TagError {
             switch error {
             case .cannotOpen: throw TagError.cannotOpen(path: url.path)
+            case .notLocallyAvailable: throw TagError.notLocallyAvailable(path: url.path)
             case .saveFailed: throw TagError.saveFailed(path: url.path)
             case .fileSystemWriteFailed(_, let reason):
                 throw TagError.fileSystemWriteFailed(path: url.path, reason: reason)
@@ -388,6 +390,8 @@ public enum TagError: Error, LocalizedError, Sendable, Equatable {
         switch self {
         case .cannotOpen(let path):
             return "Cannot read file as a media file: \(path)"
+        case .notLocallyAvailable(let path):
+            return "File is not locally available: \(path)"
         case .saveFailed(let path):
             return "Changes could not be saved: \(path)"
         case .fileSystemWriteFailed(let path, let reason):

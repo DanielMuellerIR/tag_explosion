@@ -75,6 +75,22 @@ PDF-Anhänge liest QPDF anstelle von CoreGraphics; Auswahl, Grenzen und
 Rechnungsinterpretation bleiben im gemeinsamen Swift-Code. ImageMagick übernimmt
 die Cover-Decodierung und -Konvertierung anstelle von ImageIO. Unterschiedliche
 JPEG-/PNG-Encoder können trotz gleicher Bildgröße unterschiedliche Bytes erzeugen.
+Für TAR+XZ nutzt die Engine `liblzma`. Der Builder verwendet `liblzma-dev`
+aus Ubuntu. Das AppImage enthält die passende Laufzeitbibliothek, das
+Quellen-ZIP enthält ihr Distributionspaket samt Lizenzinformationen.
+
+Der Inspektor verwendet dieselben Formaterkennungen, Tabellen und
+Mitglieds-IDs wie macOS und `tagx inspect`. Eine Antwort des Inspektors
+bleibt unter 8 MiB JSON. Bildvorschauen bis 3 MiB Rohdaten werden getrennt
+geladen. Die Engine-Trennung begrenzt jede IPC-Nachricht auf 24 MiB.
+
+Die Seitenvorschau von 4D Write Pro und BAM-Dokumenten fordert das
+Seitenmodell über eine eigene Engine-Operation an. Die Oberfläche
+stellt die gelieferten Texte und Maße mit festen Elementen dar.
+Die Darstellung ist vereinfacht und ohne Druck- oder Layoutgarantie.
+Loses 4DWP-XHTML kann direkt in der Dateiauswahl geöffnet werden. Der
+Inspektor zeigt Bildverweise als Text und verwendet dieselbe Seitenvorschau
+wie beim ZIP-Format.
 
 ## Selbst bauen
 
@@ -84,7 +100,7 @@ JPEG-/PNG-Encoder können trotz gleicher Bildgröße unterschiedliche Bytes erze
 ```
 
 Docker kapselt Swift, Rust und Systembibliotheken auf Ubuntu 24.04. Der zweite
-Aufruf erzeugt unter `build/linux/` das AppImage sowie die versionsgleichen
+Aufruf erzeugt unter `dist/linux/` das AppImage sowie die versionsgleichen
 Quellen-ZIPs der Bibliotheken und beider Rechnungsprüfer. Der Lizenz-/Quellencheck ist eine Bausperre.
 `./release.sh --linux` verlangt zusätzlich den eigenen
 `TAURI_SIGNING_PRIVATE_KEY` oder `TAURI_SIGNING_PRIVATE_KEY_PATH` und erzeugt
@@ -103,3 +119,9 @@ abgeleitet. Die Versionsdatei `VERSION` wird vor dem Bau in Rust/Tauri übernomm
 Der Desktop-Nachrichtenvertrag begrenzt einzelne Nachrichten auf 24 MiB.
 Neu importierte Cover sind auf 16 MiB begrenzt; diese Grenze verhindert große
 Base64-Kopien in der Oberfläche. Größere Cover vorher mit ImageMagick verkleinern.
+
+Der Inspektor begrenzt strukturierte Antworten auf 8 MiB und liefert
+Tabellenseiten mit höchstens 64 Zeilen. Bildvorschauen werden separat
+angefordert und auf 3 MiB Bilddaten begrenzt. Eingebettete Dateien öffnen
+im Detailbereich über ihren Eintrag. Ändert sich die ursprüngliche Datei,
+meldet der Inspektor den Stand als veraltet und bietet erneutes Öffnen an.

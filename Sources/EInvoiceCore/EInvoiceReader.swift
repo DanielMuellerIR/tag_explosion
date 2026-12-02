@@ -139,8 +139,16 @@ public enum EInvoiceReader {
     }
 
     /// PDF: eingebettetes Rechnungs-XML finden und lesen.
-    static func readPDF(url: URL) throws -> EInvoiceDocument {
-        try payload(url: url).document()
+    public static func readPDF(url: URL) throws -> EInvoiceDocument {
+        #if canImport(CoreGraphics) || os(Linux)
+        return try payload(extraction: PDFEmbeddedInvoice.extract(url: url)).document()
+        #else
+        throw EInvoiceError.pdfUnreadable(url.path)
+        #endif
+    }
+
+    public static func readXML(url: URL) throws -> EInvoiceDocument {
+        try EInvoicePayload(xml: Data(contentsOf: url)).document()
     }
 
     #if canImport(CoreGraphics) || os(Linux)

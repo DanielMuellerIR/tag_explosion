@@ -276,7 +276,7 @@ void tx_free_chapters(tx_chapter* chapters, int32_t count) {
 }
 
 int tx_set_chapters(tx_file* f, const tx_chapter* chapters, int32_t count) try {
-    if (count < 0 || (count > 0 && !chapters) || !f || f->ref.isNull()) return 0;
+    if (count < 0 || (count > 0 && !chapters) || !f || f->ref.isNull() || f->readOnly) return 0;
 
     std::vector<ChapterEntry> entries;
     entries.reserve(static_cast<size_t>(count));

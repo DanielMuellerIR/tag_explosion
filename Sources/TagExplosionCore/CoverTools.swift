@@ -671,6 +671,7 @@ public enum FolderCover {
         }
         if force, fileManager.fileExists(atPath: target.path) {
             let stamp = FileStamp.current(of: target)
+            try MediaFormats.requireUnprotectedDestination(target)
             try TrashBackup.shared.backUp(target)
             try AtomicFileRewrite.run(url: target, expecting: stamp, mutate: mutate, validate: validate)
             return target

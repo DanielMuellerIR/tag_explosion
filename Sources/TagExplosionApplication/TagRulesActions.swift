@@ -68,6 +68,9 @@ extension AppModel {
         for plan in plans where !plan.changes.isEmpty {
             guard let entry = byURL[plan.url] else { continue }
             do {
+                guard entry.supportsFilenamePatterns else {
+                    throw TagError.readOnly(path: entry.url.path)
+                }
                 if entry.kind == .audio {
                     TagRuleFields.apply(Dictionary(uniqueKeysWithValues: plan.changes.map {
                         ($0.field, $0.allNewValues)

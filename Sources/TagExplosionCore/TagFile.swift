@@ -15,16 +15,63 @@ public final class TagFile {
     public let path: String
 
     /// Öffnet die Datei; wirft `TagError.cannotOpen`, wenn TagLib sie nicht lesen kann.
-    public init(path: String) throws {
-        guard let h = tx_open(path) else {
-            throw TagError.cannotOpen(path: path)
-        }
-        self.handle = h
-        self.path = path
+    public convenience init(path: String) throws {
+        try self.init(url: URL(fileURLWithPath: path), path: path, reader: nil)
     }
 
     public convenience init(url: URL) throws {
-        try self.init(path: url.path)
+        try self.init(url: url, path: url.path, reader: nil)
+    }
+
+    /// Liest bei abweichender Endung über den erkannten Medientyp und sperrt Änderungen am Handle.
+    public convenience init(url: URL, format: DetectedFormat) throws {
+        guard format.kind == .audio else { throw TagError.cannotOpen(path: url.path) }
+        if format.detectionSource == .extensionMatch {
+            try self.init(url: url)
+        } else {
+            guard let reader = Self.reader(for: format.subformat) else { throw TagError.cannotOpen(path: url.path) }
+            try self.init(url: url, path: url.path, reader: reader)
+        }
+    }
+
+    private init(url: URL, path: String, reader: tx_file_format?) throws {
+        try LocalFile.requireReadable(url)
+        let opened: OpaquePointer?
+        if let reader {
+            opened = tx_open_readonly(MediaFormats.canonicalFileURL(url).path, reader)
+        } else {
+            opened = tx_open(path)
+        }
+        guard let opened else { throw TagError.cannotOpen(path: path) }
+        self.handle = opened
+        self.path = path
+    }
+
+    private static func reader(for subformat: String) -> tx_file_format? {
+        switch subformat {
+        case "mp2", "mp3": TX_FILE_MPEG
+        case "mp4", "m4a", "m4b", "m4r", "m4v", "3gp", "3g2", "mov": TX_FILE_MP4
+        case "ogg": TX_FILE_VORBIS
+        case "opus": TX_FILE_OPUS
+        case "spx": TX_FILE_SPEEX
+        case "oggFlac": TX_FILE_OGG_FLAC
+        case "flac": TX_FILE_FLAC
+        case "wav": TX_FILE_WAV
+        case "aiff": TX_FILE_AIFF
+        case "asf": TX_FILE_ASF
+        case "mkv", "webm": TX_FILE_MATROSKA
+        case "wv": TX_FILE_WAVPACK
+        case "ape": TX_FILE_APE
+        case "mpc": TX_FILE_MPC
+        case "tta": TX_FILE_TTA
+        case "dsf": TX_FILE_DSF
+        case "dff": TX_FILE_DFF
+        case "mod": TX_FILE_MOD
+        case "s3m": TX_FILE_S3M
+        case "xm": TX_FILE_XM
+        case "it": TX_FILE_IT
+        default: nil
+        }
     }
 
     deinit { close() }
@@ -42,6 +89,12 @@ public final class TagFile {
         return h
     }
 
+    private func requireWritableHandle() throws -> OpaquePointer {
+        let handle = try requireHandle()
+        if tx_is_readonly(handle) != 0 { throw TagError.readOnly(path: path) }
+        return handle
+    }
+
     public var isReadOnly: Bool {
         guard let h = handle else { return true }
         return tx_is_readonly(h) != 0
@@ -54,9 +107,21 @@ public final class TagFile {
     /// TKWD/keyw) kommen aus dem Frame/Atom und verdrängen einen gleichnamigen
     /// PropertyMap-Wert.
     public func properties() throws -> [TagProperty] {
+        try readProperties(forInspection: false).properties
+    }
+
+    func inspectionProperties() throws -> (properties: [TagProperty], isTruncated: Bool) {
+        try readProperties(forInspection: true)
+    }
+
+    private func readProperties(forInspection: Bool) throws -> (properties: [TagProperty], isTruncated: Bool) {
         let h = try requireHandle()
         var count: Int32 = 0
-        let raw = tx_get_properties(h, &count)
+        var limited: Int32 = 0
+        let valueLimit: Int32 = 640
+        let raw = forInspection
+            ? tx_inspect_properties(h, 20_000, valueLimit, 2 * 1024 * 1024, &count, &limited)
+            : tx_get_properties(h, &count)
         defer { tx_free_properties(raw, count) }
         guard count >= 0 else { throw TagError.cannotOpen(path: path) }
         var result: [TagProperty] = []
@@ -68,13 +133,21 @@ public final class TagFile {
                 )
             }
         }
+        var truncated = limited != 0
         for slot in supportedNativeSlots() {
             result.removeAll { $0.key == slot.key }
-            if let value = nativeValue(slot) {
+            if forInspection {
+                var limited: Int32 = 0
+                if let raw = tx_inspect_native_field(h, slot.id3Frame, slot.mp4Atom, valueLimit, &limited) {
+                    defer { free(raw) }
+                    result.append(TagProperty(key: slot.key, value: String(cString: raw)))
+                }
+                truncated = truncated || limited != 0
+            } else if let value = nativeValue(slot) {
                 result.append(TagProperty(key: slot.key, value: value))
             }
         }
-        return result
+        return (result, truncated)
     }
 
     /// Die festen Felder, die diese Datei als Frame/Atom statt über die
@@ -152,6 +225,37 @@ public final class TagFile {
                 description: String(cString: pic.description)
             )
         }
+    }
+
+    struct ArtworkDescriptor {
+        let mimeType: String
+        let pictureType: String
+        let size: Int
+    }
+
+    func artworkDescriptors(limit: Int) throws -> [ArtworkDescriptor] {
+        var count: Int32 = 0
+        let pictures = tx_inspect_pictures(try requireHandle(), 0, Int32(limit), 0, &count)
+        defer { tx_free_pictures(pictures, count) }
+        guard count >= 0 else { throw TagError.cannotOpen(path: path) }
+        guard let pictures else { return [] }
+        return (0..<Int(count)).map { index in
+            let picture = pictures[index]
+            return ArtworkDescriptor(mimeType: String(cString: picture.mime),
+                                     pictureType: String(cString: picture.picture_type),
+                                     size: Int(picture.size))
+        }
+    }
+
+    func artworkBytes(index: Int, limit: Int) throws -> Data {
+        var count: Int32 = 0
+        let pictures = tx_inspect_pictures(try requireHandle(), Int32(index), 1, Int32(limit), &count)
+        defer { tx_free_pictures(pictures, count) }
+        guard count == 1, let picture = pictures?.pointee else {
+            throw TagError.cannotOpen(path: path)
+        }
+        guard let data = picture.data else { throw InspectorError.limitExceeded }
+        return Data(bytes: data, count: Int(picture.size))
     }
 
     /// Ob das Format der Datei Kapitel tragen kann (MP3, MP4, Matroska).
@@ -248,7 +352,7 @@ public final class TagFile {
     /// Austausch). Ein öffentlicher Mutator würde einladen, TagLib in-place
     /// auf ein Original loszulassen.
     func setProperties(_ properties: [TagProperty]) throws {
-        let h = try requireHandle()
+        let h = try requireWritableHandle()
         // Felder mit eigenem Frame/Atom gehen nicht durch die PropertyMap —
         // dort würden sie als TXXX/Freeform landen oder (PCST) verloren gehen.
         let nativeSlots = supportedNativeSlots()
@@ -289,7 +393,7 @@ public final class TagFile {
     /// `setProperties`. `language`: ISO 639-2 oder leer (= "XXX").
     /// Nur Archiv-Restore darf einen leeren Frame samt Sprache wiederherstellen.
     func setSyncedLyrics(_ lines: [SyncedLyricLine], language: String, preservingEmptyFrame: Bool = false) throws {
-        let h = try requireHandle()
+        let h = try requireWritableHandle()
         guard supportsSyncedLyrics else { throw TagError.syncedLyricsUnsupported(path: path) }
         guard let count = Int32(exactly: lines.count) else { throw TagError.saveFailed(path: path) }
         var cLines: [tx_synced_line] = []
@@ -308,7 +412,7 @@ public final class TagFile {
     /// Setzt die Sprache aller USLT-Frames (leer = "XXX"). Ohne USLT-Frame
     /// passiert nichts; Formate ohne ID3v2 ignorieren den Aufruf.
     func setLyricsLanguage(_ language: String) throws {
-        let h = try requireHandle()
+        let h = try requireWritableHandle()
         guard supportsSyncedLyrics else { return }
         let lang = language.isEmpty ? "XXX" : language
         guard tx_set_lyrics_language(h, lang) == 1 else { throw TagError.saveFailed(path: path) }
@@ -317,7 +421,7 @@ public final class TagFile {
     /// Ersetzt alle eingebetteten Bilder (noch nicht persistent — `save()`
     /// aufrufen). Nicht public — siehe `setProperties`.
     func setArtworks(_ artworks: [Artwork]) throws {
-        let h = try requireHandle()
+        let h = try requireWritableHandle()
         guard let count = Int32(exactly: artworks.count) else { throw TagError.saveFailed(path: path) }
         // Bilddaten in stabile Heap-Puffer kopieren, damit die Pointer während
         // des C-Aufrufs garantiert gültig bleiben.
@@ -360,7 +464,7 @@ public final class TagFile {
     /// Nicht public — siehe `setProperties`. Wirft `chaptersUnsupported`,
     /// wenn das Format keine Kapitel kennt.
     func setChapters(_ chapters: [Chapter]) throws {
-        let h = try requireHandle()
+        let h = try requireWritableHandle()
         guard supportsChapters else { throw TagError.chaptersUnsupported(path: path) }
         guard let count = Int32(exactly: chapters.count) else { throw TagError.saveFailed(path: path) }
         // C-Strings bis zum Aufruf am Leben halten — strdup + explizites free.
@@ -383,8 +487,7 @@ public final class TagFile {
     /// deshalb nicht public und nur innerhalb von `write(...)` auf der
     /// Geschwisterkopie erlaubt, nie auf einem Original.
     func save(id3Version: ID3Version = .v24) throws {
-        let h = try requireHandle()
-        if isReadOnly { throw TagError.readOnly(path: path) }
+        let h = try requireWritableHandle()
         // v2.4 ist TagLibs Standard; nur v2.3 braucht den Versions-Overload.
         let ok = id3Version == .v24 ? tx_save(h) : tx_save_id3v2(h, id3Version.shimValue)
         guard ok == 1 else { throw TagError.saveFailed(path: path) }
@@ -396,8 +499,7 @@ public final class TagFile {
     /// Wirft `layerUnsupported`, wenn das Format eine der Schichten nicht
     /// kennt oder nicht entfernen kann.
     func stripLayers(_ kinds: Set<TagLayerKind>) throws {
-        let h = try requireHandle()
-        if isReadOnly { throw TagError.readOnly(path: path) }
+        let h = try requireWritableHandle()
         let known = try layers()
         for kind in kinds {
             guard let layer = known.first(where: { $0.kind == kind }), layer.strippable else {
@@ -413,6 +515,12 @@ public final class TagFile {
     /// Liest Tags, Bilder und Audio-Infos einer Datei.
     public static func read(at url: URL) throws -> TagData {
         let file = try TagFile(url: url)
+        defer { file.close() }
+        return try file.readAll()
+    }
+
+    public static func read(at url: URL, format: DetectedFormat) throws -> TagData {
+        let file = try TagFile(url: url, format: format)
         defer { file.close() }
         return try file.readAll()
     }
@@ -454,6 +562,7 @@ public final class TagFile {
         id3Version: ID3Version = .v24,
         allowingArchivedValues: Bool = false
     ) throws {
+        let stamp = try MediaFormats.requireWritable(url, kind: .audio, expecting: stamp)
         if let properties {
             for property in properties {
                 try FixedFields.validateText(property.key, field: "tag key")
@@ -545,6 +654,7 @@ public final class TagFile {
         expecting stamp: FileStamp? = nil
     ) throws {
         guard !kinds.isEmpty else { return }
+        let stamp = try MediaFormats.requireWritable(url, kind: .audio, expecting: stamp)
         let before = try TagFile.read(at: url)
         if before.isReadOnly { throw TagError.readOnly(path: url.path) }
         // Unbekannte, fehlende oder nicht entfernbare Schichten VOR Kopie und

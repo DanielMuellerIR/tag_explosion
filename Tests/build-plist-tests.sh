@@ -11,7 +11,7 @@ feed='https://example.invalid/appcast.xml?channel=test&arch=arm64'
 # die bereits von swift test gebauten Artefakte statt eines zweiten Release-Baus.
 SPARKLE_FEED_URL="$feed" "$root/build.sh" --debug
 
-plist="$root/TagExplosion.app/Contents/Info.plist"
+plist="$root/build/macos/TagExplosion.app/Contents/Info.plist"
 plutil -lint "$plist" >/dev/null
 actual=$(plutil -extract SUFeedURL raw -o - "$plist")
 [ "$actual" = "$feed" ] || {

@@ -278,7 +278,7 @@ extension TagArchiveIO {
                                       expecting: snapshot.stamp)
             }
             return true
-        case .invoice, .playlist:
+        case .invoice, .playlist, .inspector:
             // Export erzeugt solche Einträge nie (build überspringt sie);
             // ein handgebautes Archiv mit Rechnungs-/Playlist-Eintrag ist fehlerhaft.
             throw TagArchiveError.inconsistentEntry(

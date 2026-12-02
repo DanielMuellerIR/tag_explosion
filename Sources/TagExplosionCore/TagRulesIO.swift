@@ -2,13 +2,27 @@ import Foundation
 
 /// Regeldateien lesen und schreiben; ergänzt Fehler um die JSON-Zeile.
 public enum TagRulesIO {
+    private static let maximumFileBytes = 8 * 1024 * 1024
 
     public static func load(_ url: URL) throws -> TagRuleDocument {
         let data: Data
         do {
-            data = try Data(contentsOf: url)
+            data = try LocalFile.withReadableHandle(at: url) { handle in
+                var bytes = Data()
+                while bytes.count <= maximumFileBytes {
+                    let count = min(64 * 1024, maximumFileBytes + 1 - bytes.count)
+                    guard let chunk = try handle.read(upToCount: count), !chunk.isEmpty else { break }
+                    bytes.append(chunk)
+                }
+                return bytes
+            }
+        } catch TagError.notLocallyAvailable(let path) {
+            throw TagError.notLocallyAvailable(path: path)
         } catch {
             throw TagRulesError.invalidJSON(line: nil, reason: error.localizedDescription)
+        }
+        guard data.count <= maximumFileBytes else {
+            throw TagRulesError.invalidJSON(line: nil, reason: "Rules file exceeds 8 MiB")
         }
         return try parse(data)
     }

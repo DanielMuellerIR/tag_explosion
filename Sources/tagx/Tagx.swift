@@ -12,7 +12,7 @@ struct Tagx: AsyncParsableCommand {
         commandName: "tagx",
         abstract: "Show and edit media metadata (Tag Explosion CLI).",
         version: tagxVersion,
-        subcommands: [Show.self, Set.self, Cover.self, Chapters.self, Lyrics.self, Layers.self,
+        subcommands: [Show.self, Inspect.self, Set.self, Cover.self, Chapters.self, Lyrics.self, Layers.self,
                       Info.self, Exif.self, Ebook.self, Doc.self, Invoice.self, ValidateXRechnung.self, ValidateInvoice.self, Export.self,
                       Import.self, Rename.self, Parse.self, Apply.self, Playlist.self, Cue.self,
                       Nfo.self, Subtitle.self, Check.self, History.self, Lookup.self],
@@ -42,9 +42,16 @@ let tagxVersion: String = {
 /// Datei-Argument prüfen und als URL liefern.
 func resolveFile(_ path: String) throws -> URL {
     let url = URL(fileURLWithPath: path)
+    try LocalFile.requireAvailable(url)
     guard FileManager.default.fileExists(atPath: url.path) else {
         throw ValidationError("File not found: \(path)")
     }
+    return url
+}
+
+func resolveWritableFile(_ path: String, kind: MediaFormats.Kind? = nil) throws -> URL {
+    let url = try resolveFile(path)
+    try MediaFormats.requireWritable(url, kind: kind)
     return url
 }
 
@@ -108,7 +115,16 @@ struct Show: ParsableCommand {
         var reports: [FileReport] = []
         for path in files {
             let url = try resolveFile(path)
-            let data = try TagFile.read(at: url)
+            guard let format = try MediaFormats.detect(url), format.kind == .audio else {
+                throw TagError.cannotOpen(path: url.path)
+            }
+            let data: TagData
+            do {
+                data = try TagFile.read(at: url, format: format)
+            } catch {
+                guard MediaFormats.toleratesMissingTagReader(url, format: format) else { throw error }
+                data = TagData(properties: [], artworks: [], audio: nil, isReadOnly: true)
+            }
             let report = FileReport(
                 file: url.path,
                 readOnly: data.isReadOnly,
@@ -136,6 +152,8 @@ struct Show: ParsableCommand {
                 print(String(format: "# %.1f s · %d kbps · %d Hz · %d channel(s)%@",
                              seconds, a.bitrateKbps, a.sampleRateHz, a.channels,
                              report.readOnly ? " · READ-ONLY" : ""))
+            } else if report.readOnly {
+                print("# READ-ONLY")
             }
             for prop in report.properties {
                 print("\(prop.key)=\(prop.value)")
@@ -186,7 +204,7 @@ struct Set: ParsableCommand {
         guard !tag.isEmpty || !copy.isEmpty else {
             throw ValidationError("Provide at least one -t KEY=VALUE or -c TARGET=SOURCE.")
         }
-        let url = try resolveFile(file)
+        let url = try resolveWritableFile(file, kind: .audio)
         // Gelesen wird vorab; geschrieben wird ausschließlich über den
         // atomaren Weg in `TagFile.write`, nie in-place auf dem Original.
         // Inhalt und Stempel gehören zusammen: Verändert ein anderes Programm
@@ -347,7 +365,7 @@ struct Cover: ParsableCommand {
 
         func run() throws {
             safeMode.apply()
-            let url = try resolveFile(file)
+            let url = try resolveWritableFile(file, kind: .audio)
             let imageURL = try resolveFile(image)
             // Ausgangsstand der Zieldatei, bevor irgendetwas anderes gelesen
             // wird. Der Stempel wandert bis in den atomaren Austausch: Wird die
@@ -378,7 +396,7 @@ struct Cover: ParsableCommand {
 
         func run() throws {
             safeMode.apply()
-            let url = try resolveFile(file)
+            let url = try resolveWritableFile(file, kind: .audio)
             // Gleiche Absicherung wie bei `cover set`: Gesichert und
             // geschrieben werden muss dieselbe Dateifassung.
             guard let stamp = FileStamp.current(of: url) else {
@@ -403,7 +421,14 @@ struct Info: ParsableCommand {
 
     func run() throws {
         let url = try resolveFile(file)
-        let report = try MediaInfoReader.read(url: url, output: json ? .json : .text)
+        let detected = try MediaFormats.detect(url)
+        let output: MediaInfoReader.Output = json ? .json : (detected == nil ? .both : .text)
+        let report = try MediaInfoReader.read(url: url, output: output)
+        if detected == nil, !report.tracks.contains(where: {
+            $0.fields.contains { $0.key == "Format" && !$0.value.isEmpty }
+        }) {
+            throw TagError.cannotOpen(path: url.path)
+        }
         if json {
             try printJSON(report.tracks)
         } else {

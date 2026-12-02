@@ -24,16 +24,18 @@ struct SidecarEditorView: View {
                         urlOnlySection(contents)
                     } else {
                         nfoFieldsSection(contents)
+                            .disabled(!entry.hasWriteAccess)
                     }
                     infoSection(title: "NFO-Info (nur Anzeige)", items: contents.info)
                 case .subtitle(let contents):
                     subtitleInfoSection(contents.info)
                     if contents.info.format == .vtt {
                         vttHeaderSection(contents.info)
+                            .disabled(!entry.hasWriteAccess)
                     } else {
                         srtNote
                     }
-                    SubtitleShiftSection(entry: entry)
+                    if entry.hasWriteAccess { SubtitleShiftSection(entry: entry) }
                 case nil:
                     EmptyView()
                 }

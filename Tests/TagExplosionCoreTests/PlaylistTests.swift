@@ -8,6 +8,24 @@ import Testing
 
 @Suite("PlaylistTool")
 struct PlaylistTests {
+
+    @Test("Playlist-Snapshot meldet den Inhaltstyp und behält relative Pfade",
+          arguments: ["list", "list.cue"])
+    func detectedPlaylist(_ filename: String) throws {
+        let dir = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent(filename)
+        try write("#EXTM3U\n#PLAYLIST:Liste\n#EXTINF:5,Track\nsong.mp3\n", to: url)
+        let format = DetectedFormat(kind: .playlist, subformat: "m3u8",
+                                    detectionSource: .contentSniff, hasExtensionMismatch: true)
+        let contents = try PlaylistTool.readSnapshot(url: url, format: format).value
+        #expect(contents.format == .m3u8)
+        #expect(contents.fields.title == "Liste")
+        #expect(contents.entries.count == 1)
+        #expect(contents.entries.first?.resolvedPath == dir.appendingPathComponent("song.mp3").path)
+        #expect(PlaylistTool.supportedFields(url: url, format: format) == [.title, .entryTitle])
+    }
+
     @Test("XSPF löst geerbtes und überschriebenes xml:base auf")
     func xspfUsesXMLBase() throws {
         let dir = try makeDirectory()

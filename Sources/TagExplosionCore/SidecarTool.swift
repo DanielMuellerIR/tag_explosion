@@ -46,15 +46,19 @@ public enum SidecarTool {
 
     // MARK: - Lesen
 
-    public static func read(url: URL) throws -> SidecarContents {
-        if isNFO(url) { return .nfo(try KodiNFOFile.read(url: url)) }
-        if isSubtitle(url) { return .subtitle(try SubtitleFile.read(url: url)) }
-        throw TagError.cannotOpen(path: url.path)
+    public static func read(url: URL, format: DetectedFormat? = nil) throws -> SidecarContents {
+        try LocalFile.requireReadable(url)
+        if let format, format.kind != .sidecar { throw TagError.cannotOpen(path: url.path) }
+        if (format?.subformat ?? url.pathExtension.lowercased()) == nfoExtension {
+            return .nfo(try KodiNFOFile.read(url: url))
+        }
+        return .subtitle(try SubtitleFile.read(url: url, format: format))
     }
 
-    public static func readSnapshot(url: URL, expecting stamp: FileStamp? = nil)
+    public static func readSnapshot(url: URL, expecting stamp: FileStamp? = nil,
+                                    format: DetectedFormat? = nil)
         throws -> FileSnapshot<SidecarContents> {
-        try FileSnapshot.capture(at: url, expecting: stamp) { try read(url: url) }
+        try FileSnapshot.capture(at: url, expecting: stamp) { try read(url: url, format: format) }
     }
 
     // MARK: - Schreiben

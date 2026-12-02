@@ -121,7 +121,7 @@ char* tx_get_lyrics_language(tx_file* f) try {
 }
 
 int tx_set_lyrics_language(tx_file* f, const char* language) try {
-    if (!has_language_bytes(language)) return 0;
+    if (!f || f->readOnly || !has_language_bytes(language)) return 0;
     TagLib::ID3v2::Tag* tag = id3v2_tag(f, false);
     if (!tag) return tx_id3v2_supported(f);
     const auto bytes = language_bytes(language);
@@ -175,7 +175,7 @@ void tx_free_synced_lyrics(tx_synced_line* lines, int32_t count) {
 
 int tx_set_synced_lyrics(tx_file* f, const tx_synced_line* lines, int32_t count,
                          const char* language, int preserve_empty) try {
-    if (count < 0 || (count > 0 && !lines) || !tx_id3v2_supported(f)) return 0;
+    if (count < 0 || (count > 0 && !lines) || !f || f->readOnly || !tx_id3v2_supported(f)) return 0;
 
     using SyncedFrame = TagLib::ID3v2::SynchronizedLyricsFrame;
     std::unique_ptr<SyncedFrame> sylt;
@@ -216,23 +216,36 @@ int tx_native_field_supported(tx_file* f, const char* id3_frame, const char* mp4
     return 0;
 }
 
-char* tx_get_native_field(tx_file* f, const char* id3_frame, const char* mp4_atom) try {
+char* tx_get_native_field(tx_file* f, const char* id3_frame, const char* mp4_atom) {
+    return tx_inspect_native_field(f, id3_frame, mp4_atom, -1, nullptr);
+}
+
+char* tx_inspect_native_field(tx_file* f, const char* id3_frame, const char* mp4_atom,
+                              int32_t max_text, int32_t* out_truncated) try {
+    if (out_truncated) *out_truncated = 0;
     if (!valid_native_id3_frame(id3_frame) || !f || f->ref.isNull()) return nullptr;
+    const auto copy = [max_text, out_truncated](const TagLib::String& value) {
+        if (max_text < 0) return dup_string(value);
+        bool truncated = false;
+        const auto text = utf8_prefix(value, max_text, truncated);
+        if (out_truncated) *out_truncated = truncated;
+        return dup_bytes(text);
+    };
     if (has_text(id3_frame)) {
         if (TagLib::ID3v2::Tag* tag = id3v2_tag(f, false)) {
             const auto& frames = tag->frameList(id3_frame);
             if (frames.isEmpty()) return nullptr;
             // Das Podcast-Flag hat keinen Text — Vorhandensein heißt gesetzt.
-            if (std::strcmp(id3_frame, "PCST") == 0) return dup_bytes("1");
-            return dup_string(frames.front()->toString());
+            if (std::strcmp(id3_frame, "PCST") == 0) return copy("1");
+            return copy(frames.front()->toString());
         }
     }
     if (has_text(mp4_atom)) {
         if (TagLib::MP4::Tag* tag = mp4_tag(f)) {
             if (!tag->contains(mp4_atom)) return nullptr;
             const TagLib::MP4::Item item = tag->item(mp4_atom);
-            if (std::strcmp(mp4_atom, "pcst") == 0) return item.toBool() ? dup_bytes("1") : nullptr;
-            return dup_string(item.toStringList().toString(", "));
+            if (std::strcmp(mp4_atom, "pcst") == 0) return item.toBool() ? copy("1") : nullptr;
+            return copy(item.toStringList().toString(", "));
         }
     }
     return nullptr;
@@ -242,7 +255,7 @@ char* tx_get_native_field(tx_file* f, const char* id3_frame, const char* mp4_ato
 
 int tx_set_native_field(tx_file* f, const char* id3_frame, const char* mp4_atom,
                         const char* value) try {
-    if (!valid_native_id3_frame(id3_frame) || !f || f->ref.isNull()) return 0;
+    if (!valid_native_id3_frame(id3_frame) || !f || f->ref.isNull() || f->readOnly) return 0;
     const bool remove = !has_text(value);
     if (has_text(id3_frame) && tx_id3v2_supported(f)) {
         const TagLib::ByteVector frameId(id3_frame, 4);

@@ -1,8 +1,19 @@
 # Roadmap — Tag Explosion
 
-Offen sind die weitere Rechnungsvalidierung und die systemübergreifende
-Abnahme. [Architektur](PLAN.md) und [Changelog](../CHANGELOG.md)
-dokumentieren die derzeitigen Funktionen und ihre Entwicklung.
+Offen sind weitere Rechnungsprofile sowie die Abnahme von Distributions- und
+Updatewegen. [Architektur](PLAN.md) und
+[Changelog](../CHANGELOG.md) dokumentieren die derzeitigen Funktionen und ihre
+Entwicklung.
+
+## Inhaltsbasierte Erkennung, Inspektor & Universal-CLI
+
+Inhaltsbasierte Erkennung, schreibgeschützter Inspektor mit rekursivem
+Drill-down und `tagx inspect` stehen auf macOS und Linux zur Verfügung.
+4D Write Pro sowie `.wwwoerter` und `.bamdoc` aus unveröffentlichten Projekten
+lassen sich direkt inspizieren. Für 4D Write Pro und BAM-Dokumente gibt
+es eine vereinfachte Seitenvorschau, einschließlich losem 4DWP-XHTML.
+Status und Abnahme stehen in
+[Inhaltsbasierte Erkennung & Inspektor](inspector-and-detection-roadmap.md).
 
 ## Linux-Desktop
 

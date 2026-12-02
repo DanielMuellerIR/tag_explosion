@@ -37,15 +37,17 @@ struct DocShow: ParsableCommand {
 
     func run() throws {
         let url = try resolveFile(file)
-        let snapshot = try DocumentTool.readSnapshot(
-            url: url, includeCover: DocumentTool.supportsCover(url: url))
+        guard let format = try MediaFormats.detect(url), format.kind == .document else {
+            throw TagError.cannotOpen(path: url.path)
+        }
+        let snapshot = try DocumentTool.readSnapshot(url: url, includeCover: true, format: format)
         let contents = snapshot.value
         let core = contents.fields
         if json {
             try printJSON(Report(
                 file: url.path, core: core,
-                supportedFields: DocumentTool.supportedFields(url: url).map(\.rawValue).sorted(),
-                customKeys: DocumentTool.customKeys(url: url),
+                supportedFields: DocumentTool.supportedFields(url: url, format: format).map(\.rawValue).sorted(),
+                customKeys: DocumentTool.customKeys(url: url, format: format),
                 info: contents.info,
                 coverMimeType: contents.cover?.resolvedMimeType,
                 coverBytes: contents.cover.map(\.data.count)))
@@ -99,7 +101,7 @@ struct DocSet: ParsableCommand {
 
     func run() throws {
         safeMode.apply()
-        let url = try resolveFile(file)
+        let url = try resolveWritableFile(file, kind: .document)
         let snapshot = try DocumentTool.readSnapshot(url: url, includeCover: false)
         let original = snapshot.value.fields
         var fields = original

@@ -13,6 +13,25 @@ import Testing
 @Suite("DocumentTool", .serialized)
 struct DocumentToolTests {
 
+    @Test("Dokument-Snapshot wählt Backend und Cover nach Inhaltstyp",
+          arguments: [("doc.docx", "docx"), ("doc.odt", "odt"), ("comic.cbz", "cbz"), ("doc.md", "md")])
+    func detectedSnapshot(fixture: (name: String, subformat: String)) throws {
+        let original = fixture.subformat == "md"
+            ? try markdownFile(Self.sampleFrontmatter)
+            : try Fixtures.workingCopy(fixture.name)
+        defer { try? FileManager.default.removeItem(at: original.deletingLastPathComponent()) }
+        let expected = try DocumentTool.readSnapshot(url: original, includeCover: true).value
+        let url = original.deletingLastPathComponent().appendingPathComponent("wrong.txt")
+        try FileManager.default.moveItem(at: original, to: url)
+        let format = DetectedFormat(kind: .document, subformat: fixture.subformat,
+                                    detectionSource: .contentSniff, hasExtensionMismatch: true)
+        let contents = try DocumentTool.readSnapshot(url: url, includeCover: true, format: format).value
+        #expect(contents.fields == expected.fields)
+        #expect(contents.info == expected.info)
+        #expect(contents.cover?.data == expected.cover?.data)
+    }
+
+
     @Test("OOXML-Beziehungsziele werden als URI gegen die Paketwurzel aufgelöst",
           arguments: [("./docProps/core.xml", "docProps/core.xml"),
                       ("docProps/../docProps/core.xml", "docProps/core.xml"),

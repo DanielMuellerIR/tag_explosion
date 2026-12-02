@@ -78,18 +78,23 @@ struct Apply: ParsableCommand {
 
         // Dateien einsammeln: explizit genannte Dateien müssen taggbar sein;
         // aus Ordnern werden nur die taggbaren Medien genommen (wie export).
-        var files: [URL] = []
+        var files: [(url: URL, format: DetectedFormat)] = []
         for path in paths {
             let url = try resolveFile(path)
             var isDirectory: ObjCBool = false
             FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
-            if isDirectory.boolValue {
-                files += MediaFormats.expandMediaFiles([url]).filter { MediaFormats.isArchivable(url: $0) }
-            } else {
-                guard MediaFormats.isArchivable(url: url) else {
+            let candidates = isDirectory.boolValue ? MediaFormats.expandMediaFiles([url]) : [url]
+            for candidate in candidates {
+                guard let format = try MediaFormats.detect(candidate), format.allowsArchiving else {
+                    if isDirectory.boolValue { continue }
+                    if apply { throw TagError.readOnly(path: url.path) }
                     throw ValidationError("Not a taggable media file: \(url.path)")
                 }
-                files.append(url)
+                if format.kind == .sidecar, try KodiNFOFile.read(url: candidate).isURLOnly {
+                    if isDirectory.boolValue { continue }
+                    throw TagError.readOnly(path: candidate.path)
+                }
+                files.append((candidate, format))
             }
         }
         guard !files.isEmpty else { throw ValidationError("No taggable media files found.") }
@@ -97,14 +102,14 @@ struct Apply: ParsableCommand {
         // Erst alle Dateien lesen; eine unlesbare Datei landet als Fehler im
         // Bericht und blockiert die anderen nicht.
         var seen = Swift.Set<URL>()
-        files = files.filter { seen.insert($0).inserted }
+        files = files.filter { seen.insert($0.url).inserted }
         var stamps: [URL: FileStamp] = [:]
         var imageReadings: [URL: ImageCoreReading] = [:]
         var items: [Item] = []
         var inputs: [TagRuleInput] = []
         var readErrors: [String: String] = [:]
-        for url in files {
-            let kind = MediaFormats.kind(of: url) ?? .audio
+        for (url, format) in files {
+            let kind = format.kind
             do {
                 let snapshot = try FileSnapshot.capture(at: url) {
                     if kind == .audio { return TagProperty.valuesByKey(try TagFile.read(at: url).properties) }
@@ -113,7 +118,7 @@ struct Apply: ParsableCommand {
                         imageReadings[url] = image.value
                         return PatternFields.fields(from: image.value.fields).mapValues { [$0] }
                     }
-                    return try readPatternFields(at: url).mapValues { [$0] }
+                    return try readPatternFields(at: url, format: format).mapValues { [$0] }
                 }
                 stamps[url] = snapshot.stamp
                 inputs.append(TagRuleInput(url: url, kind: kind, values: snapshot.value))
@@ -131,7 +136,7 @@ struct Apply: ParsableCommand {
         }
         items += plans.map { Item(file: $0.url.path, kind: $0.kind, changes: $0.changes, changed: nil, error: nil) }
         // Bericht in der Reihenfolge der Eingabe, nicht „Fehler zuerst".
-        let order = Dictionary(uniqueKeysWithValues: files.enumerated().map { ($1.path, $0) })
+        let order = Dictionary(uniqueKeysWithValues: files.enumerated().map { ($1.url.path, $0) })
         items.sort { (order[$0.file] ?? 0) < (order[$1.file] ?? 0) }
 
         guard apply else {

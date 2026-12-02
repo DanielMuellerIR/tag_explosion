@@ -142,6 +142,7 @@ public enum CueApply {
         for item in plan.changingItems {
             let url = URL(fileURLWithPath: item.file)
             do {
+                try MediaFormats.requireWritable(url, kind: .audio)
                 let snapshot = try FileSnapshot.capture(at: url) { try TagFile.read(at: url) }
                 var properties = snapshot.value.properties
                 for (key, value) in item.properties.sorted(by: { $0.key < $1.key }) {

@@ -27,7 +27,9 @@ struct DocumentEditorView: View {
                         .foregroundStyle(.red)
                 }
                 fieldsSection
+                    .disabled(!entry.hasWriteAccess)
                 customSection
+                    .disabled(!entry.hasWriteAccess)
                 if !entry.documentInfo.isEmpty {
                     infoSection
                 }

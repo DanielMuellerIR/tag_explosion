@@ -33,7 +33,9 @@ struct Invoice: ParsableCommand {
         for path in files {
             let url = try resolveFile(path)
             do {
-                var document = try EInvoiceReader.read(url: url)
+                let format = try MediaFormats.detect(url)
+                var document = try format?.subformat == "pdf"
+                    ? EInvoiceReader.readPDF(url: url) : EInvoiceReader.readXML(url: url)
                 // --terms-only wirkt VOR beiden Ausgabezweigen: Auch die
                 // JSON-Ausgabe enthält dann nur Felder mit EN-16931-Zuordnung
                 // (am Element oder an einem Attribut).

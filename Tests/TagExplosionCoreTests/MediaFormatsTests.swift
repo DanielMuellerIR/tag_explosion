@@ -6,6 +6,63 @@ import Testing
 
 @Suite("MediaFormats")
 struct MediaFormatsTests {
+    @Test("Nur explizites Öffnen erkennt NFO ohne oder mit falscher Endung")
+    func explicitDetectionAndWriteBoundary() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("tagx-detection-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let bytes = Data("<movie><title>Probe</title></movie>".utf8)
+        let matching = directory.appendingPathComponent("normal.nfo")
+        let extensionless = directory.appendingPathComponent("ohne-endung")
+        let mismatch = directory.appendingPathComponent("falsche-endung.epub")
+        for url in [matching, extensionless, mismatch] { try bytes.write(to: url) }
+
+        #expect(MediaFormats.expandDetectedFiles([directory]).files.count == 2)
+        let correct = try #require(try MediaFormats.detect(matching))
+        #expect(correct.kind == .sidecar && correct.detectionSource == .extensionMatch)
+        #expect(correct.allowsWriting && correct.allowsArchiving)
+
+        for url in [extensionless, mismatch] {
+            let detected = try #require(try MediaFormats.detect(url))
+            #expect(detected.kind == .sidecar && detected.subformat == "nfo")
+            #expect(detected.hasExtensionMismatch && detected.detectionSource == .contentSniff)
+            #expect(!detected.allowsWriting && !MediaFormats.isArchivable(url: url))
+            let archive = try TagArchiveIO.build(files: [url], baseDirectory: directory, includeCovers: false)
+            #expect(archive.files.isEmpty)
+            let original = try KodiNFOFile.read(url: url).fields
+            var changed = original
+            changed.title = "Fremde Änderung"
+            #expect(throws: TagError.readOnly(path: url.path)) {
+                try KodiNFOFile.write(url: url, fields: changed, original: original)
+            }
+            #expect(throws: TagError.readOnly(path: url.path)) {
+                try FileExport.write(Data(), to: url)
+            }
+            #expect(try Data(contentsOf: url) == bytes)
+        }
+    }
+
+    @Test("Nextcloud-Platzhalter und Symlinks dorthin werden vor der Probe erkannt")
+    func placeholdersAreSkipped() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("tagx-offline-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let placeholder = directory.appendingPathComponent("film.nfo.NEXTCLOUD")
+        let alias = directory.appendingPathComponent("alias.nfo")
+        try Data("<movie/>".utf8).write(to: placeholder)
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: placeholder)
+        for url in [placeholder, alias] {
+            #expect(throws: TagError.notLocallyAvailable(path: url.path)) {
+                try MediaFormats.detect(url)
+            }
+            #expect(MediaFormats.kind(of: url) == nil)
+            let expanded = MediaFormats.expandDetectedFiles([url])
+            #expect(expanded.files.isEmpty && expanded.unavailable == [url])
+        }
+        #expect(MediaFormats.expandMediaFiles([directory]).isEmpty)
+    }
 
     @Test("Ordner, Einzeldatei und Doppelaufruf werden kanonisch dedupliziert")
     func expansionFiltersAndDeduplicatesStably() throws {
@@ -38,6 +95,49 @@ struct MediaFormatsTests {
             MediaFormats.canonicalFileURL(first),
             MediaFormats.canonicalFileURL(second),
         ])
+    }
+
+    @Test("Explizite Symlink-Auswahl schützt widersprüchliche Namen bei kanonischer Deduplizierung",
+          arguments: [("nfo", "mp3"), ("mp3", "nfo")])
+    func explicitAliasKeepsReadOnly(targetExtension: String, aliasExtension: String) throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let target = directory.appendingPathComponent("film").appendingPathExtension(targetExtension)
+        let alias = directory.appendingPathComponent("alias").appendingPathExtension(aliasExtension)
+        try Data("<movie><title>Probe</title></movie>".utf8).write(to: target)
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: target)
+
+        for selection in [[alias], [target, alias], [alias, target]] {
+            let files = MediaFormats.expandDetectedFiles(selection).files
+            #expect(files.map(\.url) == [MediaFormats.canonicalFileURL(target)])
+            let file = try #require(files.first)
+            #expect(file.format.kind == .sidecar && file.format.subformat == "nfo")
+            #expect(file.format.hasExtensionMismatch && !file.format.allowsWriting)
+            #expect(file.stamp == FileStamp.current(of: target))
+        }
+        let scanned = try #require(MediaFormats.expandDetectedFiles([directory]).files.first)
+        #expect(scanned.format.kind == (targetExtension == "nfo" ? .sidecar : .audio))
+        #expect(!scanned.format.hasExtensionMismatch && scanned.stamp == nil)
+    }
+
+    @Test("Passende Endungsaliase bleiben beim Öffnen und als Archivziel freigegeben")
+    func compatibleAliasIsWritable() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let target = directory.appendingPathComponent("bild.jpg")
+        let alias = directory.appendingPathComponent("alias.jpeg")
+        try Data([0xff, 0xd8, 0xff]).write(to: target)
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: target)
+        let file = try #require(MediaFormats.expandDetectedFiles([alias]).files.first)
+        #expect(file.url == MediaFormats.canonicalFileURL(target))
+        #expect(file.format.subformat == "jpeg" && file.format.allowsWriting)
+
+        let archive = TagArchive(created: "2026-10-06T00:00:00Z", files: [
+            .init(path: alias.lastPathComponent, kind: .image, image: ImageCoreFields(title: "Probe"))
+        ])
+        #expect(try TagArchiveIO.validatedTargets(archive, relativeTo: directory) == [file.url])
     }
 
     @Test("Kamera-RAW, neue Bildformate und .xmp zählen als Bild")

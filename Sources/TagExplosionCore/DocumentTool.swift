@@ -174,8 +174,9 @@ public enum DocumentTool {
         "docx", "xlsx", "pptx", "odt", "ods", "odp", "cbz", "md", "markdown",
     ]
 
-    public static func backend(for url: URL) -> Backend? {
-        switch url.pathExtension.lowercased() {
+    public static func backend(for url: URL, format: DetectedFormat? = nil) -> Backend? {
+        if let format, format.kind != .document { return nil }
+        switch format?.subformat ?? url.pathExtension.lowercased() {
         case "docx", "xlsx", "pptx": return .ooxml
         case "odt", "ods", "odp": return .odf
         case "cbz": return .cbz
@@ -184,8 +185,8 @@ public enum DocumentTool {
         }
     }
 
-    private static func implementation(for url: URL) throws -> DocumentBackend.Type {
-        switch backend(for: url) {
+    private static func implementation(for url: URL, format: DetectedFormat? = nil) throws -> DocumentBackend.Type {
+        switch backend(for: url, format: format) {
         case .ooxml: return OfficeDocumentFile.self
         case .odf: return OpenDocumentFile.self
         case .cbz: return ComicArchiveFile.self
@@ -196,43 +197,46 @@ public enum DocumentTool {
 
     // MARK: - Fähigkeiten
 
-    /// Felder, die das Format der Datei speichern kann. Unbekannte Endung:
-    /// leer.
-    public static func supportedFields(url: URL) -> Set<DocumentField> {
-        (try? implementation(for: url))?.supportedFields ?? []
+    /// Felder, die das Format der Datei speichern kann. Unbekanntes Format: leer.
+    public static func supportedFields(url: URL, format: DetectedFormat? = nil) -> Set<DocumentField> {
+        (try? implementation(for: url, format: format))?.supportedFields ?? []
     }
 
     /// Zusatzschlüssel des Formats; nil = beliebige Schlüssel (Markdown).
-    public static func customKeys(url: URL) -> [String]? {
-        guard let backend = try? implementation(for: url) else { return [] }
+    public static func customKeys(url: URL, format: DetectedFormat? = nil) -> [String]? {
+        guard let backend = try? implementation(for: url, format: format) else { return [] }
         return backend.customKeys
     }
 
     /// Kann das Format ein Cover zeigen? (nur CBZ, reine Anzeige)
-    public static func supportsCover(url: URL) -> Bool {
-        backend(for: url) == .cbz
+    public static func supportsCover(url: URL, format: DetectedFormat? = nil) -> Bool {
+        backend(for: url, format: format) == .cbz
     }
 
     // MARK: - Lesen
 
-    public static func readCoreFields(url: URL) throws -> DocumentCoreFields {
-        try implementation(for: url).read(url: url).0
+    public static func readCoreFields(url: URL, format: DetectedFormat? = nil) throws -> DocumentCoreFields {
+        try LocalFile.requireReadable(url)
+        return try implementation(for: url, format: format).read(url: url).0
     }
 
-    public static func readCover(url: URL) throws -> Artwork? {
-        try implementation(for: url).readCover(url: url)
+    public static func readCover(url: URL, format: DetectedFormat? = nil) throws -> Artwork? {
+        try LocalFile.requireReadable(url)
+        return try implementation(for: url, format: format).readCover(url: url)
     }
 
     /// Felder, Anzeigeinfos und optional Cover unter einem gemeinsamen
     /// Dateistempel — zwei Leseaufrufe dürfen keinen Mischzustand aus zwei
     /// Dateifassungen bilden (gleiche Regel wie bei E-Books).
     public static func readSnapshot(
-        url: URL, includeCover: Bool, expecting stamp: FileStamp? = nil
+        url: URL, includeCover: Bool, expecting stamp: FileStamp? = nil,
+        format: DetectedFormat? = nil
     ) throws -> FileSnapshot<DocumentContents> {
-        let backend = try implementation(for: url)
+        try LocalFile.requireReadable(url)
+        let backend = try implementation(for: url, format: format)
         return try FileSnapshot.capture(at: url, expecting: stamp) {
             let (fields, info) = try backend.read(url: url)
-            let cover = includeCover && supportsCover(url: url)
+            let cover = includeCover && supportsCover(url: url, format: format)
                 ? try backend.readCover(url: url) : nil
             return DocumentContents(fields: fields, cover: cover, info: info)
         }
@@ -287,6 +291,7 @@ public enum DocumentTool {
         url: URL, fields: DocumentCoreFields, original: DocumentCoreFields,
         expecting stamp: FileStamp? = nil
     ) throws {
+        let stamp = try MediaFormats.requireWritable(url, kind: .document, expecting: stamp)
         try requireWritable(fields, original: original, url: url)
         guard fields != original else {
             try FileStamp.requireUnchanged(stamp, at: url)

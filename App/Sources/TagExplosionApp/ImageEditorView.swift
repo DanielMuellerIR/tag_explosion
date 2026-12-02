@@ -59,8 +59,11 @@ struct ImageFieldsTab: View {
                     Label(error, systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.red)
                 }
-                ImageSidecarNotice(entry: entry, sidecarPreferred: sidecarPreferred)
+                if entry.hasWriteAccess {
+                    ImageSidecarNotice(entry: entry, sidecarPreferred: sidecarPreferred)
+                }
                 fieldsSection
+                    .disabled(!entry.hasWriteAccess)
             }
             .padding(20)
             .frame(maxWidth: 760, alignment: .leading)
@@ -74,7 +77,8 @@ struct ImageFieldsTab: View {
             previewLoaded = false
             preview = nil
             let data = await Task.detached(priority: .userInitiated) {
-                try? Data(contentsOf: url, options: .mappedIfSafe)
+                guard (try? LocalFile.requireReadable(url)) != nil else { return nil as Data? }
+                return try? Data(contentsOf: url, options: .mappedIfSafe)
             }.value
             guard !Task.isCancelled else { return }
             preview = data.flatMap { NSImage(data: $0) }

@@ -3866,7 +3866,7 @@ dependencies = [
 
 [[package]]
 name = "tag-explosion-linux"
-version = "0.54.18"
+version = "0.54.28"
 dependencies = [
  "keyring",
  "libc",

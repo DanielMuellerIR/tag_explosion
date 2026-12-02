@@ -30,13 +30,16 @@ struct EbookShow: ParsableCommand {
 
     func run() throws {
         let url = try resolveFile(file)
+        guard let format = try MediaFormats.detect(url), format.kind == .ebook else {
+            throw TagError.cannotOpen(path: url.path)
+        }
         // Felder und Cover sind zwei Backend-Aufrufe. Nur gemeinsam unter einem
         // Dateistempel gelesen beschreiben sie garantiert dieselbe Fassung —
         // sonst könnte die Ausgabe einen Zustand melden, den es nie gab.
         // Ein Cover-Lesefehler wird weitergereicht: "kein Cover" ist eine
         // Aussage über die Datei, kein Platzhalter für einen Fehler.
         let snapshot = try EbookTool.readSnapshot(
-            url: url, includeCover: EbookTool.supportsCover(url: url))
+            url: url, includeCover: format.subformat != "pdf", format: format)
         let core = snapshot.value.fields
         let cover = snapshot.value.cover
         if json {
@@ -84,7 +87,7 @@ struct EbookSet: ParsableCommand {
 
     func run() throws {
         safeMode.apply()
-        let url = try resolveFile(file)
+        let url = try resolveWritableFile(file, kind: .ebook)
         let snapshot = try EbookTool.readSnapshot(
             // Felder und Cover bilden genau dann einen gemeinsamen Snapshot,
             // wenn --cover den bestehenden Cover-Stand wirklich vergleicht.

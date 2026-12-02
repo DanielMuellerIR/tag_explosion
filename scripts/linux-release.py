@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 
 root = Path(__file__).resolve().parent.parent
 version = (root / 'VERSION').read_text().strip()
-output = root / 'build/linux'
+output = root / 'dist/linux'
 archive = output / f'TagExplosion-{version}-x86_64.AppImage'
 if not os.environ.get('TAURI_SIGNING_PRIVATE_KEY') and not os.environ.get('TAURI_SIGNING_PRIVATE_KEY_PATH'):
     raise SystemExit('Linux-Release benötigt den eigenen TAURI_SIGNING_PRIVATE_KEY oder dessen Dateipfad; kein Zugriff auf fremde Projektschlüssel')

@@ -8,6 +8,14 @@ here="$(cd "$(dirname "$0")" && pwd)"
 out="${1:-$here/generated}"
 mkdir -p "$out"
 
+for expected in writepro.4wp book-inspector.epub companion-zip.wwwoerter companion-xz.wwwoerter companion-unsafe.wwwoerter \
+    office.bamdoc office-future.bamdoc office-malformed.bamdoc; do
+    if [ ! -f "$out/$expected" ]; then
+        python3 "$here/../../Support/inspector_fixtures.py" "$out"
+        break
+    fi
+done
+
 # Ein vollständig vorhandener Satz benötigt ffmpeg nicht erneut. Fehlt eine
 # Audio-/Bilddatei, meldet erst deren tatsächlicher Erzeugungsaufruf den Fehler.
 

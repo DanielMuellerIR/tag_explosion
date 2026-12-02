@@ -56,5 +56,6 @@ public enum LoadedData: Sendable {
     /// Playlist/Cue-Sheet: Anzeigeinhalt (Einträge mit aufgelösten Pfaden)
     /// samt der bearbeitbaren Beschriftung in `fields`.
     case playlist(PlaylistContents)
+    case inspector(InspectorSession)
 }
 

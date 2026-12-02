@@ -35,8 +35,10 @@ extension AppModel {
         // mediainfo und belegt so lange einen Executor-Thread. Der Fächer unten
         // startet acht Leser gleichzeitig und liefe sonst nur so breit wie die
         // Maschine Kerne hat.
-        await open(urls: urls) { url, kind in
-            try await BlockingWork.run { try Self.readStamped(url: url, kind: kind) }
+        await openDetected(urls: urls) { file in
+            try await BlockingWork.run {
+                try AppFileIO.readStamped(url: file.url, format: file.format, expecting: file.stamp)
+            }
         }
     }
 
@@ -47,6 +49,11 @@ extension AppModel {
     /// Konfliktprüfung für diesen Eintrag).
     public func open(urls: [URL],
               read: @escaping @Sendable (URL, MediaKind) async throws -> (LoadedData, FileStamp?)) async {
+        await openDetected(urls: urls) { try await read($0.url, $0.format.kind) }
+    }
+
+    private func openDetected(urls: [URL],
+                read: @escaping @Sendable (DetectedFile) async throws -> (LoadedData, FileStamp?)) async {
         if loading.operationCount == 0 { loading.completed = 0; loading.total = 0 }
         let generation = loading.generation
         loading.operationCount += 1
@@ -54,7 +61,7 @@ extension AppModel {
 
         // Verzeichnisse expandieren und auf Medien-Endungen filtern (Hintergrund).
         let candidates = await Task.detached(priority: .userInitiated) {
-            MediaFormats.expandMediaFiles(urls)
+            MediaFormats.expandDetectedFiles(urls)
         }.value
 
         guard generation == loading.generation, !Task.isCancelled else { return }
@@ -63,17 +70,18 @@ extension AppModel {
         // vergleichen und reservieren. Zwischen Prüfung und Eintragen kann kein
         // zweiter `open`-Aufruf dazwischenfunken.
         let existing = Set(entries.map { MediaFormats.canonicalFileURL($0.url) })
-        let newFiles = candidates.filter { url in
+        let newFiles = candidates.files.filter { file in
+            let url = file.url
             guard !existing.contains(url), loading.urls[url] != generation else { return false }
             loading.urls[url] = generation
             return true
         }
-        guard !newFiles.isEmpty else { return }
+        let unavailable = candidates.unavailable.map(\.lastPathComponent)
         defer {
             // Ein abgebrochener Leser darf inzwischen erneuerte Reservierungen
             // nicht freigeben, während deren neuer Auftrag noch läuft.
-            for url in newFiles where loading.urls[url] == generation {
-                loading.urls.removeValue(forKey: url)
+            for file in newFiles where loading.urls[file.url] == generation {
+                loading.urls.removeValue(forKey: file.url)
             }
         }
 
@@ -83,16 +91,16 @@ extension AppModel {
         var selectionCursor = 0
         // Jeder Abschluss ist ein kleines Paket. Bereits sichtbare Einträge
         // bleiben dieselben Objekte, damit Bearbeitungspuffer erhalten bleiben.
-        let positions = Dictionary(uniqueKeysWithValues: newFiles.enumerated().map { ($1, $0) })
+        let positions = Dictionary(uniqueKeysWithValues: newFiles.enumerated().map { ($1.url, $0) })
         await withTaskGroup(of: (Int, Result<(LoadedData, FileStamp?), Error>).self) { group in
             var next = 0
             @MainActor func addNext() {
                 guard next < newFiles.count, generation == loading.generation, !Task.isCancelled else { return }
                 let index = next
-                let url = newFiles[index]
+                let file = newFiles[index]
                 next += 1
                 group.addTask {
-                    do { return (index, .success(try await read(url, MediaKind.forURL(url) ?? .audio))) }
+                    do { return (index, .success(try await read(file))) }
                     catch { return (index, .failure(error)) }
                 }
             }
@@ -103,10 +111,11 @@ extension AppModel {
                     continue
                 }
                 loading.completed += 1
-                let url = newFiles[index]
+                let file = newFiles[index]
+                let url = file.url
                 switch result {
                 case .success(let (loaded, stamp)):
-                    let entry = FileEntry(url: url, loaded: loaded, stamp: stamp)
+                    let entry = FileEntry(url: url, loaded: loaded, stamp: stamp, format: file.format)
                     let insertion = entries.firstIndex { (positions[$0.url] ?? -1) > index } ?? entries.endIndex
                     entries.insert(entry, at: insertion)
 
@@ -116,15 +125,24 @@ extension AppModel {
                 // Automatische Auswahl erst am ersten lesbaren Eingabepfad.
                 // Eine zwischenzeitliche Benutzerauswahl hat Vorrang.
                 while selection.isEmpty, settled.contains(selectionCursor) {
-                    let candidate = newFiles[selectionCursor]
+                    let candidate = newFiles[selectionCursor].url
                     if entries.contains(where: { $0.url == candidate }) { selection = [candidate] }
                     selectionCursor += 1
                 }
                 addNext()
             }
         }
-        if generation == loading.generation, !Task.isCancelled, !failures.isEmpty {
-            alertMessage = String(localized: "Nicht lesbar (Format unbekannt?):") + "\n" + failures.joined(separator: "\n")
+        if generation == loading.generation, !Task.isCancelled {
+            var messages: [String] = []
+            if !unavailable.isEmpty {
+                messages.append(String(localized: "Datei ist nicht lokal verfügbar")
+                    + "\n" + unavailable.joined(separator: "\n"))
+            }
+            if !failures.isEmpty {
+                messages.append(String(localized: "Nicht lesbar (Format unbekannt?):")
+                    + "\n" + failures.joined(separator: "\n"))
+            }
+            if !messages.isEmpty { alertMessage = messages.joined(separator: "\n\n") }
         }
     }
 

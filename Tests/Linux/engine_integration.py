@@ -21,10 +21,17 @@ with tempfile.TemporaryDirectory(prefix='tagx-ipc-') as temporary:
     environment = dict(os.environ, HOME=str(work), XDG_DATA_HOME=str(work / 'data'), XDG_CONFIG_HOME=str(work / 'config'))
     tools = work / 'tools'; tools.mkdir()
     marker = work / 'mediainfo-started'
+    block_info = work / 'block-mediainfo'
     fake = tools / 'mediainfo'
     fake.write_text(
         f'#!{sys.executable}\n'
-        'from pathlib import Path\nimport json\nimport os\nimport signal\nimport time\n'
+        'from pathlib import Path\nimport json\nimport os\nimport signal\nimport sys\nimport time\n'
+        f'block = Path({str(block_info)!r})\n'
+        f'real = {shutil.which("mediainfo")!r}\n'
+        'try:\n    block.unlink()\n'
+        'except FileNotFoundError:\n'
+        '    if real: os.execv(real, [real, *sys.argv[1:]])\n'
+        '    sys.exit(127)\n'
         'stdin = os.fstat(0)\nnull = os.stat(os.devnull)\n'
         'isolated = (stdin.st_dev, stdin.st_ino) == (null.st_dev, null.st_ino)\n'
         'signal.signal(signal.SIGTERM, signal.SIG_IGN)\n'
@@ -65,6 +72,7 @@ with tempfile.TemporaryDirectory(prefix='tagx-ipc-') as temporary:
     def start_info(session, path):
         global sequence
         marker.unlink(missing_ok=True)
+        block_info.touch()
         sequence += 1
         engine.stdin.write(json.dumps({
             'id': sequence, 'session': session, 'method': 'info', 'params': {'path': str(path)},
@@ -110,6 +118,137 @@ with tempfile.TemporaryDirectory(prefix='tagx-ipc-') as temporary:
             assert failure == {'code': 'unknown_method', 'message': expected}, failure
         assert call('hello')['protocolVersion'] == 1
         assert call('state')['total'] == 0
+        disguised = work / 'Sidecar.epub'
+        sidecar_bytes = b'<movie><title>Probe</title></movie>'
+        disguised.write_bytes(sidecar_bytes)
+        placeholder = work / 'Offline.nfo.nextcloud'
+        placeholder.write_bytes(sidecar_bytes)
+        detected = call('open', {'paths': [str(disguised), str(placeholder)]}, session='detection')
+        assert detected['total'] == 1 and 'Offline.nfo.nextcloud' in detected['alert'], detected
+        entry = call('entry', {'path': str(disguised)}, session='detection')
+        assert entry['kind'] == 'sidecar' and entry['fields']['title'] == 'Probe', entry
+        assert entry['readOnly'] and entry['detectedFormat']['hasExtensionMismatch'], entry
+        call('edit', {'path': str(disguised), 'values': {'title': 'Updated'},
+                      'revision': detected['revision']}, session='detection', error='read_only')
+        assert disguised.read_bytes() == sidecar_bytes
+        assert call('close', session='detection')['closed']
+        playlist = work / 'Paging.m3u8'
+        playlist.write_text('#EXTM3U\n' + ''.join(
+            f'#EXTINF:1,{"Odd" if i % 2 else "Even"} {i} {"ü" * 800}\nprobe-{i}.mp3\n'
+            for i in range(150)), encoding='utf-8')
+        call('open', {'paths': [str(playlist)]}, session='inspection')
+        inspector = call('inspectorOpen', {'path': str(playlist)}, session='inspection')
+        handle = inspector['handle']
+        assert inspector['document']['formatID'] == 'm3u8', inspector
+        table = next(x for x in inspector['document']['tables'] if x['id'] == 'entries')['firstPage']
+        assert len(table['rows']) == 12 and table['hasMore'], table
+        page = call('inspectorPage', {'handle': handle, 'tableID': 'entries', 'offset': 4,
+                                      'limit': 200, 'filter': 'odd'}, session='inspection')
+        assert len(page['rows']) == 64 and page['totalRows'] == 75
+        assert page['rows'][0][1] == 'probe-9.mp3', page['rows'][0]
+        assert len(json.dumps(page).encode()) < 1024 * 1024
+        for invalid in ({'offset': 1.5}, {'limit': '10'}, {'filter': ['odd']}):
+            call('inspectorPage', {'handle': handle, 'tableID': 'entries', **invalid},
+                 session='inspection', error='operation_failed')
+        defaults = call('inspectorPage', {'handle': handle, 'tableID': 'entries', 'limit': None},
+                        session='inspection')
+        assert defaults['offset'] == 0 and defaults['limit'] == 12
+        call('inspectorCurrent', {'handle': handle}, error='inspector_closed')
+        playlist.write_text('#EXTM3U\n#EXTINF:1,Neue Version\nneu.mp3\n', encoding='utf-8')
+        assert call('inspectorCurrent', {'handle': handle}, session='inspection') is False
+        call('inspectorPage', {'handle': handle, 'tableID': 'entries'},
+             session='inspection', error='inspector_stale')
+        call('inspectorClose', {'handle': handle}, session='inspection')
+        assert call('close', session='inspection')['closed']
+        fixture_generator = Path(__file__).resolve().parents[1] / 'Support/inspector_fixtures.py'
+        subprocess.run([sys.executable, str(fixture_generator), str(work)], check=True)
+        writepro = work / 'Inhalt.epub'
+        shutil.copyfile(work / 'writepro.4wp', writepro)
+        opened = call('open', {'paths': [str(writepro)]}, session='writepro')
+        value = call('entry', {'path': str(writepro)}, session='writepro')
+        assert value['kind'] == 'inspector' and value['readOnly'], value
+        report = call('inspectorOpen', {'path': str(writepro)}, session='writepro')
+        assert report['document']['formatID'] == 'fourDWritePro'
+        assert report['document']['formatVersion'] == '2.20'
+        assert report['hasPagePreview'] and 'pages' not in report['document']
+        paper = call('inspectorPagePreview', {'handle': report['handle']}, session='writepro')
+        assert paper['pages'][0]['header'] == 'Kopf', paper
+        assert any(block.get('text') == 'Prüfungstext' for block in paper['pages'][0]['blocks']), paper
+        child = call('inspectorChild', {'handle': report['handle'], 'memberID': 'assets/sample.png'},
+                     session='writepro')
+        assert child['hasPreview'] and not child['hasPagePreview'] and child['document']['formatID'] == 'png', child
+        assert call('inspectorPagePreview', {'handle': child['handle']}, session='writepro') is None
+        call('edit', {'path': str(writepro), 'revision': opened['revision'], 'values': {}},
+             session='writepro', error='read_only')
+        writepro.write_bytes(b'anderer Stand')
+        call('inspectorPagePreview', {'handle': report['handle']}, session='writepro', error='inspector_stale')
+        assert call('close', session='writepro')['closed']
+        raw_writepro = work / 'Loses Dokument'
+        shutil.copyfile(work / 'page-preview.xhtml', raw_writepro)
+        original = raw_writepro.read_bytes()
+        opened = call('open', {'paths': [str(raw_writepro)]}, session='writepro-raw')
+        value = call('entry', {'path': str(raw_writepro)}, session='writepro-raw')
+        assert value['kind'] == 'inspector' and value['readOnly'], value
+        report = call('inspectorOpen', {'path': str(raw_writepro)}, session='writepro-raw')
+        assert report['document']['formatID'] == 'fourDWritePro' and report['hasPagePreview']
+        assert report['document']['detectionNote'] and report['document']['embeddedItems'] == []
+        images = call('inspectorPage', {'handle': report['handle'], 'tableID': 'image-references'},
+                      session='writepro-raw')
+        assert images['rows'] == [['https://example.invalid/bild.png', 'Farbprobe']], images
+        paper = call('inspectorPagePreview', {'handle': report['handle']}, session='writepro-raw')
+        assert len(paper['pages']) == 2, paper
+        call('edit', {'path': str(raw_writepro), 'revision': opened['revision'], 'values': {}},
+             session='writepro-raw', error='read_only')
+        assert raw_writepro.read_bytes() == original
+        assert call('close', session='writepro-raw')['closed']
+        for transport in ('zip', 'xz'):
+            session = 'companion-' + transport
+            companion = work / (session + '.wwwoerter')
+            call('open', {'paths': [str(companion)]}, session=session)
+            value = call('entry', {'path': str(companion)}, session=session)
+            assert value['kind'] == 'inspector' and value['readOnly'], value
+            report = call('inspectorOpen', {'path': str(companion)}, session=session)
+            assert report['document']['formatID'] == 'wwwoerter'
+            page = call('inspectorPage', {'handle': report['handle'], 'tableID': 'text-blocks',
+                                          'offset': 74, 'limit': 3, 'filter': 'probe'}, session=session)
+            assert [row[-1] for row in page['rows']] == ['Probe 074', 'Probe 075', 'Probe 076'], page
+            ebook = call('inspectorChild', {'handle': report['handle'], 'memberID': 'epub_0.epub'}, session=session)
+            assert ebook['document']['formatID'] == 'epub'
+            assert ebook['displayName'] == 'epub_0.epub'
+            cover = call('inspectorChild', {'handle': ebook['handle'], 'memberID': 'cover'}, session=session)
+            assert cover['hasPreview'] and cover['displayName'] == 'cover.png'
+            assert call('close', session=session)['closed']
+        office = work / 'Schreibgeschütztes Dokument'
+        shutil.copyfile(work / 'office.bamdoc', office)
+        opened = call('open', {'paths': [str(office)]}, session='bamdoc')
+        entry = call('entry', {'path': str(office)}, session='bamdoc')
+        assert entry['kind'] == 'inspector' and entry['readOnly'], entry
+        report = call('inspectorOpen', {'path': str(office)}, session='bamdoc')
+        assert report['document']['formatID'] == 'bamdoc' and report['hasPagePreview']
+        paper = call('inspectorPagePreview', {'handle': report['handle']}, session='bamdoc')
+        assert paper['pages'][0]['header'] == 'Synthetischer Kopf', paper
+        assert 'Violette Probe' in paper['pages'][0]['blocks'][0]['text'], paper
+        archive = call('inspectorChild', {'handle': report['handle'], 'memberID': 'originalArchive'}, session='bamdoc')
+        assert archive['document']['formatID'] == 'fourDWritePro'
+        image = call('inspectorChild', {'handle': archive['handle'], 'memberID': 'assets/sample.png'}, session='bamdoc')
+        assert image['hasPreview'] and image['document']['formatID'] == 'png'
+        call('edit', {'path': str(office), 'revision': opened['revision'], 'values': {}},
+             session='bamdoc', error='read_only')
+        assert call('close', session='bamdoc')['closed']
+        known_flac = work / 'Inhaltsprobe.docx'
+        subprocess.run(['ffmpeg', '-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=duration=1',
+                        '-metadata', 'title=Kontrollton', '-c:a', 'flac', '-f', 'flac', str(known_flac)], check=True)
+        originally = known_flac.read_bytes()
+        opened = call('open', {'paths': [str(known_flac)]}, session='content')
+        entry = call('entry', {'path': str(known_flac)}, session='content')
+        assert entry['kind'] == 'audio' and entry['readOnly'], entry
+        assert any(p['key'] == 'TITLE' and p['value'] == 'Kontrollton' for p in entry['properties']), entry
+        report = call('inspectorOpen', {'path': str(known_flac)}, session='content')
+        assert report['document']['formatID'] == 'flac'
+        call('edit', {'path': str(known_flac), 'revision': opened['revision'], 'values': {}},
+             session='content', error='read_only')
+        assert known_flac.read_bytes() == originally
+        assert call('close', session='content')['closed']
         media = work / 'Signal.mp3'
         subprocess.run(['ffmpeg', '-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=duration=1', '-metadata', 'title=Original', str(media)], check=True)
         state = call('open', {'paths': [str(media)]})

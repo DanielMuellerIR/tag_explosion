@@ -14,11 +14,165 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 from selenium import webdriver
+from selenium.common.exceptions import StaleElementReferenceException
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.remote.remote_connection import RemoteConnection
+
+
+def review_inspector(driver, wait, media_call, work):
+    def show_pages():
+        tab = driver.find_element(By.ID, 'inspector-pages-tab')
+        assert tab.get_attribute('aria-selected') == 'false'
+        assert not driver.find_elements(By.CSS_SELECTOR, '#inspector-pages-pane article')
+        tab.click()
+        wait.until(lambda d: d.find_element(By.CSS_SELECTOR, '#inspector-pages-pane .inspector-paper').is_displayed())
+        pane = driver.find_element(By.ID, 'inspector-pages-pane')
+        assert 'Vereinfachte Vorschau ohne Druck- oder Layoutgarantie.' in pane.text
+        assert not pane.find_elements(By.CSS_SELECTOR, 'script, a, img, iframe, mark')
+        return pane
+
+    cover = work / 'Umschlag.png'
+    subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'lavfi',
+                    '-i', 'color=blue:s=32x32', '-frames:v', '1', '-threads', '1', str(cover)], check=True)
+    book = work / 'Inspektorprobe.epub'
+    with zipfile.ZipFile(book, 'w') as archive:
+        archive.writestr('mimetype', 'application/epub+zip')
+        archive.writestr('META-INF/container.xml', '''
+            <container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0">
+              <rootfiles><rootfile full-path="package.opf" media-type="application/oebps-package+xml"/></rootfiles>
+            </container>''')
+        archive.writestr('package.opf', '''
+            <package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+              <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+                <dc:title>Inspektorprobe</dc:title>
+              </metadata>
+              <manifest><item id="cover" href="Umschlag.png" media-type="image/png" properties="cover-image"/></manifest>
+              <spine/>
+            </package>''')
+        archive.write(cover, 'Umschlag.png')
+    media_call('open', {'paths': [str(book)]})
+    driver.refresh()
+    wait.until(lambda d: d.find_element(By.CSS_SELECTOR, '[data-view=inspector]')).click()
+    member = wait.until(lambda d: d.find_element(By.CSS_SELECTOR, '#inspector .inspector-members button'))
+    assert 'Umschlag.png' in member.get_attribute('aria-label')
+    member.click()
+    wait.until(lambda d: d.find_element(By.CSS_SELECTOR, '#inspector h1').text == 'Umschlag.png')
+    driver.find_element(By.XPATH, '//div[@id="inspector"]//button[normalize-space(.)="Bildvorschau laden"]').click()
+    image = wait.until(lambda d: d.find_element(By.CSS_SELECTOR, '#inspector img.inspector-preview'))
+    wait.until(lambda d: d.execute_script('return arguments[0].naturalWidth === 32', image))
+    driver.save_screenshot(str(work / 'inspector-member.png'))
+    driver.find_element(By.CSS_SELECTOR, '#inspector nav button').click()
+    wait.until(lambda d: d.find_element(By.CSS_SELECTOR, '#inspector h1').text == book.name)
+    print('GUI: Inspektor, eingebettetes EPUB-Cover, Bildvorschau und Rücknavigation bestanden.')
+
+    generator = Path(__file__).resolve().parents[1] / 'Support/inspector_fixtures.py'
+    subprocess.run([sys.executable, str(generator), str(work)], check=True)
+    writepro = work / '4D-Inhaltsprobe.epub'
+    shutil.copyfile(work / 'writepro.4wp', writepro)
+    media_call('open', {'paths': [str(writepro)]})
+    media_call('select', {'paths': [str(writepro)]})
+    driver.refresh()
+    wait.until(lambda d: d.find_element(By.CSS_SELECTOR, '#inspector h1').text == writepro.name)
+    assert 'Formularprobe' in driver.find_element(By.ID, 'inspector').text
+    member = driver.find_element(By.CSS_SELECTOR, '#inspector .inspector-members button')
+    member.click()
+    wait.until(lambda d: d.find_element(By.CSS_SELECTOR, '#inspector h1').text == 'assets/sample.png')
+    driver.find_element(By.CSS_SELECTOR, '#inspector nav button').click()
+    wait.until(lambda d: d.find_element(By.CSS_SELECTOR, '#inspector h1').text == writepro.name)
+    sample = work / 'page-preview.4wp'
+    media_call('open', {'paths': [str(sample)]})
+    media_call('select', {'paths': [str(sample)]})
+    driver.refresh()
+    wait.until(lambda d: d.find_element(By.CSS_SELECTOR, '#inspector h1').text == sample.name)
+    pages = show_pages()
+    assert len(pages.find_elements(By.CSS_SELECTOR, '.inspector-paper')) == 2, pages.text
+    for expected in ('Vorschauprobe', '<mark>Nur Text</mark>', 'Probekopf', 'Zweites Blatt', 'Zweite Spalte'):
+        assert expected in pages.text, pages.text
+    assert 'documentScript' not in pages.text
+    assert driver.execute_script('return document.body.dataset.documentScript === undefined')
+    driver.save_screenshot(str(work / 'inspector-writepro-paper.png'))
+    driver.find_element(By.ID, 'inspector-details-tab').click()
+    assert not pages.is_displayed()
+    loose = work / '4D-XHTML ohne Endung'
+    shutil.copyfile(work / 'page-preview.xhtml', loose)
+    media_call('open', {'paths': [str(loose)]})
+    media_call('select', {'paths': [str(loose)]})
+    driver.refresh()
+    wait.until(lambda d: d.find_element(By.CSS_SELECTOR, '#inspector h1').text == loose.name)
+    assert 'Dateiendung fehlt' in driver.find_element(By.ID, 'inspector').text
+    assert 'https://example.invalid/bild.png' in driver.find_element(By.ID, 'inspector').text
+    assert not driver.find_elements(By.CSS_SELECTOR, '#inspector .inspector-members')
+    loose_pages = show_pages()
+    assert '<mark>Nur Text</mark>' in loose_pages.text, loose_pages.text
+    assert len(loose_pages.find_elements(By.CSS_SELECTOR, '.inspector-paper')) == 2
+    driver.save_screenshot(str(work / 'inspector-loose-writepro.png'))
+    print('GUI: Endungsloses 4DWP-XHTML mit Bildverweisen und isolierter Seitenvorschau bestanden.')
+    companion = work / 'companion-xz.wwwoerter'
+    media_call('open', {'paths': [str(companion)]})
+    media_call('select', {'paths': [str(companion)]})
+    driver.refresh()
+    wait.until(lambda d: d.find_element(By.CSS_SELECTOR, '#inspector h1').text == companion.name)
+    panel = driver.find_element(By.ID, 'inspector')
+    synopsis = panel.find_element(By.XPATH, './/details[summary[normalize-space(.)="Synopsis"]]')
+    assert not driver.execute_script('return arguments[0].open', synopsis)
+    synopsis.find_element(By.TAG_NAME, 'summary').click()
+    assert driver.execute_script('return arguments[0].open', synopsis)
+    assert 'Inhalt bis zum Ende' in synopsis.find_element(By.TAG_NAME, 'pre').text
+    driver.save_screenshot(str(work / 'inspector-companion.png'))
+    text_blocks = '[data-inspector-table="text-blocks"]'
+    assert 'Probe 000' in driver.find_element(By.CSS_SELECTOR, text_blocks + ' tbody').text
+    driver.find_element(By.CSS_SELECTOR, text_blocks + ' .inspector-pagination button:nth-child(2)').click()
+    wait.until(lambda d: 'Probe 012' in d.find_element(By.CSS_SELECTOR, text_blocks + ' tbody').text)
+    assert 'Probe 000' not in driver.find_element(By.CSS_SELECTOR, text_blocks + ' tbody').text
+    member = panel.find_element(By.CSS_SELECTOR, '.inspector-members button')
+    member.click()
+    wait.until(lambda d: d.find_element(By.CSS_SELECTOR, '#inspector h1').text == 'epub_0.epub')
+    assert 'Abschnittsprobe' in driver.find_element(By.ID, 'inspector').text
+    driver.find_element(By.CSS_SELECTOR, '#inspector .inspector-members button').click()
+    wait.until(lambda d: d.find_element(By.CSS_SELECTOR, '#inspector h1').text == 'cover.png')
+    driver.find_element(By.CSS_SELECTOR, '#inspector nav button').click()
+    wait.until(lambda d: d.find_element(By.CSS_SELECTOR, '#inspector h1').text == companion.name)
+    print('GUI: 4D Write Pro und wwwWörter mit EPUB/Cover und Rücknavigation bestanden.')
+    office = work / 'office.bamdoc'
+    media_call('open', {'paths': [str(office)]})
+    media_call('select', {'paths': [str(office)]})
+    driver.refresh()
+    wait.until(lambda d: d.find_element(By.CSS_SELECTOR, '#inspector h1').text == office.name)
+    driver.save_screenshot(str(work / 'inspector-bamdoc.png'))
+    pages = show_pages()
+    assert 'Synthetischer Kopf' in pages.text and 'Violette Probe' in pages.text
+    driver.save_screenshot(str(work / 'inspector-bam-paper.png'))
+    driver.find_element(By.ID, 'inspector-details-tab').click()
+    embed = driver.find_element(By.CSS_SELECTOR, '#inspector .inspector-members button')
+    assert 'originalArchive.4wp' in embed.get_attribute('aria-label')
+    embed.click()
+    wait.until(lambda d: d.find_element(By.CSS_SELECTOR, '#inspector h1').text == 'originalArchive.4wp')
+    driver.find_element(By.CSS_SELECTOR, '#inspector .inspector-members button').click()
+    wait.until(lambda d: d.find_element(By.CSS_SELECTOR, '#inspector h1').text == 'assets/sample.png')
+    driver.find_element(By.CSS_SELECTOR, '#inspector nav button').click()
+    wait.until(lambda d: d.find_element(By.CSS_SELECTOR, '#inspector h1').text == office.name)
+    print('GUI: Isolierte 4DWP-/BAM-Seitenvorschau, eingebettetes Bild und Rücknavigation bestanden.')
+
+    detected_flac = work / 'Inhalt.docx'
+    subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'sine=duration=1',
+                    '-metadata', 'title=Kontrollton', '-c:a', 'flac', '-f', 'flac', str(detected_flac)], check=True)
+    media_call('open', {'paths': [str(detected_flac)]})
+    entry = media_call('entry', {'path': str(detected_flac)})
+    assert entry['kind'] == 'audio' and entry['readOnly'], entry
+    driver.refresh()
+    row = '#file-list [data-path=' + json.dumps(entry['path']) + ']'
+    wait.until(lambda d: d.find_element(By.CSS_SELECTOR, row)).click()
+    wait.until(lambda d: 'Dateiendung fehlt' in d.find_element(By.CSS_SELECTOR, '#editor .notice').text)
+    wait.until(lambda d: d.find_element(By.CSS_SELECTOR, '[data-view=inspector]')).click()
+    wait.until(lambda d: d.find_element(By.CSS_SELECTOR, '#inspector h1').text == detected_flac.name)
+    assert driver.execute_script('return arguments[0].textContent.includes("Kontrollton")',
+                                 driver.find_element(By.ID, 'inspector'))
+    driver.save_screenshot(str(work / 'inspector-content.png'))
+    print('GUI: Falsch benanntes FLAC mit TagLib-Feldern und Inspektor bestanden.')
+
 
 
 def review_linux_frontend(driver, wait, media_call, work, media, english):
@@ -376,6 +530,7 @@ parser.add_argument('--basic-fixture', type=Path, help='Native Grundprüfung ohn
 review = parser.add_mutually_exclusive_group()
 review.add_argument('--review-regressions', action='store_true', help='Nach der Audio-Grundprüfung nur Kapitel/SYLT und NFO-Stapelbewertung prüfen (Linux, ffmpeg)')
 review.add_argument('--review-linux-frontend', action='store_true', help='Natives GTK-Menü, Playlist und zugängliche WebKit-Beschriftungen prüfen (X11)')
+review.add_argument('--review-inspector', action='store_true', help='Inspektoren und EPUB-Cover in WebKit prüfen')
 parser.add_argument('--frontend-language', choices=['de', 'en'], default='de', help='Sprache für --review-linux-frontend')
 parser.add_argument('--work-dir', type=Path, default=root / '.build/linux-gui-smoke')
 parser.add_argument('--driver', type=Path, default=root / '.build/driver/bin/tauri-driver')
@@ -426,7 +581,7 @@ try:
     else:
         connection = RemoteConnection(client_config=ClientConfig(remote_server_addr='http://127.0.0.1:4444', timeout=40))
     driver = webdriver.Remote(command_executor=connection, options=options)
-    wait = WebDriverWait(driver, 20)
+    wait = WebDriverWait(driver, 20, ignored_exceptions=(StaleElementReferenceException,))
     wait.until(lambda d: d.find_elements(By.CSS_SELECTOR, '.empty h1'))
 
     def media_call(method, params):
@@ -436,6 +591,9 @@ try:
 
     if args.review_linux_frontend:
         review_linux_frontend(driver, wait, media_call, work, media, args.frontend_language == 'en')
+        raise SystemExit(0)
+    if args.review_inspector:
+        review_inspector(driver, wait, media_call, work)
         raise SystemExit(0)
 
     # Native Dateipanel/Drop bekommen getrennte Interaktionsprüfungen. Hier

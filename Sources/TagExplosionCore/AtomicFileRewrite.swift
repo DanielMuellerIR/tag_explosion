@@ -38,6 +38,7 @@ enum AtomicFileRewrite {
         let temp = siblingTempURL(for: destination)
         let fileManager = FileManager.default
 
+        try LocalFile.requireReadable(destination)
         try FileStamp.requireUnchanged(stamp, at: destination)
         try requireWritable(destination, reportedAt: url)
 

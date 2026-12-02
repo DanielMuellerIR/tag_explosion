@@ -165,6 +165,7 @@ public enum TagArchiveIO {
     }
 
     public static func load(_ url: URL) throws -> TagArchive {
+        try LocalFile.requireReadable(url)
         let archive = try JSONDecoder().decode(TagArchive.self, from: Data(contentsOf: url))
         try validate(archive)
         return normalizingLegacyValues(archive)
@@ -325,7 +326,7 @@ public enum TagArchiveIO {
                     throw TagArchiveError.inconsistentEntry(
                         path: entry.path, detail: "sidecar entries may only contain nfo data")
                 }
-            case .invoice, .playlist:
+            case .invoice, .playlist, .inspector:
                 // Der Export erzeugt solche Einträge nie; ein Archiv, das
                 // welche enthält, ist von Hand gebaut und fehlerhaft.
                 throw TagArchiveError.inconsistentEntry(

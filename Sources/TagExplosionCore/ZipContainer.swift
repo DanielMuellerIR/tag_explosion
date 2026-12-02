@@ -37,19 +37,23 @@ enum ZipContainer {
     /// Die Grenze gilt auch für den tatsächlich entpackten Inhalt, nicht nur
     /// für die Größenangabe eines möglicherweise manipulierten ZIP-Headers.
     static func data(of entry: Entry, in archive: Archive,
-                     maximumSize: Int = metadataSizeLimit) throws -> Data {
+                     maximumSize: Int = metadataSizeLimit,
+                     cancellation: ExternalToolRunner.Cancellation? = nil) throws -> Data {
         guard entry.uncompressedSize <= maximumSize else {
             throw TagError.cannotOpen(path: archive.url.path)
         }
         var data = Data()
-        try extract(entry, in: archive) { data.append($0) }
+        try extract(entry, in: archive) {
+            try cancellation?.check()
+            data.append($0)
+        }
         return data
     }
 
     /// ZIPFoundation berechnet CRC32, vergleicht den Wert aber nicht selbst.
     /// Jeder gelesene Eintrag muss zur gespeicherten Prüfsumme passen — auch
     /// unveränderte Nutzdaten, die beim Neuaufbau eine neue Prüfsumme bekommen.
-    private static func extract(_ entry: Entry, in archive: Archive,
+    static func extract(_ entry: Entry, in archive: Archive,
                                 consume: (Data) throws -> Void) throws {
         var remaining = entry.uncompressedSize
         let checksum = try archive.extract(entry, bufferSize: 256 * 1024) { chunk in

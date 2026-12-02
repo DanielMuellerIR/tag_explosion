@@ -73,8 +73,8 @@ enum PLSPlaylistFile: PlaylistBackend {
 
     // MARK: - Lesen
 
-    static func read(url: URL, base: URL) throws -> PlaylistContents {
-        let file = try PlaylistTextFile.load(url: url)
+    static func read(url: URL, base: URL?, data: Data? = nil) throws -> PlaylistContents {
+        let file = try data.map(PlaylistTextFile.parse) ?? PlaylistTextFile.load(url: url)
         guard file.lines.contains(where: {
             $0.text.trimmingCharacters(in: .whitespaces).lowercased() == "[playlist]"
         }) else { throw TagError.cannotOpen(path: url.path) }

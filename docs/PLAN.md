@@ -1,6 +1,6 @@
 # Tag Explosion — Architekturplan
 
-Stand: 2026-11-08. Dieses Dokument beschreibt die aktuelle Architektur und
+Stand: 2026-12-02. Dieses Dokument beschreibt die aktuelle Architektur und
 abgeschlossene Meilensteine; offene Erweiterungen stehen in der Roadmap.
 
 ## Ziel
@@ -32,6 +32,20 @@ die Objekte direkt. Linux spricht mit genau einer langlebigen `tagx-engine` übe
 begrenztes JSONL auf stdin/stdout; jedes Fenster besitzt eine eigene Sitzung.
 Revisionen schützen Bearbeitungspuffer vor veralteten Anfragen. Dateimutationen
 bleiben in den bisherigen atomaren Core-Schreibwegen.
+
+`MediaFormats` wählt bei Ordnerscans Kandidaten anhand der Endung. Beim
+direkten Öffnen prüft es lokale Verfügbarkeit und Inhalt. Dateien mit
+fehlender oder widersprüchlicher Endung öffnen schreibgeschützt. Ein
+typisierter TagLib-Leser übernimmt erkannte Audioformate über einen
+Nur-Lese-Dateideskriptor. Der Archivimport berücksichtigt bei Symlinks
+auch den ausgewählten Namen.
+
+`InspectorSession` bindet Bericht, Tabellenseiten und eingebettete Mitglieder
+an den Dateistempel des Originals. `tagx inspect`, SwiftUI und der Linux-Worker
+verwenden denselben Kern. Tabellen und Vorschauen haben eigene Größenlimits.
+TAR+XZ wird gestreamt, BAM-Archive bleiben bis zum Öffnen als Base64-Bereiche
+indiziert. Details und Messwerte stehen in der
+[Inspektor-Roadmap](inspector-and-detection-roadmap.md).
 
 `EInvoiceCore` ist der eigenständige Rechnungsleser ohne TagLib-/ZIP-Abhängigkeit.
 PDF-Objekte liefert CoreGraphics auf macOS beziehungsweise ein kleiner QPDF-Shim

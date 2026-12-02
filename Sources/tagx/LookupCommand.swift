@@ -185,6 +185,7 @@ struct Lookup: AsyncParsableCommand {
             do {
                 // Gleicher Schreibweg wie `tagx set`: Sicherung, dann atomar.
                 try FileStamp.requireUnchanged(file.stamp, at: file.url)
+                try MediaFormats.requireWritable(file.url, kind: .audio)
                 try TrashBackup.shared.backUp(file.url)
                 try TagFile.write(properties: plan.apply(to: file.data.properties),
                                   artworks: wantsCover ? Self.replacingFront(coverArtwork!, in: file.data.artworks) : nil,

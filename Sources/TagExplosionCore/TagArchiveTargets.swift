@@ -66,9 +66,9 @@ extension TagArchiveIO {
 
         var targets: [ValidatedTarget] = []
         for entry in archive.files {
-            let url = MediaFormats.canonicalFileURL(
-                resolve(path: entry.path, in: baseDirectory)
-            )
+            let resolved = resolve(path: entry.path, in: baseDirectory)
+            try LocalFile.requireAvailable(resolved)
+            let url = MediaFormats.canonicalFileURL(resolved)
             guard allowExternalTargets || isDescendant(url, of: canonicalBase) else {
                 throw TagArchiveError.externalTargetRequiresApproval(
                     path: entry.path, resolvedPath: url.path)
@@ -76,6 +76,19 @@ extension TagArchiveIO {
             let exists = FileManager.default.fileExists(atPath: url.path)
             let stamp = exists ? FileStamp.current(of: url) : nil
             if exists && stamp == nil { throw TagError.cannotOpen(path: url.path) }
+            if exists {
+                let unsupported = TagArchiveError.inconsistentEntry(
+                    path: entry.path, detail: "target file does not support tag archive changes")
+                if resolved.pathExtension.lowercased() != url.pathExtension.lowercased() {
+                    do {
+                        try MediaFormats.requireWritable(resolved, kind: entry.kind, expecting: stamp)
+                    } catch TagError.readOnly {
+                        throw unsupported
+                    }
+                }
+                guard let format = try MediaFormats.detect(url), format.kind == entry.kind,
+                      format.allowsArchiving else { throw unsupported }
+            }
 
             // Pfad und Identität werden in derselben Validierungsrunde erfasst
             // und gemeinsam bis zum Schreibweg getragen. Ein später frisch
@@ -94,6 +107,7 @@ extension TagArchiveIO {
                 guard allowExternalTargets || isDescendant(canonical, of: canonicalBase) else {
                     throw TagArchiveError.externalTargetRequiresApproval(path: entry.path, resolvedPath: canonical.path)
                 }
+                if canonical != url { try MediaFormats.requireUnprotectedDestination(chosen.url) }
                 destination = ImageWriteDestination(url: canonical, reason: chosen.reason)
                 if canonical != url, !insertTargetIdentity(FileIdentity(canonical)) {
                     throw TagArchiveError.inconsistentEntry(path: entry.path, detail: "different entries share a write target")
@@ -102,10 +116,6 @@ extension TagArchiveIO {
             targets.append(ValidatedTarget(url: url, stamp: stamp, destination: destination, destinationState: destinationState))
 
             guard exists && validateCapabilities else { continue }
-            guard MediaFormats.kind(of: url) == entry.kind else {
-                throw TagArchiveError.inconsistentEntry(
-                    path: entry.path, detail: "target media type does not match the archive entry")
-            }
             if entry.kind == .audio {
                 let file = try TagFile(url: url)
                 defer { file.close() }

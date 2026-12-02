@@ -25,24 +25,26 @@ private let patternHelp = """
     """
 
 /// Liest die Feldwerte einer Datei passend zu ihrer Medienart.
-func readPatternFields(at url: URL) throws -> [String: String] {
-    switch MediaFormats.kind(of: url) {
+func readPatternFields(at url: URL, format: DetectedFormat? = nil) throws -> [String: String] {
+    let format = try format ?? MediaFormats.detect(url)
+    switch format?.kind {
     case .audio:
         return PatternFields.fields(from: try TagFile.read(at: url))
     case .image:
-        return PatternFields.fields(from: try ExifTool.readCoreFields(url: url))
+        return PatternFields.fields(
+            from: try ExifTool.readCoreReading(url: url, includeSidecar: format?.allowsWriting == true).fields)
     case .ebook:
         return PatternFields.fields(
-            from: try EbookTool.readSnapshot(url: url, includeCover: false).value.fields)
+            from: try EbookTool.readSnapshot(url: url, includeCover: false, format: format).value.fields)
     case .sidecar:
-        switch try SidecarTool.read(url: url) {
+        switch try SidecarTool.read(url: url, format: format) {
         case .nfo(let contents): return PatternFields.fields(from: contents.fields)
         case .subtitle(let contents): return PatternFields.fields(from: contents, url: url)
         }
     case .document:
         return PatternFields.fields(
             from: try DocumentTool.readSnapshot(url: url, includeCover: false).value.fields)
-    case .invoice, .playlist, nil:
+    case .invoice, .playlist, .inspector, nil:
         throw ValidationError("Not a taggable media file: \(url.path)")
     }
 }
@@ -87,7 +89,7 @@ struct Rename: ParsableCommand {
         let compiled = try parsePattern(pattern)
         guard !files.isEmpty else { throw ValidationError("Provide at least one file.") }
         let requests = try files.map { path -> FileRenamer.Request in
-            let url = try resolveFile(path)
+            let url = try apply ? resolveWritableFile(path) : resolveFile(path)
             return FileRenamer.Request(url: url, fields: try readPatternFields(at: url))
         }
         let plan = FileRenamer.plan(requests, pattern: compiled)
@@ -194,9 +196,11 @@ struct Parse: ParsableCommand {
         var items: [Item] = []
         for path in files {
             let url = try resolveFile(path)
-            guard let kind = MediaFormats.kind(of: url), kind != .invoice, kind != .playlist else {
+            guard let format = try MediaFormats.detect(url), format.kind != .invoice,
+                  format.kind != .playlist else {
                 throw ValidationError("Not a taggable media file: \(url.path)")
             }
+            if apply, !format.allowsWriting { throw TagError.readOnly(path: url.path) }
             let stem = url.deletingPathExtension().lastPathComponent
             let parsed = compiled.extract(fromStem: stem)
             items.append(Item(file: url.path, matched: parsed != nil, fields: parsed ?? [:],
@@ -276,7 +280,10 @@ struct Parse: ParsableCommand {
     /// eine inzwischen fremde Datei einfach neu ein und schreibt die aus dem
     /// alten Stand geplanten Werte hinein.
     static func write(fields parsed: [String: String], to url: URL, ruleValues: [String: [String]]? = nil, expecting: FileStamp? = nil, imageReading: ImageCoreReading? = nil) throws -> Int {
-        switch MediaFormats.kind(of: url) {
+        guard let format = try MediaFormats.detect(url), format.allowsWriting else {
+            throw TagError.readOnly(path: url.path)
+        }
+        switch format.kind {
         case .audio:
             let snapshot = try FileSnapshot.capture(at: url) { try TagFile.read(at: url) }
             var properties = snapshot.value.properties
@@ -324,6 +331,7 @@ struct Parse: ParsableCommand {
             // Kamera-RAW, bmp/svg und eine vorhandene Sidecar schreiben in die
             // XMP-Sidecar; gesichert wird dann diese (siehe `tagx exif set`).
             let destination = ExifTool.writeDestination(for: url, preferSidecar: false)
+            if destination.url != url { try MediaFormats.requireUnprotectedDestination(destination.url) }
             try TrashBackup.shared.backUp(destination.url)
             try ExifTool.writeCoreFields(url: url, fields: fields, original: original,
                                          expecting: snapshot.stamp, to: destination,
@@ -415,7 +423,7 @@ struct Parse: ParsableCommand {
                                   expecting: snapshot.stamp)
             return changedFields
 
-        case .invoice, .playlist, nil:
+        case .invoice, .playlist, .inspector:
             throw ValidationError("Not a taggable media file: \(url.path)")
         }
     }

@@ -26,10 +26,10 @@ enum XSPFPlaylistFile: PlaylistBackend {
 
     static let namespaceURI = "http://xspf.org/ns/0/"
 
-    private static func load(url: URL) throws -> (XMLDocument, XMLElement, [XMLElement]) {
+    private static func load(url: URL, data input: Data? = nil) throws -> (XMLDocument, XMLElement, [XMLElement]) {
         let data: Data
         do {
-            data = try Data(contentsOf: url)
+            data = try input ?? Data(contentsOf: url)
         } catch {
             throw TagError.cannotOpen(path: url.path)
         }
@@ -44,8 +44,8 @@ enum XSPFPlaylistFile: PlaylistBackend {
 
     // MARK: - Lesen
 
-    static func read(url: URL, base: URL) throws -> PlaylistContents {
-        let (_, root, tracks) = try load(url: url)
+    static func read(url: URL, base: URL?, data: Data? = nil) throws -> PlaylistContents {
+        let (_, root, tracks) = try load(url: url, data: data)
         var entries: [PlaylistEntry] = []
         for (offset, track) in tracks.enumerated() {
             let duration = Int(XMLTools.text(of: "duration", in: track))

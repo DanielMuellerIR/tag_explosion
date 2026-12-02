@@ -11,6 +11,7 @@ class Element {
   setAttribute(name, value) { this[name] = value; }
   removeAttribute(name) { delete this[name]; }
   querySelector() { return new Element('strong'); }
+  focus() { this.focused = true; }
 }
 const elements = new Map();
 const context = vm.createContext({
@@ -189,5 +190,247 @@ for (const confirmed of [false, true]) {
   assert.equal(calls, confirmed ? 3 : 2);
   assert.equal(context.state, clean);
   assert.equal(context.closingDecision, false);
+}
+{
+  const editor = context.$('editor');
+  const panel = new Element('panel');
+  let openedPath;
+  let closed = false;
+  const draft = { path: 'file', title: 'Entwurf' };
+  const editorContent = new Element('section');
+  editor.replaceChildren(editorContent);
+  editor.scrollTop = 42;
+  Object.assign(context, {
+    inspectedPath: null, inspectorPanel: panel, draft, pending: true,
+    inspector: { open: async path => { openedPath = path; }, close: () => { closed = true; } },
+  });
+  for (const name of ['showInspector', 'hideInspector', 'updateInspectorTabs'])
+    vm.runInContext(functionText(name), context);
+  await context.showInspector('file');
+  assert.equal(openedPath, 'file');
+  assert.equal(panel.hidden, false);
+  assert.equal(editor.hidden, true);
+  editor.scrollTop = 0;
+  context.hideInspector();
+  assert.equal(closed, true);
+  assert.equal(panel.hidden, true);
+  assert.equal(editor.hidden, false);
+  assert.equal(editor.scrollTop, 42);
+  assert.equal(editor.children[0], editorContent);
+  assert.equal(context.draft, draft);
+  assert.equal(context.pending, true);
+}
+{
+  const inspectorSource = fs.readFileSync(new URL('../../Linux/frontend/inspector.js', import.meta.url), 'utf8');
+  vm.runInContext(inspectorSource.replace('export function', 'function'), context);
+
+  const firstPage = { tableID: 'rows', offset: 0, limit: 1, totalRows: 2, rows: [['<script>']], hasMore: true };
+  const doc = {
+    formatDisplayName: 'Archiv', formatID: 'archive', isTruncated: false, warnings: [],
+    sections: [{ title: 'Gruppe', isCollapsible: true, fields: [{ label: 'Feld', value: '<b>Text</b>' }] }],
+    tables: [{ id: 'rows', title: 'Tabelle', columns: ['Wert'], firstPage }],
+    textPreviews: [{ title: 'Text', text: '<img src=x>', isCollapsible: true }],
+    embeddedItems: [
+      { memberID: 'nested', displayName: 'nested.zip', canDrillDown: true },
+      { memberID: 'other', displayName: 'other.bin', canDrillDown: false, byteSize: 0 },
+    ],
+  };
+  const root = { handle: 'root', displayName: 'root.zip', document: doc };
+  const child = { handle: 'child', displayName: 'nested.zip', hasPreview: true,
+    document: { ...doc, sections: [], tables: [], textPreviews: [], embeddedItems: [] } };
+  const panel = new Element('panel');
+  const pages = [];
+  const closed = [];
+  let valid = true;
+  let image = { mimeType: 'image/svg+xml', data: 'PHN2Zy8+' };
+  let delayed;
+  const inspector = context.createInspector({
+    panel, node: context.node, button: context.button, t: text => text,
+    request: async (method, params) => {
+      switch (method) {
+        case 'inspectorOpen': return params.path === 'slow' ? delayed.promise : root;
+        case 'inspectorCurrent': return valid;
+        case 'inspectorClose': closed.push(params.handle); return;
+        case 'inspectorChild':
+          assert.equal(params.memberID, 'nested');
+          return child;
+        case 'inspectorPage':
+          pages.push([params.offset, params.filter]);
+          return { ...firstPage, offset: params.offset, rows: [['Treffer']], hasMore: false };
+        case 'inspectorPreview': return image;
+        default: throw new Error(method);
+      }
+    },
+  });
+  const control = caption => descendants(panel).find(e => e.tag === 'button' && e.children.includes(caption));
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  await inspector.open('root');
+  const parent = panel.children[0];
+  const parentNodes = descendants(parent);
+  assert.ok(parentNodes.find(e => e.tag === 'td' && e.children.includes('<script>')));
+  assert.ok(parentNodes.find(e => e.tag === 'pre' && e.children.includes('<img src=x>')));
+  assert.equal(parentNodes.filter(e => e.tag === 'details').length, 2);
+  assert.equal(parentNodes.filter(e => e.tag === 'button' && e.children.includes('Öffnen')).length, 1);
+  control('Nächste Seite').events.click({});
+  await tick();
+  assert.deepEqual(pages, [[1, '']]);
+  assert.ok(descendants(parent).find(e => e.tag === 'td' && e.children.includes('Treffer')));
+  const search = parentNodes.find(e => e.tag === 'input');
+  search.value = 'Treffer';
+  parentNodes.find(e => e.tag === 'form').events.submit({ preventDefault() {} });
+  await tick();
+  assert.deepEqual(pages, [[1, ''], [0, 'Treffer']]);
+  panel.scrollTop = 320;
+  const memberControl = control('Öffnen');
+  memberControl.events.click({});
+  await tick();
+  assert.notEqual(panel.children[0], parent);
+  assert.equal(panel.scrollTop, 0);
+  control('Bildvorschau laden').events.click({});
+  await tick();
+  assert.ok(!descendants(panel).some(e => e.tag === 'img'));
+  image = { mimeType: 'image/png', data: 'AAAA' };
+  control('Bildvorschau laden').events.click({});
+  await tick();
+  assert.equal(descendants(panel).find(e => e.tag === 'img').src, 'data:image/png;base64,AAAA');
+  control('root.zip').events.click({});
+  await tick();
+  assert.equal(panel.children[0], parent);
+  assert.equal(panel.scrollTop, 320);
+  assert.equal(memberControl.focused, true);
+  assert.equal(search.value, 'Treffer');
+  assert.deepEqual(closed, ['child']);
+  valid = false;
+  await inspector.verify();
+  assert.ok(control('Erneut öffnen'));
+  control('Erneut öffnen').events.click({});
+  await tick();
+  assert.ok(control('Nächste Seite'));
+  delayed = deferred();
+  const slow = inspector.open('slow');
+  inspector.close();
+  delayed.resolve({ ...root, handle: 'late' });
+  await slow;
+  assert.equal(panel.children.length, 0);
+  assert.deepEqual(closed, ['child', 'root', 'root', 'late']);
+}
+{
+  class PreviewElement extends Element {
+    constructor(tag) {
+      super(tag);
+      const properties = new Map();
+      this.style = { properties, setProperty: (name, value) => properties.set(name, value) };
+    }
+    set innerHTML(_) { throw new Error('Markup-Senke'); }
+    set outerHTML(_) { throw new Error('Markup-Senke'); }
+    set src(_) { throw new Error('Quell-Senke'); }
+    set href(_) { throw new Error('Link-Senke'); }
+  }
+
+  const createElement = context.document.createElement;
+  context.document.createElement = tag => new PreviewElement(tag);
+  const panel = new Element('panel');
+  const doc = { formatID: 'fourDWritePro', formatDisplayName: '4D Write Pro', warnings: [],
+    sections: [], tables: [], textPreviews: [], embeddedItems: [] };
+  const frame = { handle: 'doc-1', document: doc, displayName: 'probe.4wp', hasPagePreview: true };
+  const requests = [];
+  let reply = deferred();
+  let current = true;
+  const inspector = context.createInspector({
+    panel, node: context.node, button: context.button, t: text => text,
+    request: async (method, params) => {
+      switch (method) {
+        case 'inspectorOpen': return { ...frame, hasPagePreview: params.path !== 'unsupported' };
+        case 'inspectorClose': return;
+        case 'inspectorCurrent': return current;
+        case 'inspectorPagePreview': requests.push({ ...params }); return reply.promise;
+        default: throw new Error(method);
+      }
+    },
+  });
+  const locate = predicate => descendants(panel).find(predicate);
+  const byID = id => locate(element => element.id === id);
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  await inspector.open('unsupported');
+  assert.equal(locate(element => element.role === 'tab'), undefined);
+  await inspector.open('doc');
+  const detailsTab = byID('inspector-details-tab');
+  const pagesTab = byID('inspector-pages-tab');
+  const details = byID(detailsTab['aria-controls']);
+  const pages = byID(pagesTab['aria-controls']);
+  assert.equal(detailsTab['aria-selected'], 'true');
+  assert.equal(pagesTab['aria-selected'], 'false');
+  assert.equal(pages.hidden, true);
+  locate(element => element.role === 'tablist').events.keydown({
+    target: detailsTab, key: 'End', preventDefault() {},
+  });
+  assert.equal(pagesTab.focused, true);
+  assert.deepEqual(requests, []);
+  panel.scrollTop = 90;
+  pagesTab.events.click({});
+  await tick();
+  assert.equal(details.hidden, true);
+  assert.equal(pages.hidden, false);
+  assert.equal(pagesTab['aria-selected'], 'true');
+  assert.equal(panel.scrollTop, 0);
+  assert.equal(locate(element => element.className === 'inspector-page-result')['aria-busy'], 'true');
+  assert.deepEqual(requests, [{ handle: 'doc-1' }]);
+
+  const malicious = '<img src="https://example.invalid/x" onerror="x()"><script>x()</script>';
+  reply.resolve({ isTruncated: true, pages: [{
+    width: 'url(javascript:bad)', height: 842, margins: { top: Infinity, left: 36 },
+    header: malicious, footer: malicious, blocks: [
+      { kind: 'heading', text: malicious, href: 'javascript:bad' },
+      { kind: 'paragraph', text: malicious },
+      { kind: 'table', rows: [[malicious]] },
+      { kind: 'iframe', text: 'Do not render this kind' },
+    ],
+  }] });
+  await tick();
+  const paper = locate(element => element.tag === 'article');
+  assert.ok(paper);
+  assert.equal(locate(element => element.className === 'inspector-page-result')['aria-busy'], 'false');
+  assert.ok(locate(element => element.children.includes('Die Vorschau ist gekürzt.')));
+  assert.ok(locate(element => element.children.includes('Vereinfachte Vorschau ohne Druck- oder Layoutgarantie.')));
+  const paperNodes = descendants(paper);
+  assert.equal(paperNodes.filter(element => element.children.includes(malicious)).length, 5);
+  assert.ok(paperNodes.every(element => ['article', 'div', 'p', 'h2', 'table', 'tbody', 'tr', 'td'].includes(element.tag)));
+  for (const element of paperNodes) {
+    for (const key of ['src', 'href', 'innerHTML', 'outerHTML', 'srcdoc']) assert.equal(Object.hasOwn(element, key), false);
+    assert.deepEqual(Object.keys(element.events), []);
+  }
+  assert.equal(paper.style.properties.size, 5);
+  for (const value of paper.style.properties.values()) assert.match(value, /^\d+(?:\.\d+)?%?$/);
+
+  panel.scrollTop = 220;
+  detailsTab.events.click({});
+  assert.equal(pages.hidden, true);
+  assert.equal(panel.scrollTop, 90);
+  pagesTab.events.click({});
+  await tick();
+  assert.equal(panel.scrollTop, 220);
+  assert.equal(locate(element => element.tag === 'article'), paper);
+  assert.deepEqual(requests, [{ handle: 'doc-1' }]);
+
+  reply = deferred();
+  await inspector.open('doc');
+  byID('inspector-pages-tab').events.click({});
+  await tick();
+  reply.resolve(null);
+  await tick();
+  assert.ok(locate(element => element.children.includes('Die Seitenvorschau ist nicht verfügbar.')));
+  assert.equal(requests.length, 2);
+
+  reply = deferred();
+  await inspector.open('doc');
+  byID('inspector-pages-tab').events.click({});
+  await tick();
+  current = false;
+  reply.resolve({ pages: [{ width: 595, height: 842, blocks: [] }] });
+  await tick();
+  assert.ok(locate(element => element.children.includes('Erneut öffnen')));
+  assert.equal(locate(element => element.tag === 'article'), undefined);
+  assert.equal(requests.length, 3);
+  context.document.createElement = createElement;
 }
 console.log('Frontend-Regressionen bestanden');

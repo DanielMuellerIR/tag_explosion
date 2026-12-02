@@ -76,8 +76,8 @@ Lizenzdateien. Der Cache liegt unter `.validation-build/`, getrennt vom durch
 Release-Builds bereinigten Swift-Ordner. Sein Schlüssel stammt aus dem
 Lizenzinventar; ein veränderter oder unvollständiger Cache wird abgewiesen.
 
-Vor dem Bündeln prüft das Skript das vollständige Lizenz-/Quellenpaket. Daneben
-entstehen `TagExplosion-<version>-validation-sources.zip` und
+Vor dem Bündeln prüft das Skript das vollständige Lizenz-/Quellenpaket. In
+`dist/` entstehen `TagExplosion-<version>-validation-sources.zip` und
 `TagExplosion-<version>-pdf-validation-sources.zip`; beide müssen bei einer
 Weitergabe zusammen mit genau diesem Binärstand zugänglich sein. Der
 Mindestversions-Check erfasst auch die nativen Dateien der privaten Runtime.

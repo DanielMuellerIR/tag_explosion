@@ -142,6 +142,34 @@ extension TagArchiveTests {
         #expect(try TagFile.read(at: mp3).firstValue(for: "TITLE") == "Original")
     }
 
+    @Test("Archivimport lehnt widersprüchliche Symlink-Endungen vor der ersten Mutation ab",
+          arguments: [("nfo", "mp3"), ("mp3", "nfo")])
+    func archiveAliasWithWrongExtension(targetExtension: String, aliasExtension: String) throws {
+        let directory = try makeFolder([])
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let first = directory.appendingPathComponent("first.nfo")
+        let target = directory.appendingPathComponent("film").appendingPathExtension(targetExtension)
+        let alias = directory.appendingPathComponent("alias").appendingPathExtension(aliasExtension)
+        let bytes = Data("<movie><title>Original</title></movie>".utf8)
+        try bytes.write(to: first)
+        try bytes.write(to: target)
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: target)
+
+        let archive = TagArchive(created: "2026-10-06T00:00:00Z", files: [
+            .init(path: first.lastPathComponent, kind: .sidecar, nfo: NFOFields(title: "Erster Eintrag")),
+            .init(path: alias.lastPathComponent, kind: .sidecar, nfo: NFOFields(title: "Fremder Eintrag")),
+        ])
+        #expect(throws: TagArchiveError.inconsistentEntry(
+            path: alias.lastPathComponent, detail: "target file does not support tag archive changes"
+        )) {
+            _ = try TagArchiveIO.apply(archive, relativeTo: directory, dryRun: false,
+                afterValidation: { Issue.record("Widersprüchliche Endung hat die Vorprüfung bestanden") },
+                backUp: { _ in Issue.record("Widersprüchliche Endung erreicht Backup") })
+        }
+        #expect(try Data(contentsOf: first) == bytes)
+        #expect(try Data(contentsOf: target) == bytes)
+    }
+
     @Test("Hardlink-Ziele im Archiv werden vor der ersten Mutation dedupliziert")
     func hardlinkArchiveTargetsDoNotMutateFirstEntry() throws {
         let dir = try makeFolder(["sample.mp3"])
@@ -315,12 +343,13 @@ extension TagArchiveTests {
     func internalRetargetingIsRejectedWithApprovedTargets() throws {
         // Zwischen Prüfung und Schreibweg liegt in der App der Save/Discard-
         // Dialog. Wird das Ziel in diesem Fenster auf eine ANDERE Datei im
-        // selben Ordner umgebogen, fällt das nur auf, wenn die geprüfte
-        // Zielliste mitgegeben wird — externe Ziele sind hier keine im Spiel.
-        let dir = try makeFolder(["sample.mp3", "sample.flac"])
+        // selben Ordner umgebogen, fällt das bei gleicher Endung erst mit
+        // der geprüften Zielliste auf.
+        let dir = try makeFolder(["sample.mp3"])
         defer { try? FileManager.default.removeItem(at: dir) }
         let entry = dir.appendingPathComponent("sample.mp3")
-        let other = dir.appendingPathComponent("sample.flac")
+        let other = dir.appendingPathComponent("other.mp3")
+        try FileManager.default.copyItem(at: entry, to: other)
         let otherBytes = try Data(contentsOf: other)
         let archive = TagArchive(created: "2026-08-11T00:00:00Z", files: [
             .init(path: "sample.mp3", kind: .audio,

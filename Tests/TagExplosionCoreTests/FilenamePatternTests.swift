@@ -355,6 +355,43 @@ struct FileRenamerTests {
         if rollbackFails { #expect(outcomes[0].error?.contains(nfo.path) == true) }
     }
 
+    @Test("Ausgetauschte Sidecar bleibt liegen und löst den Rückweg aus")
+    func replacedSidecarIsNotMoved() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let urls = ["mp4", "nfo", "lrc"].map { directory.appendingPathComponent("Alt").appendingPathExtension($0) }
+        for url in urls { try touch(url) }
+        let oldSidecar = urls[2]
+        let timestamp = Date(timeIntervalSince1970: 1_000)
+        try FileManager.default.setAttributes([.modificationDate: timestamp], ofItemAtPath: oldSidecar.path)
+        let previous = try #require(FileStamp.current(of: oldSidecar))
+        let plan = FileRenamer.plan([.init(url: urls[0], fields: ["TITLE": "Neu"])],
+                                    pattern: try FilenamePattern("%{title}"))
+        let journal = BackupJournal(url: directory.appendingPathComponent("journal.json"))
+        var moved: [String] = []
+        let outcomes = try FileRenamer.apply(plan, journal: journal) { source, target in
+            moved.append(source.lastPathComponent)
+            if source == urls[1] {
+                try Data("y".utf8).write(to: oldSidecar, options: .atomic)
+                try FileManager.default.setAttributes([.modificationDate: timestamp], ofItemAtPath: oldSidecar.path)
+            }
+            try FileManager.default.moveItem(at: source, to: target)
+        }
+        let replacement = try #require(FileStamp.current(of: oldSidecar))
+        #expect(previous.modified == replacement.modified)
+        #expect(previous.size == replacement.size)
+        #expect(!previous.hasSameFileIdentity(as: replacement))
+        #expect(outcomes[0].error == TagError.fileChangedOnDisk(path: oldSidecar.path).localizedDescription)
+        #expect(moved == ["Alt.mp4", "Alt.nfo", "Neu.nfo", "Neu.mp4"])
+        #expect(try Data(contentsOf: urls[0]) == Data("x".utf8))
+        #expect(try Data(contentsOf: urls[1]) == Data("x".utf8))
+        #expect(try Data(contentsOf: oldSidecar) == Data("y".utf8))
+        for url in urls {
+            let target = directory.appendingPathComponent("Neu").appendingPathExtension(url.pathExtension)
+            #expect(!FileManager.default.fileExists(atPath: target.path))
+        }
+    }
+
     @Test("Sidecar-Konflikte: belegtes Ziel, geteilte Sidecar mit zwei Namen, Zielname eines anderen Eintrags")
     func sidecarConflicts() throws {
         let directory = try makeDirectory()

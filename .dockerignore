@@ -3,5 +3,6 @@
 App/.build
 .validation-build
 build
+dist
 Tests/TagExplosionCoreTests/Fixtures/generated
 Linux/target

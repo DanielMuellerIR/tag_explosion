@@ -24,15 +24,6 @@ struct Cue: ParsableCommand {
     )
 }
 
-/// Playlist-Datei prüfen (Endung bekannt, Datei vorhanden).
-func resolvePlaylistFile(_ path: String) throws -> URL {
-    let url = try resolveFile(path)
-    guard PlaylistFormat(url: url) != nil else {
-        throw ValidationError("Not a playlist or cue sheet (cue, m3u, m3u8, pls, xspf): \(path)")
-    }
-    return url
-}
-
 struct PlaylistShow: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "show", abstract: "Show header fields, entries, resolved paths, and total duration.")
@@ -55,13 +46,16 @@ struct PlaylistShow: ParsableCommand {
     }
 
     func run() throws {
-        let url = try resolvePlaylistFile(file)
-        let contents = try PlaylistTool.readSnapshot(url: url).value
+        let url = try resolveFile(file)
+        guard let format = try MediaFormats.detect(url), format.kind == .playlist else {
+            throw TagError.cannotOpen(path: url.path)
+        }
+        let contents = try PlaylistTool.readSnapshot(url: url, format: format).value
         if json {
             try printJSON(Report(
                 file: url.path, format: contents.format, fields: contents.fields,
                 entries: contents.entries,
-                supportedFields: PlaylistTool.supportedFields(url: url).map(\.rawValue).sorted(),
+                supportedFields: PlaylistTool.supportedFields(url: url, format: format).map(\.rawValue).sorted(),
                 info: contents.info,
                 totalDurationMilliseconds: contents.totalDurationMilliseconds,
                 unknownDurationCount: contents.unknownDurationCount,
@@ -126,8 +120,9 @@ struct PlaylistSet: ParsableCommand {
 
     func run() throws {
         safeMode.apply()
-        let url = try resolvePlaylistFile(file)
-        let snapshot = try PlaylistTool.readSnapshot(url: url)
+        let url = try resolveFile(file)
+        let stamp = try MediaFormats.requireWritable(url, kind: .playlist)
+        let snapshot = try PlaylistTool.readSnapshot(url: url, expecting: stamp)
         let contents = snapshot.value
         let original = contents.fields
         var fields = original
@@ -217,7 +212,7 @@ struct CueApplyCommand: ParsableCommand {
 
     func run() throws {
         safeMode.apply()
-        let url = try resolvePlaylistFile(file)
+        let url = apply ? try resolveWritableFile(file, kind: .playlist) : try resolveFile(file)
         guard PlaylistFormat(url: url) == .cue else {
             throw ValidationError("Not a cue sheet: \(url.path)")
         }

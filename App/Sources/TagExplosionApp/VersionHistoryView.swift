@@ -81,7 +81,7 @@ struct VersionHistorySheet: View {
                     .keyboardShortcut(.cancelAction)
                 Button("Diese Version wiederherstellen") { restoreSelected() }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(selectedVersion == nil || isRestoring || isLoadingDiff
+                    .disabled(entry.detectedFormat.hasExtensionMismatch || selectedVersion == nil || isRestoring || isLoadingDiff
                               || entry.isSaving || model.isDestructiveActionLocked)
             }
         }

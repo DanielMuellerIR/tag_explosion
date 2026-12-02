@@ -43,13 +43,16 @@ struct ExifShow: ParsableCommand {
 
     func run() throws {
         let url = try resolveFile(file)
+        guard let format = try MediaFormats.detect(url), format.kind == .image else {
+            throw TagError.cannotOpen(path: url.path)
+        }
         // Kernfelder und Gruppen kommen aus zwei getrennten exiftool-Läufen.
         // Der gemeinsame Schnappschuss prüft den Dateistempel vor und nach
         // beiden Läufen; die Prüfung direkt vor der Ausgabe schließt das
         // letzte Zeitfenster. Sonst könnte `core` aus der alten und `groups`
         // aus einer neuen Fassung stammen.
         let snapshot = try FileSnapshot.capture(at: url) {
-            let core = try ExifTool.readCoreReading(url: url)
+            let core = try ExifTool.readCoreReading(url: url, includeSidecar: format.allowsWriting)
             let groups = all ? try ExifTool.readAllGroups(url: url) : nil
             return Reading(core: core, groups: groups)
         }
@@ -61,10 +64,11 @@ struct ExifShow: ParsableCommand {
         let sidecarFields = ImageCoreFieldKey.allCases
             .filter { reading.sidecarFields.contains($0) }.map(\.rawValue)
         let destination = ExifTool.writeDestination(for: url, preferSidecar: false)
+        let writeTarget = format.allowsWriting ? destination.reason.rawValue : "read-only"
         if json {
             try printJSON(Report(
                 file: url.path, core: core, sidecar: reading.sidecarURL?.path,
-                sidecarFields: sidecarFields, writeTarget: destination.reason.rawValue,
+                sidecarFields: sidecarFields, writeTarget: writeTarget,
                 groups: groups))
             return
         }
@@ -73,7 +77,7 @@ struct ExifShow: ParsableCommand {
         }
         line("SIDECAR", reading.sidecarURL?.path ?? "")
         line("SIDECAR_FIELDS", sidecarFields.joined(separator: ","))
-        if destination.isSidecar { line("WRITE_TARGET", destination.reason.rawValue) }
+        if !format.allowsWriting || destination.isSidecar { line("WRITE_TARGET", writeTarget) }
         line("TITLE", core.title)
         line("DESCRIPTION", core.description)
         line("KEYWORDS", core.keywords.joined(separator: ", "))
@@ -133,7 +137,7 @@ struct ExifSet: ParsableCommand {
 
     func run() throws {
         safeMode.apply()
-        let url = try resolveFile(file)
+        let url = try resolveWritableFile(file, kind: .image)
         let snapshot = try ExifTool.readCoreFieldsSnapshot(url: url)
         let original = snapshot.value.fields
         var fields = original
@@ -222,6 +226,7 @@ struct ExifSet: ParsableCommand {
         // Sidecar-Ziel die .xmp (eine noch fehlende Sidecar überspringt die
         // Sicherung — es gibt nichts zu sichern), sonst das Bild.
         let destination = ExifTool.writeDestination(for: url, preferSidecar: sidecar)
+        if destination.url != url { try MediaFormats.requireUnprotectedDestination(destination.url) }
         try TrashBackup.shared.backUp(destination.url)
         try ExifTool.writeCoreFields(
             url: url, fields: fields, original: original, expecting: snapshot.stamp,

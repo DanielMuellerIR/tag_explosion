@@ -32,6 +32,8 @@ extension MediaFormats.Kind {
 public final class FileEntry: Identifiable {
     public nonisolated let url: URL
     public nonisolated let kind: MediaKind
+    public nonisolated let detectedFormat: DetectedFormat
+    public nonisolated var hasWriteAccess: Bool { detectedFormat.allowsWriting && kind != .invoice }
     public nonisolated var id: URL { url }
 
     private struct AudioState {
@@ -135,6 +137,7 @@ public final class FileEntry: Identifiable {
         case nfo(NFOContents, fields: NFOFields)
         case subtitle(SubtitleContents, fields: SubtitleEditableFields)
         case playlist(PlaylistContents, fields: PlaylistCoreFields)
+        case inspector(InspectorSession)
 
         init(_ loaded: LoadedData) {
             switch loaded {
@@ -147,6 +150,7 @@ public final class FileEntry: Identifiable {
             case .sidecar(.nfo(let contents)): self = .nfo(contents, fields: contents.fields)
             case .sidecar(.subtitle(let contents)): self = .subtitle(contents, fields: contents.fields)
             case .playlist(let contents): self = .playlist(contents, fields: contents.fields)
+            case .inspector(let session): self = .inspector(session)
             }
         }
 
@@ -159,6 +163,7 @@ public final class FileEntry: Identifiable {
             case .document: .document
             case .nfo, .subtitle: .sidecar
             case .playlist: .playlist
+            case .inspector: .inspector
             }
         }
 
@@ -172,6 +177,7 @@ public final class FileEntry: Identifiable {
             case .nfo(let contents, _): .sidecar(.nfo(contents))
             case .subtitle(let contents, _): .sidecar(.subtitle(contents))
             case .playlist(let contents, _): .playlist(contents)
+            case .inspector(let session): .inspector(session)
             }
         }
     }
@@ -443,13 +449,16 @@ public final class FileEntry: Identifiable {
     /// `stamp` gehört zum gelesenen `loaded`-Zustand (konsistenter
     /// Schnappschuss aus `AppModel.readStamped`). Beides zusammen ist die
     /// Vergleichsbasis für die Konfliktprüfung beim Speichern.
-    public convenience init(url: URL, loaded: LoadedData, stamp: FileStamp?) {
-        self.init(url: url, payload: EntryState(loaded), stamp: stamp)
+    public convenience init(url: URL, loaded: LoadedData, stamp: FileStamp?, format: DetectedFormat? = nil) {
+        self.init(url: url, payload: EntryState(loaded), stamp: stamp, format: format)
     }
 
-    private init(url: URL, payload: EntryState, stamp: FileStamp?) {
+    private init(url: URL, payload: EntryState, stamp: FileStamp?, format: DetectedFormat?) {
         self.url = url
         self.kind = payload.kind
+        self.detectedFormat = format ?? DetectedFormat(
+            kind: payload.kind, subformat: url.pathExtension.lowercased(),
+            detectionSource: .extensionMatch, hasExtensionMismatch: false)
         self.state = (payload, stamp)
     }
 
@@ -479,15 +488,24 @@ public final class FileEntry: Identifiable {
                 break
             }
         }
-        self.init(url: url, payload: payload, stamp: other.diskStamp)
+        self.init(url: url, payload: payload, stamp: other.diskStamp, format: other.detectedFormat)
         lastError = other.lastError
     }
 
     /// Der zuletzt gelesene Plattenstand ohne die Bearbeitungspuffer.
     public var loadedState: LoadedData? { state.payload.loaded }
 
+    public var inspectorSession: InspectorSession? {
+        if case .inspector(let session) = state.payload { session } else { nil }
+    }
+
     public var audio: AudioInfo? { original.audio }
-    public var isReadOnly: Bool { kind == .audio && original.isReadOnly }
+    public var isReadOnly: Bool { !hasWriteAccess || (kind == .audio && original.isReadOnly) }
+    public var canArchiveTags: Bool {
+        guard hasWriteAccess, detectedFormat.allowsArchiving else { return false }
+        if case .nfo(let contents) = sidecarContents { return !contents.isURLOnly }
+        return true
+    }
     /// Nur MP3, MP4 und Matroska tragen Kapitel; nur dann zeigt der Editor
     /// den Kapitel-Abschnitt.
     public var supportsChapters: Bool { kind == .audio && original.supportsChapters }
@@ -540,7 +558,7 @@ public final class FileEntry: Identifiable {
         case .audio(let audio): audio.isDirty
         case .image(let reading, let fields): fields != reading.fields
         case .ebook(let ebook): ebook.fields != ebook.original || ebook.coverReplacement != nil
-        case .invoice: false
+        case .invoice, .inspector: false
         case .document(let document): document.fields != document.original
         case .nfo(let contents, let fields): fields != contents.fields
         case .subtitle(let contents, let fields): fields != contents.fields
@@ -645,7 +663,7 @@ public final class FileEntry: Identifiable {
             snapshot = .image(fields: fields, original: reading.fields, sidecar: reading.sidecar)
         case .ebook(let ebook):
             snapshot = .ebook(fields: ebook.fields, original: ebook.original, cover: ebook.coverReplacement)
-        case .invoice:
+        case .invoice, .inspector:
             return nil
         case .document(let document):
             snapshot = .document(fields: document.fields, original: document.original)
@@ -770,6 +788,7 @@ public final class FileEntry: Identifiable {
         case .nfo(_, let fields): fields.title
         case .subtitle(_, let fields): fields.title
         case .playlist(_, let fields): fields.title
+        case .inspector: ""
         }
     }
 
@@ -806,6 +825,8 @@ public final class FileEntry: Identifiable {
             let count = contents.entries.count
             let entries = String(localized: "\(count) Einträge")
             return fields.performer.isEmpty ? entries : "\(fields.performer) · \(entries)"
+        case .inspector(let session):
+            return session.formatDisplayName
         }
     }
 }

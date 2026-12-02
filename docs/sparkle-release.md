@@ -85,7 +85,7 @@ projekteigene Schlüssel existiert bereits — es gibt also auch nichts zu spare
    Runtime), notarisiert und stapelt die App, baut daraus das DMG mit
    /Applications-Symlink und Hintergrundbild (Finder-Layout per AppleScript;
    auf headless-Maschinen `--no-finder-layout`), signiert, notarisiert und
-   stapelt auch das DMG und erzeugt `TagExplosion-<version>.dmg`.
+   stapelt auch das DMG und erzeugt `dist/TagExplosion-<version>.dmg`.
    Bricht der Lauf nach der Notarisierung mit
    `„Finder" hat einen Fehler erhalten: „disk "Tag Explosion"" kann nicht
    gelesen werden. (-1728)` ab, dann kannte der Finder das gerade eingehängte
@@ -95,8 +95,8 @@ projekteigene Schlüssel existiert bereits — es gibt also auch nichts zu spare
    `--no-finder-layout` verwenden.
 3. Ein GitHub Release als Entwurf anlegen, genau ein DMG **und beide** passenden
    Quellenpakete `TagExplosion-<version>-validation-sources.zip` und
-   `TagExplosion-<version>-pdf-validation-sources.zip` anhängen. Die Quellen müssen
-   für Empfänger dieses Binärstands zugänglich bleiben. Release Notes eintragen
+   `TagExplosion-<version>-pdf-validation-sources.zip` aus `dist/` anhängen.
+   Die Quellen müssen für Empfänger dieses Binärstands zugänglich bleiben. Release Notes eintragen
    und erst danach veröffentlichen. `release.sh` prüft zuvor das tatsächliche
    DMG-Bundle gegen die portabel entpackten ZIPs; Erfolg erfordert passende
    Version, Inventare, originale Lizenzen und Quellen.
@@ -112,7 +112,7 @@ projekteigene Schlüssel existiert bereits — es gibt also auch nichts zu spare
    sig="$(python3 -c "import re,sys;print(re.search('edSignature=\"([^\"]+)\"',open('/tmp/appcast.xml').read()).group(1))")"
    "$(find App/.build/artifacts/sparkle -name sign_update -print -quit)" \
      --account io.github.danielmuellerir.tagexplosion --verify \
-     TagExplosion-<version>.dmg "$sig" && echo "Signatur ok"
+     dist/TagExplosion-<version>.dmg "$sig" && echo "Signatur ok"
    ```
 
    `sign_update --verify` braucht `--account`, sonst sucht es unter dem

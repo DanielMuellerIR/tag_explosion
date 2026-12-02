@@ -138,6 +138,7 @@ public struct ImageWriteDestination: Sendable, Equatable {
 
 public enum ExifTool {
     public static func readEmbeddedPreview(url: URL) throws -> Data? {
+        try LocalFile.requireReadable(url)
         let executable = try locateExecutable()
         for tag in ["PreviewImage", "JpgFromRaw", "ThumbnailImage"] {
             let bytes = try ExternalToolRunner.run(executable, ["-b", "-" + tag, ExternalToolRunner.toolArgument(for: url)],
@@ -175,6 +176,7 @@ public enum ExifTool {
     }
 
     public static func readAllGroups(url: URL) throws -> [MetadataGroup] {
+        try LocalFile.requireReadable(url)
         let exe = try locateExecutable()
         // -G1 = Untergruppen (IFD0, ExifIFD, XMP-dc …), -s = Tag-Namen statt Beschreibungen
         let data = try ExternalToolRunner.run(exe, ["-use", "MWG", "-j", "-G1", "-s", ExternalToolRunner.toolArgument(for: url)])
@@ -268,6 +270,7 @@ public enum ExifTool {
         // Original). Alle bekommen dasselbe Tag-Wörterbuch.
         var inputsByToolPath: [String: [String]] = [:]
         for url in urls {
+            try LocalFile.requireReadable(url)
             inputsByToolPath[ExternalToolRunner.toolArgument(for: url), default: []].append(url.path)
         }
         let exe = try locateExecutable()
@@ -304,18 +307,21 @@ public enum ExifTool {
 
     /// Kernfelder samt Sidecar-Zustand lesen. Eine `.xmp` hat keine eigene
     /// Sidecar — sie IST eine und wird direkt gelesen.
-    public static func readCoreReading(url: URL) throws -> ImageCoreReading {
-        let sidecarURL = MediaFormats.isXMPSidecar(url) ? nil : MediaFormats.sidecarURL(for: url)
+    public static func readCoreReading(url: URL, includeSidecar: Bool = true) throws -> ImageCoreReading {
+        let sidecarURL = includeSidecar && !MediaFormats.isXMPSidecar(url)
+            ? MediaFormats.sidecarURL(for: url) : nil
         return try readCoreReading(url: url, sidecarURL: sidecarURL)
     }
 
     /// Kern des Zusammenführens; `sidecarURL` ist auch für den Read-back auf
     /// einer noch nicht eingesetzten Sidecar-Kopie frei wählbar.
     static func readCoreReading(url: URL, sidecarURL: URL?) throws -> ImageCoreReading {
+        try LocalFile.requireReadable(url)
         let embedded = try readCoreFieldsWithPresence(url: url)
         guard let sidecarURL, let sidecarStamp = FileStamp.current(of: sidecarURL) else {
             return ImageCoreReading(fields: embedded.fields)
         }
+        try LocalFile.requireReadable(sidecarURL)
         let sidecar = try readCoreFieldsWithPresence(url: sidecarURL)
         try FileStamp.requireUnchanged(sidecarStamp, at: sidecarURL)
         var merged = embedded.fields
@@ -581,6 +587,8 @@ public enum ExifTool {
         sidecar: SidecarState, allowingArchivedValues: Bool,
         replacingOriginal: Bool, beforeReplace: () throws -> Void
     ) throws {
+        let stamp = try MediaFormats.requireWritable(url, kind: .image, expecting: stamp)
+        if destination.url != url { try MediaFormats.requireUnprotectedDestination(destination.url) }
         if allowingArchivedValues {
             try requireWritableCoreFields(fields, original: original)
         } else {

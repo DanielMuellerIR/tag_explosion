@@ -78,7 +78,11 @@ public enum EbookTool {
     public static let calibreExtensions: Set<String> = ["mobi", "azw3", "fb2"]
 
     public static func backend(for url: URL) -> Backend? {
-        switch url.pathExtension.lowercased() {
+        backend(forExtension: url.pathExtension.lowercased())
+    }
+
+    private static func backend(forExtension ext: String) -> Backend? {
+        switch ext {
         case "epub": return .epub
         case "pdf": return .pdf
         case let ext where calibreExtensions.contains(ext): return .calibre
@@ -128,10 +132,11 @@ public enum EbookTool {
     public static func readSnapshot(
         url: URL,
         includeCover: Bool,
-        expecting stamp: FileStamp? = nil
+        expecting stamp: FileStamp? = nil,
+        format: DetectedFormat? = nil
     ) throws -> FileSnapshot<EbookContents> {
         try readSnapshot(
-            url: url, includeCover: includeCover, expecting: stamp, betweenReads: {})
+            url: url, includeCover: includeCover, expecting: stamp, format: format, betweenReads: {})
     }
 
     /// Testbarer Kern: `betweenReads` liegt absichtlich zwischen Feldern und
@@ -140,18 +145,24 @@ public enum EbookTool {
         url: URL,
         includeCover: Bool,
         expecting stamp: FileStamp? = nil,
+        format: DetectedFormat? = nil,
         betweenReads: () throws -> Void
     ) throws -> FileSnapshot<EbookContents> {
-        try FileSnapshot.capture(at: url, expecting: stamp) {
-            switch backend(for: url) {
+        try LocalFile.requireReadable(url)
+        let ext = format?.subformat ?? url.pathExtension.lowercased()
+        return try FileSnapshot.capture(at: url, expecting: stamp) {
+            switch backend(forExtension: ext) {
             case .epub:
                 return try EpubFile.readContents(url: url, includeCover: includeCover, betweenReads: betweenReads)
             case .calibre:
-                return try readCalibreContents(url: url, includeCover: includeCover, betweenReads: betweenReads)
-            default:
-                let fields = try readCoreFields(url: url)
+                let detectedExtension = format?.detectionSource == .contentSniff ? ext : nil
+                return try readCalibreContents(url: url, includeCover: includeCover, detectedExtension: detectedExtension,
+                                              betweenReads: betweenReads)
+            case .pdf:
+                let fields = try readPdf(url: url)
                 try betweenReads()
                 return EbookContents(fields: fields, cover: nil)
+            case nil: throw TagError.cannotOpen(path: url.path)
             }
         }
     }
@@ -190,6 +201,7 @@ public enum EbookTool {
     ) throws {
         try requireStorableSeries(fields, original: original, url: url)
         if case .set(let data) = coverUpdate { try requireSupportedCover(data, for: url) }
+        let stamp = try MediaFormats.requireWritable(url, kind: .ebook, expecting: stamp)
 
         let hasCoverChange: Bool
         switch coverUpdate {
@@ -390,13 +402,15 @@ public enum EbookTool {
 
     /// Tag-Zuordnung: Info-Dict (PDF:) und XMP werden gemeinsam geschrieben,
     /// gelesen wird bevorzugt XMP (exiftool-Reihenfolge der Argumente unten).
-    private static func readPdf(url: URL) throws -> EbookCoreFields {
+    static func readPdf(url: URL, outputLimit: Int? = nil,
+                        cancellation: ExternalToolRunner.Cancellation? = nil) throws -> EbookCoreFields {
         let exe = try ExifTool.locateExecutable()
         let args = ["-j", "-XMP-dc:Title", "-PDF:Title", "-XMP-dc:Creator", "-PDF:Author",
                     "-XMP-dc:Description", "-PDF:Subject", "-XMP-dc:Subject", "-PDF:Keywords",
                     "-XMP-dc:Publisher", "-XMP-dc:Language", "-XMP-dc:Date",
                     "-XMP-prism:ISBN", ExternalToolRunner.toolArgument(for: url)]
-        let data = try ExternalToolRunner.run(exe, args)
+        let data = try ExternalToolRunner.run(exe, args, processTimeout: outputLimit == nil ? nil : 15,
+                                              outputLimit: outputLimit, cancellation: cancellation)
         guard let root = try JSONSerialization.jsonObject(with: data) as? [[String: Any]],
               let dict = root.first
         else { return EbookCoreFields() }
@@ -469,15 +483,33 @@ public enum EbookTool {
     /// die Labels stabil englisch. Mehrzeilige Werte (Comments) werden über
     /// Fortsetzungszeilen angehängt.
     static func readCalibreContents(url: URL, includeCover: Bool, executable: String? = nil,
+                                    outputLimit: Int? = nil, coverLimit: Int? = nil,
+                                    cancellation: ExternalToolRunner.Cancellation? = nil,
+                                    detectedExtension: String? = nil,
                                     betweenReads: () throws -> Void = {}) throws -> EbookContents {
         let exe = try executable ?? locateCalibre()
+        var workspace: URL?
+        defer { if let workspace { try? FileManager.default.removeItem(at: workspace) } }
+        let input: URL
+        if let detectedExtension, detectedExtension != url.pathExtension.lowercased() {
+            guard calibreExtensions.contains(detectedExtension) else { throw TagError.cannotOpen(path: url.path) }
+            let directory = FileManager.default.temporaryDirectory
+                .appendingPathComponent("tagx-book-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+                                                    attributes: [.posixPermissions: 0o700])
+            workspace = directory
+            input = directory.appendingPathComponent("input").appendingPathExtension(detectedExtension)
+            try copyCalibreInput(url, to: input, cancellation: cancellation)
+        } else {
+            input = url
+        }
         let temp = FileManager.default.temporaryDirectory
             .appendingPathComponent("tagx-cover-\(UUID().uuidString).jpg")
         defer { try? FileManager.default.removeItem(at: temp) }
-        var args = [ExternalToolRunner.toolArgument(for: url)]
+        var args = [ExternalToolRunner.toolArgument(for: input)]
         if includeCover { args += ["--get-cover", temp.path] }
-        var lines = ExternalToolText.decodeLossyPlainText(try runCalibre(exe, args))
-            .components(separatedBy: "\n")
+        let output = try runCalibre(exe, args, outputLimit: outputLimit, cancellation: cancellation)
+        var lines = ExternalToolText.decodeLossyPlainText(output).components(separatedBy: "\n")
         // Calibre hängt nach den Metadaten eine lokalisierte Cover-Meldung an.
         // Nur die Schlusszeile mit unserem einmaligen Zielpfad abtrennen;
         // ähnlich formulierter Buchtext muss unverändert bleiben.
@@ -488,10 +520,49 @@ public enum EbookTool {
         let fields = calibreFields(from: lines.joined(separator: "\n"))
         try betweenReads()
         var cover: Artwork?
-        if includeCover, let data = try? Data(contentsOf: temp), !data.isEmpty {
-            cover = Artwork(data: data, mimeType: Artwork.sniffMimeType(from: data) ?? "", pictureType: "Front Cover")
+        if includeCover {
+            let data: Data?
+            if let coverLimit {
+                data = try FileStamp.current(of: temp).map { stamp in
+                    guard stamp.size <= coverLimit else { throw InspectorError.limitExceeded }
+                    let data = try LocalFile.prefix(of: temp, limit: coverLimit + 1)
+                    guard data.count <= coverLimit else { throw InspectorError.limitExceeded }
+                    return data
+                }
+            } else {
+                data = try? Data(contentsOf: temp)
+            }
+            if let data, !data.isEmpty {
+                cover = Artwork(data: data, mimeType: Artwork.sniffMimeType(from: data) ?? "", pictureType: "Front Cover")
+            }
         }
         return EbookContents(fields: fields, cover: cover)
+    }
+
+    private static func copyCalibreInput(_ url: URL, to input: URL,
+                                         cancellation: ExternalToolRunner.Cancellation?) throws {
+        // ebook-meta wählt den Leser anhand der Endung und braucht wahlfreien Zugriff.
+        let limit = 256 * 1024 * 1024
+        guard let stamp = FileStamp.current(of: url), stamp.size <= limit else { throw InspectorError.limitExceeded }
+        guard FileManager.default.createFile(atPath: input.path, contents: nil,
+                                             attributes: [.posixPermissions: 0o600]) else {
+            throw TagError.cannotOpen(path: url.path)
+        }
+        let output = try FileHandle(forWritingTo: input)
+        defer { try? output.close() }
+        try LocalFile.withReadableHandle(at: url) { handle in
+            var remaining = limit
+            while let block = try handle.read(upToCount: 128 * 1024), !block.isEmpty {
+                try Task.checkCancellation()
+                try cancellation?.check()
+                guard block.count <= remaining else { throw InspectorError.limitExceeded }
+                remaining -= block.count
+                try output.write(contentsOf: block)
+            }
+        }
+        try output.close()
+        try FileStamp.requireUnchanged(stamp, at: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o400], ofItemAtPath: input.path)
     }
 
     private static func calibreFields(from output: String) -> EbookCoreFields {
@@ -615,8 +686,11 @@ public enum EbookTool {
     }
 
     /// ebook-meta mit stabiler englischer Ausgabe (Labels sind lokalisiert).
-    private static func runCalibre(_ executable: String, _ arguments: [String]) throws -> Data {
-        try ExternalToolRunner.run("/usr/bin/env", ["LC_ALL=C", executable] + arguments)
+    private static func runCalibre(_ executable: String, _ arguments: [String], outputLimit: Int? = nil,
+                                   cancellation: ExternalToolRunner.Cancellation? = nil) throws -> Data {
+        try ExternalToolRunner.run("/usr/bin/env", ["LC_ALL=C", executable] + arguments,
+                                   processTimeout: outputLimit == nil ? nil : 15,
+                                   outputLimit: outputLimit, cancellation: cancellation)
     }
 
     // MARK: - Intern

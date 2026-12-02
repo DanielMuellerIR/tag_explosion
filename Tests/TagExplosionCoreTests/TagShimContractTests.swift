@@ -5,6 +5,32 @@ import Testing
 
 @Suite("TagLib-C-Schnittstelle")
 struct TagShimContractTests {
+    @Test("Der Inspektor begrenzt UTF-8-Felder bereits beim Übernehmen aus TagLib")
+    func boundedProperties() throws {
+        let url = try Fixtures.workingCopy("sample.mp3")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let value = "Ä" + String(repeating: "🙂", count: 800)
+        try TagFile.write(properties: [TagProperty(key: "TITLE", value: value)], to: url)
+        let file = try TagFile(url: url)
+        defer { file.close() }
+        let ordinary = try file.properties()
+        #expect(ordinary.contains { $0.key == "TITLE" && $0.value == value })
+        let inspected = try file.inspectionProperties()
+        let clipped = try #require(inspected.properties.first { $0.key == "TITLE" }?.value)
+        #expect(inspected.isTruncated)
+        #expect(clipped.utf8.count <= 640 && value.hasPrefix(clipped))
+        #expect(!clipped.contains("\u{FFFD}"))
+        #expect(try InspectorSession.open(url: url).document().isTruncated)
+
+        let raw = try #require(tx_open(url.path))
+        defer { tx_close(raw) }
+        var count: Int32 = -1
+        var truncated: Int32 = 0
+        let rejected = tx_inspect_properties(raw, 10, 640, 1, &count, &truncated)
+        defer { tx_free_properties(rejected, count) }
+        #expect(rejected == nil && count == 0 && truncated == 1)
+    }
+
     @Test("Lesefehler melden keine Teilresultate")
     func readErrorOutputs() {
         var count: Int32 = 0
@@ -57,6 +83,70 @@ struct TagShimContractTests {
         #expect(after.artworks == before.artworks)
         #expect(after.chapters == before.chapters)
         #expect(after.syncedLyrics == before.syncedLyrics)
+    }
+
+    @Test("Typisierter Leser erhält Tags und sperrt alle Änderungen")
+    func typedReadOnlyContract() throws {
+        let named = try Fixtures.workingCopy("sample.mp3")
+        defer { try? FileManager.default.removeItem(at: named.deletingLastPathComponent()) }
+        let title = TagProperty(key: "TITLE", value: "Synthetischer Titel")
+        let chapter = Chapter(title: "Intro", startMilliseconds: 0, endMilliseconds: 200)
+        let lyric = SyncedLyricLine(milliseconds: 50, text: "Zeile")
+        try TagFile.write(properties: [title], chapters: [chapter], syncedLyrics: [lyric], to: named)
+        let url = named.deletingPathExtension().appendingPathExtension("aiff")
+        try FileManager.default.moveItem(at: named, to: url)
+        let bytes = try Data(contentsOf: url)
+        let format = DetectedFormat(kind: .audio, subformat: "mp3", detectionSource: .contentSniff,
+                                    hasExtensionMismatch: true)
+        let file = try TagFile(url: url, format: format)
+        defer { file.close() }
+        let before = try TagFile.read(at: url, format: format)
+        #expect(before.properties.contains(title))
+        #expect(before.chapters == [chapter])
+        #expect(before.syncedLyrics == [lyric])
+        #expect(before.isReadOnly)
+        #expect(before.supportsChapters)
+        #expect(before.supportsSyncedLyrics)
+        #expect(throws: TagError.readOnly(path: url.path)) { try file.setProperties([]) }
+        #expect(throws: TagError.readOnly(path: url.path)) { try file.setArtworks([]) }
+        #expect(throws: TagError.readOnly(path: url.path)) { try file.setChapters([]) }
+        #expect(throws: TagError.readOnly(path: url.path)) { try file.setLyricsLanguage("deu") }
+        #expect(throws: TagError.readOnly(path: url.path)) { try file.setSyncedLyrics([], language: "") }
+        #expect(throws: TagError.readOnly(path: url.path)) { try file.save() }
+        #expect(throws: TagError.readOnly(path: url.path)) { try file.stripLayers([.id3v2]) }
+
+        let handle = try #require(tx_open_readonly(url.path, TX_FILE_MPEG))
+        defer { tx_close(handle) }
+        #expect(tx_is_readonly(handle) == 1)
+        #expect(tx_chapters_supported(handle) == 1)
+        #expect(tx_id3v2_supported(handle) == 1)
+        #expect(tx_native_field_supported(handle, "TKWD", nil) == 1)
+        #expect(tx_set_properties(handle, nil, 0) == -1)
+        #expect(tx_set_pictures(handle, nil, 0) == 0)
+        #expect(tx_set_chapters(handle, nil, 0) == 0)
+        #expect(tx_set_lyrics_language(handle, "deu") == 0)
+        #expect(tx_set_synced_lyrics(handle, nil, 0, nil, 0) == 0)
+        #expect(tx_set_native_field(handle, "TKWD", nil, "Test") == 0)
+        #expect(tx_save(handle) == 0)
+        #expect(tx_save_id3v2(handle, 3) == 0)
+        #expect(tx_layers_strip(handle, Int32(TX_LAYER_ID3V2.rawValue)) == 0)
+        #expect(try TagFile.read(at: url, format: format) == before)
+        #expect(try Data(contentsOf: url) == bytes)
+    }
+
+    @Test("Typisierte Leser für Container und Module", arguments: ["ogg", "opus", "flac", "m4a", "mkv", "wav", "mod"])
+    func typedReaders(subformat: String) throws {
+        let named = try Fixtures.workingCopy("sample." + subformat)
+        defer { try? FileManager.default.removeItem(at: named.deletingLastPathComponent()) }
+        let expected = try TagFile.read(at: named)
+        let url = named.deletingPathExtension()
+        try FileManager.default.moveItem(at: named, to: url)
+        let format = DetectedFormat(kind: .audio, subformat: subformat, detectionSource: .contentSniff,
+                                    hasExtensionMismatch: true)
+        let actual = try TagFile.read(at: url, format: format)
+        #expect(actual.properties == expected.properties)
+        #expect(actual.audio == expected.audio)
+        #expect(actual.isReadOnly)
     }
 
     @Test("Leere SYLT-Frames behalten die Sprache")

@@ -20,6 +20,30 @@ struct DesktopServiceReviewTests {
         await service.handle(DesktopRequest(id: 1, method: method, params: .object(["revision": .number(0)].merging(params) { _, new in new })))
     }
 
+    @Test("Der Inspektor erhält Entwürfe und weist einen veralteten Dateistand zurück")
+    func inspectionKeepsEditsAndDetectsStaleSource() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("tagx-inspect-\(UUID()).nfo")
+        try Data("<movie><title>Plattenstand</title></movie>".utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let model = AppModel()
+        await model.open(urls: [url])
+        let entry = try #require(model.selectedEntry)
+        entry.nfoFields.title = "Entwurf"
+        let service = DesktopService(models: ["main": model], convertArtwork: { art, _, _ in art })
+        let source: [String: DesktopValue] = ["path": .string(entry.url.path)]
+        let opened = await call(service, "inspectorOpen", source)
+        let handle = try #require(opened.result?["handle"].text)
+        let values = try #require(opened.result?["document"]["sections"].values.first)
+        #expect(values["fields"].values.contains { $0["value"].text == "Plattenstand" })
+        #expect(entry.nfoFields.title == "Entwurf" && entry.isDirty)
+        try Data("<movie><title>Neuer Stand</title></movie>".utf8).write(to: url, options: .atomic)
+        let stale = await call(service, "inspectorCurrent", ["handle": .string(handle)])
+        #expect(stale.result == .bool(false))
+        let reopened = await call(service, "inspectorOpen", source.merging(["reload": .bool(true)]) { $1 })
+        #expect(reopened.error == nil && reopened.result?["handle"].text != handle)
+        #expect(entry.nfoFields.title == "Entwurf" && entry.isDirty)
+    }
+
     @Test("Regelvorschau bindet Dokument, Auswahl und Revision", arguments: ["document", "selection", "revision"])
     func staleRulePreview(_ change: String) async throws {
         let entries = [audio("first", cover: false), audio("second", cover: false)]

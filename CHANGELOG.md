@@ -11,6 +11,73 @@ jeder Entscheidung steht im jeweiligen Commit.
 Die Versionsabschnitte dokumentieren Quellstände. Veröffentlichte Builds und
 ihre Plattformen stehen unter [Releases](https://github.com/DanielMuellerIR/tag_explosion/releases).
 
+## 0.54.28 — 2026-12-02
+
+- Loses 4D-Write-Pro-XHTML öffnet beim direkten Auswählen mit passender,
+  fehlender oder falscher Endung schreibgeschützt im Inspektor.
+  `tagx inspect` zeigt Metadaten, Layout, 4D-Ausdrücke, Text und Bildverweise.
+
+## 0.54.27 — 2026-12-02
+
+- 4D Write Pro und BAM-Dokumente haben eine schreibgeschützte
+  Seitenvorschau auf macOS und Linux. Sie zeigt Text, Tabellen sowie
+  Kopf- und Fußzeilen und lädt beim Öffnen des Vorschautabs.
+
+## 0.54.26 — 2026-12-02
+
+- Falsch benannte Symlinks bleiben geschützt. Umbenennungen prüfen den
+  Dateistempel unmittelbar vor jedem Umzug. Der Regelimport überspringt
+  Cloud-Platzhalter.
+- Der Inspektor begrenzt die TagLib-Textübernahme, meldet abgeschnittene
+  Felder und lehnt ungültige Seitenparameter ab. Beim Blättern bleibt
+  die Seitengröße in beiden Apps gleich.
+
+## 0.54.25 — 2026-12-02
+
+- Die explizite Dateiauswahl erkennt gängige Audio-, Video-, Bild-,
+  Dokument-, E-Book- und Textformate auch mit fehlender oder falscher
+  Endung. Typisierte Leser liefern bei solchen Dateien die Metadaten
+  schreibgeschützt in beiden Apps und in den lesenden CLI-Befehlen.
+
+## 0.54.24 — 2026-12-02
+
+- BAM-Dokumente öffnen schreibgeschützt mit Vorlagenstatus, Seitenlayout,
+  Referenzen und aufgezeichneten Werten. Eingebettete 4D-Write-Pro-Dokumente
+  und Bilder werden erst beim Öffnen eines Mitglieds dekodiert.
+
+## 0.54.23 — 2026-12-02
+
+- `.wwwoerter`-Begleitdateien in ZIP und TAR+XZ zeigen Manifest, Audio- und
+  Alignment-Daten, filterbare Tabellen und Zusammenfassungen. Eingebettete
+  EPUBs und ihre Cover öffnen sich schreibgeschützt im selben Inspektor.
+
+## 0.54.22 — 2026-12-02
+
+- 4D Write Pro öffnet auch mit fehlender oder falscher Endung im
+  schreibgeschützten Inspektor. Er zeigt Dokumentmetadaten, Layout, 4D-Ausdrücke,
+  Text und ein Bildinventar mit Vorschau für eingebettete Rasterbilder.
+
+## 0.54.21 — 2026-12-02
+
+- Ein gemeinsamer Inspektor zeigt Metadaten, Textvorschauen und filterbare
+  Tabellen auf macOS und Linux. Eingebettete Bilder öffnen schreibgeschützt
+  mit Rücknavigation. Änderungen an der Quelldatei machen die Ansicht veraltet.
+- `tagx inspect` liefert dieselben Informationen als Text oder JSON, auch für
+  einzelne Abschnitte, Tabellenseiten und eingebettete Mitglieder.
+
+## 0.54.20 — 2026-12-02
+
+- Beim expliziten Öffnen erkennt die App PDF, häufige Rasterbilder,
+  Rechnungs-XML und Kodi-NFO mit fehlender oder falscher Endung. Diese
+  Dateien bleiben auch bei Umbenennung, Sidecars und Tag-Archiven geschützt.
+- Ordnerscans filtern weiter nach Endung. Dateiproben überspringen bekannte
+  Cloud-Platzhalter und melden sie bei expliziter Auswahl.
+
+## 0.54.19 — 2026-12-02
+
+- Distributionsdateien landen unter `dist/` (macOS) und `dist/linux/`
+  (Linux). Das lokale macOS-App-Bundle liegt unter `build/macos/`.
+
 ## 0.54.18 — 2026-12-02
 
 - Linux aktualisiert den Dateistand und die Abbrechen-Schaltfläche nach der

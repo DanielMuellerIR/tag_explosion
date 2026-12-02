@@ -15,6 +15,22 @@ struct SidecarCommandTests {
         return directory
     }
 
+    @Test("NFO-Inhalt ohne passende Endung lässt sich per CLI nur lesen", arguments: ["film", "film.epub"])
+    func mismatchedNFO(name: String) throws {
+        let directory = try makeDir()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent(name)
+        let bytes = Data("<movie><title>Probe</title></movie>".utf8)
+        try bytes.write(to: file)
+        let show = try runTagx(arguments: ["nfo", "show", file.path, "--json"])
+        #expect(show.status == 0 && show.stdout.contains("Probe"), Comment(rawValue: show.stderr))
+        let set = try runTagx(arguments: ["nfo", "set", file.path, "--title", "Neu", "--no-backup"])
+        #expect(set.status == 1 && set.stderr.contains("read-only"))
+        let rename = try runTagx(arguments: ["rename", "--apply", "--pattern", "%{title}", file.path])
+        #expect(rename.status == 1 && rename.stderr.contains("read-only"))
+        #expect(try Data(contentsOf: file) == bytes)
+    }
+
     @Test("nfo show --json, set über den Videonamen, Nur-URL abgelehnt")
     func nfoShowAndSet() throws {
         let directory = try makeDir()

@@ -41,6 +41,7 @@ public enum RuleLabels {
         case .ebook: return String(localized: "E-Books")
         case .document: return String(localized: "Dokumente")
         case .sidecar: return String(localized: "NFO")
+        case .inspector: return String(localized: "Inspektor")
         case .invoice, .playlist: return kind?.rawValue ?? ""
         }
     }

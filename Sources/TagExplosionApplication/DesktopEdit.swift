@@ -60,7 +60,7 @@ enum DesktopEdit {
             case .subtitle: return .subtitle(try decode(entry.subtitleFields))
             case nil: throw DesktopFailure("read_only", String(localized: "Die Datei enthält keine bearbeitbaren Metadaten."))
             }
-        case .audio, .invoice: throw DesktopFailure("read_only", String(localized: "Die Datei ist schreibgeschützt."))
+        case .audio, .invoice, .inspector: throw DesktopFailure("read_only", String(localized: "Die Datei ist schreibgeschützt."))
         }
     }
 
@@ -82,7 +82,7 @@ enum DesktopEdit {
     }
 
     private static func requireEditable(_ entry: FileEntry) throws {
-        guard entry.kind != .invoice, !entry.isReadOnly || entry.videoNFO?.isEditable == true else {
+        guard entry.hasWriteAccess, !entry.isReadOnly || entry.videoNFO?.isEditable == true else {
             throw DesktopFailure("read_only", String(localized: "Die Datei ist schreibgeschützt."))
         }
         if case .nfo(let contents) = entry.sidecarContents, contents.isURLOnly {

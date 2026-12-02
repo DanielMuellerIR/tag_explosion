@@ -36,6 +36,7 @@ enum CoverTarget {
     /// Ersetzt das Cover (erstes Bild) und schreibt über den abgesicherten
     /// Weg: Stempelprüfung, Papierkorb-Sicherung, atomarer Austausch.
     func write(cover artwork: Artwork, to url: URL) throws {
+        try MediaFormats.requireWritable(url)
         switch self {
         case .audio(let snapshot):
             var artworks = snapshot.value.artworks

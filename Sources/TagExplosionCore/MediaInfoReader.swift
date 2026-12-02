@@ -64,7 +64,8 @@ public enum MediaInfoReader {
     /// verwenden `MediaInfoCache` für Zusammenführung und Abbruch.
     public static func read(url: URL, output: Output = .both,
                             cancellation: ExternalToolRunner.Cancellation? = nil) throws -> MediaInfoReport {
-        try read(url: url, output: output, executable: locateExecutable(), cancellation: cancellation)
+        try LocalFile.requireReadable(url)
+        return try read(url: url, output: output, executable: locateExecutable(), cancellation: cancellation)
     }
 
     static func read(url: URL, output: Output, executable: String,

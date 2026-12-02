@@ -21,10 +21,37 @@ typedef struct tx_file tx_file;
 // Öffnet eine Datei (Pfad UTF-8). NULL, wenn sie nicht geöffnet werden kann.
 tx_file* tx_open(const char* path);
 
+// Öffnet die bereits erkannte Datei mit dem passenden Leser und einem Nur-Lese-Deskriptor.
+typedef enum tx_file_format {
+    TX_FILE_MPEG,
+    TX_FILE_MP4,
+    TX_FILE_VORBIS,
+    TX_FILE_OPUS,
+    TX_FILE_SPEEX,
+    TX_FILE_OGG_FLAC,
+    TX_FILE_FLAC,
+    TX_FILE_WAV,
+    TX_FILE_AIFF,
+    TX_FILE_ASF,
+    TX_FILE_MATROSKA,
+    TX_FILE_WAVPACK,
+    TX_FILE_APE,
+    TX_FILE_MPC,
+    TX_FILE_TTA,
+    TX_FILE_DSF,
+    TX_FILE_DFF,
+    TX_FILE_MOD,
+    TX_FILE_S3M,
+    TX_FILE_XM,
+    TX_FILE_IT
+} tx_file_format;
+
+tx_file* tx_open_readonly(const char* path, tx_file_format format);
+
 // Schließt das Handle und gibt alle internen Ressourcen frei.
 void tx_close(tx_file* f);
 
-// 1, wenn die Datei nur lesbar geöffnet werden konnte.
+// 1, wenn das Handle nur Lesezugriffe zulässt.
 int tx_is_readonly(tx_file* f);
 
 // Schreibt alle über tx_set_* gemachten Änderungen in die Datei. 1 = Erfolg.
@@ -40,6 +67,10 @@ typedef struct {
 // Liefert alle Properties (sortiert nach Schlüssel). out_count = Anzahl.
 // Rückgabe NULL bei 0 Einträgen oder Fehler (out_count unterscheidet: 0 bzw. -1).
 tx_prop* tx_get_properties(tx_file* f, int32_t* out_count);
+// Begrenzter Export für den Inspektor. max_text gilt pro Schlüssel und Wert in UTF-8.
+// max_total enthält auch die Nullterminatoren. Eine Kürzung setzt out_truncated auf 1.
+tx_prop* tx_inspect_properties(tx_file* f, int32_t max_rows, int32_t max_text, int32_t max_total,
+                               int32_t* out_count, int32_t* out_truncated);
 void tx_free_properties(tx_prop* props, int32_t count);
 
 // Ersetzt die komplette Property-Map durch die übergebenen Paare.
@@ -61,6 +92,10 @@ typedef struct {
 
 // Liefert alle Bilder. NULL bei 0 Einträgen oder Fehler (out_count 0 bzw. -1).
 tx_picture* tx_get_pictures(tx_file* f, int32_t* out_count);
+// Liest einen Ausschnitt. Bei max_bytes == 0 oder einem zu großen Bild
+// enthält der Eintrag nur Metadaten und die Bytegröße, ohne Datenkopie.
+tx_picture* tx_inspect_pictures(tx_file* f, int32_t first, int32_t limit,
+                                int32_t max_bytes, int32_t* out_count);
 void tx_free_pictures(tx_picture* pics, int32_t count);
 
 // Ersetzt alle eingebetteten Bilder. size darf nicht negativ sein. Bei
@@ -168,6 +203,8 @@ int tx_set_synced_lyrics(tx_file* f, const tx_synced_line* lines, int32_t count,
 int tx_native_field_supported(tx_file* f, const char* id3_frame, const char* mp4_atom);
 // Wert (UTF-8, Aufrufer gibt mit free() frei) oder NULL bei Fehlen oder Fehler.
 char* tx_get_native_field(tx_file* f, const char* id3_frame, const char* mp4_atom);
+char* tx_inspect_native_field(tx_file* f, const char* id3_frame, const char* mp4_atom,
+                              int32_t max_text, int32_t* out_truncated);
 // Setzt den Wert; leer/NULL entfernt das Feld. 1 = Erfolg, 0 = Format ohne
 // Speicherort oder Fehler. Erst tx_save() macht die Änderung persistent.
 int tx_set_native_field(tx_file* f, const char* id3_frame, const char* mp4_atom,

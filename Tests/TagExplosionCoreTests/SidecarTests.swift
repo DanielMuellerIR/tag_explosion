@@ -8,6 +8,25 @@ import Testing
 
 @Suite("Sidecars (NFO, SRT, VTT)")
 struct SidecarTests {
+
+    @Test("Sidecar-Snapshot liest den WebVTT-Kopf trotz SRT-Endung")
+    func detectedSubtitle() throws {
+        let dir = try makeDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = try writeFile("film.en.forced.srt", "WEBVTT Mein Titel\n\n00:01.000 --> 00:02.000\nText\n", in: dir)
+        let format = DetectedFormat(kind: .sidecar, subformat: "vtt",
+                                    detectionSource: .contentSniff, hasExtensionMismatch: true)
+        let snapshot = try SidecarTool.readSnapshot(url: url, format: format)
+        guard case .subtitle(let contents) = snapshot.value else {
+            Issue.record("WebVTT-Inhalt erwartet")
+            return
+        }
+        #expect(contents.info.format == .vtt)
+        #expect(contents.fields.title == "Mein Titel")
+        #expect(contents.info.cueCount == 1)
+        #expect(contents.info.languageFromName == "en")
+    }
+
     @Test("NFO erhält interne Entity-Inhalte bei Feldänderungen")
     func internalEntitiesSurvive() throws {
         let dir = try makeDir()

@@ -57,6 +57,7 @@ enum DesktopPresentation {
         var result: [String: DesktopValue] = [
             "path": .string(entry.url.path),
             "kind": .string(entry.kind.rawValue),
+            "detectedFormat": try .encoding(entry.detectedFormat),
             "title": .string(entry.displayTitle),
             "dirty": .bool(entry.isDirty),
             "readOnly": .bool(readOnly(entry)),
@@ -84,7 +85,8 @@ enum DesktopPresentation {
             if entry.videoNFO?.isEditable == true { result["videoNFO"] = try .encoding(entry.videoNFOFields) }
         case .image:
             let destination = ExifTool.writeDestination(for: entry.url, preferSidecar: preferSidecar)
-            result["writeDestination"] = destination.isSidecar ? .string(ImagePresentation.destinationText(destination)) : .null
+            result["writeDestination"] = entry.hasWriteAccess && destination.isSidecar
+                ? .string(ImagePresentation.destinationText(destination)) : .null
             result["ratingOptions"] = .array(RatingPicker.options(current: entry.imageFields.rating).map { option in
                 .object(["value": option.value.map { .number(Double($0)) } ?? .null, "label": .string(option.label)])
             })
@@ -112,6 +114,8 @@ enum DesktopPresentation {
             }
         case .playlist:
             result["playlist"] = try .encoding(entry.playlistContents)
+        case .inspector:
+            break
         }
         return .object(result)
     }
@@ -131,7 +135,7 @@ enum DesktopPresentation {
 
     private static func editableFields(_ entry: FileEntry) throws -> DesktopValue? {
         switch entry.kind {
-        case .audio, .invoice: nil
+        case .audio, .invoice, .inspector: nil
         case .image: try .encoding(entry.imageFields)
         case .ebook: try .encoding(entry.ebookFields)
         case .document: try .encoding(entry.documentFields)

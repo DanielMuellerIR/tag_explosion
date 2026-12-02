@@ -196,7 +196,12 @@ public enum LibraryCheck {
         /// E-Rechnungen, XMP-Sidecars, NFO/Untertitel) oder Container ohne
         /// Tag-Leser (AVI).
         public static func load(url: URL) -> Item? {
-            guard let kind = MediaFormats.kind(of: url) else { return nil }
+            guard let format = try? MediaFormats.detect(url) else { return nil }
+            return load(url: url, format: format)
+        }
+
+        public static func load(url: URL, format: DetectedFormat) -> Item? {
+            let kind = format.kind
             do {
                 switch kind {
                 case .audio:
@@ -209,16 +214,18 @@ public enum LibraryCheck {
                     // Die Sidecar selbst ist kein Bild; das Bild daneben wird
                     // ohnehin (mit Sidecar-Werten) geprüft.
                     if MediaFormats.isXMPSidecar(url) { return nil }
-                    return Item(url: url, image: try ExifTool.readCoreFields(url: url))
+                    return Item(url: url, image: try ExifTool.readCoreReading(
+                        url: url, includeSidecar: format.allowsWriting).fields)
                 case .ebook:
-                    let supportsCover = EbookTool.supportsCover(url: url)
-                    let contents = try EbookTool.readSnapshot(url: url, includeCover: supportsCover).value
+                    let supportsCover = format.subformat != "pdf"
+                    let contents = try EbookTool.readSnapshot(
+                        url: url, includeCover: supportsCover, format: format).value
                     return Item(url: url, ebook: contents.fields,
                                 hasCover: supportsCover ? contents.cover != nil : nil)
                 case .document:
                     return Item(url: url, document: try DocumentTool.readSnapshot(
                         url: url, includeCover: false).value.fields)
-                case .invoice, .playlist, .sidecar:
+                case .invoice, .playlist, .sidecar, .inspector:
                     // Reine Anzeige- bzw. Begleitformate ohne eigene Prüfregeln.
                     return nil
                 }
@@ -518,7 +525,7 @@ public enum LibraryCheck {
             if let covers = item.covers, covers.isEmpty {
                 findings.append(Finding(code: .missingCover, group: group, message: "", files: [item.url]))
             }
-        case .invoice, .playlist, .sidecar:
+        case .invoice, .playlist, .sidecar, .inspector:
             break
         }
         return findings

@@ -58,7 +58,7 @@ struct Check: ParsableCommand {
         let compiled = try pattern.map(parsePattern)
         guard !paths.isEmpty else { throw ValidationError("Provide at least one file or folder.") }
         let urls = try paths.map(resolveFile)
-        let files = MediaFormats.expandMediaFiles(urls)
+        let files = MediaFormats.expandDetectedFiles(urls).files
         guard !files.isEmpty else { throw ValidationError("No media files found.") }
 
         // Unbekannte Regelcodes sind ein Eingabefehler, kein leerer Bericht.
@@ -73,7 +73,7 @@ struct Check: ParsableCommand {
             onlyCodes.insert(code)
         }
 
-        let items = files.compactMap(LibraryCheck.Item.load)
+        let items = files.compactMap { LibraryCheck.Item.load(url: $0.url, format: $0.format) }
         var report = LibraryCheck.run(items, pattern: compiled)
         if !onlyCodes.isEmpty { report = report.filtered(to: onlyCodes) }
 

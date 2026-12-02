@@ -38,7 +38,7 @@ for arg in "$@"; do
 done
 
 version="$(tr -d '[:space:]' < "$here/VERSION")"
-app="$here/TagExplosion.app"
+app="$here/build/macos/TagExplosion.app"
 dest="/Applications/TagExplosion.app"
 
 if [ "$NOTARIZE" -eq 0 ]; then
