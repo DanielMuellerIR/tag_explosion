@@ -181,12 +181,12 @@ struct EditingCommands: Commands {
 
     var body: some Commands {
         CommandGroup(after: .saveItem) {
-            Button("Speichern") {
+            Button(model?.selectionNeedsSaveReadBack == true ? LocalizedStringKey("Neu einlesen") : "Speichern") {
                 guard let model else { return }
                 Task { await model.saveSelected() }
             }
             .keyboardShortcut("s", modifiers: .command)
-            .disabled(model.map { !$0.selectionIsDirty || $0.selectionIsSaving
+            .disabled(model.map { (!$0.selectionIsDirty && !$0.selectionNeedsSaveReadBack) || $0.selectionIsSaving
                                  || $0.isDestructiveActionLocked } ?? true)
 
             Button("Alle speichern") {

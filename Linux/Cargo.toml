@@ -1,6 +1,6 @@
 [package]
 name = "tag-explosion-linux"
-version = "0.54.30"
+version = "0.54.32"
 edition = "2021"
 license = "MIT"
 

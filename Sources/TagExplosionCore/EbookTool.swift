@@ -324,11 +324,11 @@ public enum EbookTool {
     /// geprüft: Steht die Kombination schon so in der Datei, darf sie das
     /// Bearbeiten anderer Felder nicht blockieren.
     public static func requireStorableSeries(
-        _ fields: EbookCoreFields, original: EbookCoreFields, url: URL
+        _ fields: EbookCoreFields, original: EbookCoreFields, url: URL, format: DetectedFormat? = nil
     ) throws {
-        guard backend(for: url) != .epub else { return }
-        let seriesChanged = fields.series != original.series
-            || fields.seriesIndex != original.seriesIndex
+        guard fields.series != original.series || fields.seriesIndex != original.seriesIndex else { return }
+        let subformat = seriesSubformat(for: url, format: format)
+        guard subformat != "epub" else { return }
         // Kein Speicherort im Format: Das Backend ignoriert die Serienfelder
         // still, und ohne diese Ablehnung sicherte der Schreibweg die Datei in
         // den Papierkorb, ersetzte sie durch eine inhaltsgleiche Kopie und
@@ -336,10 +336,10 @@ public enum EbookTool {
         // hierher und nicht nur zu den einzelnen Aufrufern: Die App erreicht
         // die Serienfelder über „Tags aus Dateiname" und über Batch-Regeln
         // auch dann, wenn der Editor sie ausblendet.
-        if seriesChanged, !supportsSeries(url: url) {
+        if !supportsSeries(subformat: subformat) {
             throw TagError.seriesUnsupported(path: url.path)
         }
-        guard seriesChanged, fields.series.isEmpty, !fields.seriesIndex.isEmpty else { return }
+        guard fields.series.isEmpty, !fields.seriesIndex.isEmpty else { return }
         throw TagError.seriesIndexWithoutSeries
     }
 
@@ -358,10 +358,20 @@ public enum EbookTool {
 
     /// PDF hat keinen Standard-Ort für Serien; Calibre schreibt sie in AZW3
     /// nicht verlässlich zurück. Diese Formate dürfen keine Serienänderung anbieten.
-    public static func supportsSeries(url: URL) -> Bool {
-        switch backend(for: url) {
+    public static func supportsSeries(url: URL, format: DetectedFormat? = nil) -> Bool {
+        supportsSeries(subformat: seriesSubformat(for: url, format: format))
+    }
+
+    private static func seriesSubformat(for url: URL, format: DetectedFormat?) -> String {
+        if let format { return format.subformat }
+        let target = MediaFormats.canonicalFileURL(url)
+        return (try? MediaFormats.detect(target))?.subformat ?? target.pathExtension.lowercased()
+    }
+
+    private static func supportsSeries(subformat: String) -> Bool {
+        switch backend(forExtension: subformat) {
         case .epub: return true
-        case .calibre: return url.pathExtension.lowercased() != "azw3"
+        case .calibre: return subformat != "azw3"
         case .pdf, nil: return false
         }
     }

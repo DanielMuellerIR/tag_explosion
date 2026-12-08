@@ -301,6 +301,15 @@ struct LibraryCheckTests {
         #expect(filtered.files.last?.codes.isEmpty == true)
     }
 
+    @Test("Ein leeres Matroska-Video wird als unlesbar gemeldet")
+    func emptyVideoIsUnreadable() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("tagx-empty-\(UUID()).mkv")
+        try Data().write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let item = try #require(LibraryCheck.Item.load(url: url))
+        #expect(codes(LibraryCheck.run([item])) == [.unreadable])
+    }
+
     @Test("Filter auf Regeln und JSON-Roundtrip des Berichts")
     func filterAndJSON() throws {
         var items = cleanAlbum()

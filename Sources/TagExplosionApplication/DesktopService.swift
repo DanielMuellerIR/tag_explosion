@@ -552,6 +552,8 @@ public final class DesktopService {
             "hiddenSelection": .number(Double(model.hiddenSelectionCount)), "busy": .bool(writing || coverJobs[session] != nil),
             "loading": .bool(model.isLoading), "completed": .number(Double(model.loadingCompleted)), "count": .number(Double(model.loadingTotal)),
             "alert": model.alertMessage.map(DesktopValue.string) ?? .null, "dirty": .bool(model.hasDirtyEntries),
+            "selectionDirty": .bool(model.selectionIsDirty),
+            "selectionNeedsSaveReadBack": .bool(model.selectionNeedsSaveReadBack),
             "batch": .array(model.batchResults.map { .object(["path": .string($0.url.path), "status": .string(String(describing: $0.status)), "reason": .string($0.reason)]) })]
         if let job = coverJobs[session] {
             value["coverCompleted"] = .number(Double(job.completed))
@@ -665,7 +667,7 @@ public final class DesktopService {
             if method == "exportLRC" { data = Data(LRC.render(target.syncedLyrics).utf8) }
             else { data = destination.pathExtension.lowercased() == "json" ? try ChapterList.renderJSON(target.chapters) : Data(ChapterList.renderText(target.chapters).utf8) }
             await model.exportData(data, to: destination)
-        case "save": _ = await model.saveEntries(selected.filter(\.isDirty))
+        case "save": await model.saveSelected(selected)
         case "saveAll": await model.saveAll()
         case "retry": await model.retryFailedSaves()
         case "stripLayer": _ = try await model.stripLayer(entry: entry(p, in: model), kind: p["layer"].decode(TagLayerKind.self))

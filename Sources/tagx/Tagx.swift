@@ -122,8 +122,7 @@ struct Show: ParsableCommand {
             do {
                 data = try TagFile.read(at: url, format: format)
             } catch {
-                guard MediaFormats.toleratesMissingTagReader(url, format: format),
-                      (try? MediaInfoReader.read(url: url, output: .json).hasRecognizedFormat) == true else {
+                guard MediaFormats.allowsReadOnlyFallback(for: url, format: format, after: error) else {
                     throw error
                 }
                 data = TagData(properties: [], artworks: [], audio: nil, isReadOnly: true)

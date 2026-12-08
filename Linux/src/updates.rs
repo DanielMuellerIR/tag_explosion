@@ -5,7 +5,7 @@ use crate::{
 };
 use serde_json::{json, Value};
 use std::{
-    collections::HashMap,
+    collections::{hash_map::Entry, HashMap},
     fs::{self, File, OpenOptions},
     io::Write,
     path::{Path, PathBuf},
@@ -118,22 +118,17 @@ pub async fn install_update(
             .inner
             .lock()
             .map_err(|_| update_state_unavailable())?;
-        if inner
-            .pending
-            .get(window.label())
-            .map(|value| value.version.as_str())
-            != Some(version.as_str())
-        {
+        let Entry::Occupied(pending) = inner.pending.entry(window.label().to_owned()) else {
+            return Err(text("Update bitte erneut prüfen", "Check for updates again").into());
+        };
+        if pending.get().version != version {
             return Err(text(
                 "Die bestätigte Updateversion stimmt nicht mehr mit der geprüften Version überein",
                 "The confirmed version no longer matches the checked version",
             )
             .into());
         }
-        let update = inner.pending.remove(window.label()).ok_or(text(
-            "Update bitte erneut prüfen",
-            "Check for updates again",
-        ))?;
+        let update = pending.remove();
         inner.pending.clear();
         update
     };

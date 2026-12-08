@@ -11,7 +11,7 @@ struct EbookBatchEditorView: View {
     /// Serie nur anbieten, wenn alle ausgewählten Formate sie speichern können
     /// (PDF kann nicht).
     private var allSupportSeries: Bool {
-        entries.allSatisfy { EbookTool.supportsSeries(url: $0.url) }
+        entries.allSatisfy { EbookTool.supportsSeries(url: $0.url, format: $0.detectedFormat) }
     }
 
     var body: some View {

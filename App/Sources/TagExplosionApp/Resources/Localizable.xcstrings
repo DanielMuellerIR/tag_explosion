@@ -1791,6 +1791,16 @@
         }
       }
     },
+    "Der gespeicherte Stand konnte nicht neu eingelesen werden.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The saved version could not be read back."
+          }
+        }
+      }
+    },
     "Die Anfrage überschreitet die zulässige Größe.": {
       "localizations": {
         "en": {
@@ -3081,6 +3091,16 @@
         }
       }
     },
+    "Gespeicherten Stand neu einlesen (⌘S)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read the saved version again (⌘S)"
+          }
+        }
+      }
+    },
     "Geöffnete Dateien": {
       "localizations": {
         "en": {
@@ -4241,6 +4261,16 @@
         }
       }
     },
+    "Lesen Sie den gespeicherten Stand zuerst neu ein.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read the saved version again before continuing."
+          }
+        }
+      }
+    },
     "Lesezeichen": {
       "localizations": {
         "en": {
@@ -4747,6 +4777,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "New"
+          }
+        }
+      }
+    },
+    "Neu einlesen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read again"
           }
         }
       }

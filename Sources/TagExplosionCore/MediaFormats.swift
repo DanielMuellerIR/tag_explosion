@@ -115,6 +115,14 @@ public enum MediaFormats {
         return video.contains(ext) || displayOnly.contains(ext) || ext == "aac"
     }
 
+    /// Ein fehlender Tag-Leser ist nur bei einem lesbaren Container tolerierbar.
+    package static func allowsReadOnlyFallback(for url: URL, format: DetectedFormat?, after error: Error) -> Bool {
+        guard case TagError.cannotOpen = error, toleratesMissingTagReader(url, format: format) else {
+            return false
+        }
+        return (try? MediaInfoReader.read(url: url, output: .json).hasRecognizedFormat) == true
+    }
+
     /// E-Book-Endungen: epub/pdf immer; mobi/azw3/fb2 nur mit Calibre
     /// (einmalige Prüfung pro Prozess).
     public static let ebook: Set<String> = {

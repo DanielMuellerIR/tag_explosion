@@ -100,19 +100,25 @@ public final class AppModel {
     }
     public private(set) var isBatchSaving = false
     private var cancelBatchRequested = false
+    private var batchReadBackOnly = false
     private var batchSaveWaiters: [CheckedContinuation<Void, Never>] = []
     public var showBatchResults = false
     public func cancelBatchSave() { cancelBatchRequested = true }
 
     public func retryFailedSaves() async {
-        await retryFailedSaves { await self.save(entry: $0) }
+        let readBackOnly = batchReadBackOnly
+        await retryFailedSaves { entry in
+            if readBackOnly { return await self.retrySaveReadBack(entry) }
+            return await self.save(entry: entry)
+        }
     }
 
     public func retryFailedSaves(saveEntry: @escaping @MainActor (FileEntry) async -> Bool) async {
         guard !isBatchSaving, !isDestructiveActionLocked else { return }
         let previous = batchResults
         let failed = Set(previous.filter { $0.status == .failed }.map(\.url))
-        await saveEntries(entries.filter { failed.contains($0.url) }, saveEntry: saveEntry)
+        await saveEntries(entries.filter { failed.contains($0.url) }, readBackOnly: batchReadBackOnly,
+                          saveEntry: saveEntry)
         let retried = Dictionary(uniqueKeysWithValues: batchResults.map { ($0.url, $0) })
         batchResults = previous.map { retried[$0.url] ?? $0 }
     }
@@ -228,10 +234,16 @@ public final class AppModel {
         AppPreferences().enabled(.automaticBackup)
     }
 
-    /// Speichert alle ausgewählten Dateien mit Änderungen.
-    public func saveSelected() async {
+    /// Liest gespeicherte Dateien der Auswahl erneut ein oder speichert deren Änderungen.
+    public func saveSelected(_ targets: [FileEntry]? = nil) async {
         guard !isDestructiveActionLocked else { return }
-        await saveEntries(selectedEntries.filter(\.isDirty))
+        let entries = targets ?? selectedEntries
+        let waiting = entries.filter { $0.pendingSaveReadBack != nil }
+        if !waiting.isEmpty {
+            await saveEntries(waiting, readBackOnly: true) { await self.retrySaveReadBack($0) }
+        } else {
+            await saveEntries(entries.filter(\.isDirty))
+        }
     }
 
     /// Verwirft Änderungen aller ausgewählten Dateien.
@@ -242,6 +254,20 @@ public final class AppModel {
 
     public var selectionIsDirty: Bool {
         selectedEntries.contains { $0.isDirty }
+    }
+
+    public var selectionNeedsSaveReadBack: Bool {
+        selectedEntries.contains { $0.pendingSaveReadBack != nil }
+    }
+
+    static var saveReadBackRequiredMessage: String {
+        String(localized: "Lesen Sie den gespeicherten Stand zuerst neu ein.")
+    }
+
+    func requireCurrentSaveReadBack(for targets: [FileEntry]) -> Bool {
+        guard targets.contains(where: { $0.pendingSaveReadBack != nil }) else { return true }
+        alertMessage = Self.saveReadBackRequiredMessage
+        return false
     }
 
     /// Die Auswahl kann nur einmal gleichzeitig gespeichert werden. Sichtbar
@@ -323,8 +349,17 @@ public final class AppModel {
         _ dirty: [FileEntry],
         saveEntry: @escaping @MainActor (FileEntry) async -> Bool
     ) async -> Bool {
+        await saveEntries(dirty, readBackOnly: false, saveEntry: saveEntry)
+    }
+
+    @discardableResult
+    private func saveEntries(
+        _ dirty: [FileEntry], readBackOnly: Bool,
+        saveEntry: @MainActor (FileEntry) async -> Bool
+    ) async -> Bool {
         guard !isBatchSaving else { return false }
         isBatchSaving = true
+        batchReadBackOnly = readBackOnly
         cancelBatchRequested = false
         defer {
             isBatchSaving = false
@@ -335,10 +370,12 @@ public final class AppModel {
         let targets = uniqueEntries(dirty)
         batchResults = targets.map { BatchSaveResult(url: $0.url) }
         await waitForSaves(in: targets)
-        let pending = targets.filter(\.isDirty)
-        guard await backupIfNeeded(before: pending) else {
+        let needsAction: (FileEntry) -> Bool = { entry in
+            entry.pendingSaveReadBack != nil || (!readBackOnly && entry.isDirty)
+        }
+        if !readBackOnly, !(await backupIfNeeded(before: targets.filter(\.isDirty))) {
             batchResults = targets.map {
-                BatchSaveResult(url: $0.url, status: $0.isDirty ? .failed : .skipped,
+                BatchSaveResult(url: $0.url, status: needsAction($0) ? .failed : .skipped,
                                 reason: alertMessage ?? String(localized: "Sicherung fehlgeschlagen"))
             }
             return false
@@ -351,7 +388,7 @@ public final class AppModel {
                 succeeded = false
                 continue
             }
-            guard entry.isDirty else {
+            guard needsAction(entry) else {
                 batchResults[index].status = .skipped
                 batchResults[index].reason = String(localized: "Unverändert")
                 continue
@@ -887,6 +924,10 @@ public final class AppModel {
     /// enthält dann den fremden Stand, das Überschreiben bleibt also umkehrbar.
     @discardableResult
     public func save(entry: FileEntry, ignoringDiskChange: Bool = false) async -> Bool {
+        if entry.pendingSaveReadBack != nil {
+            guard await retrySaveReadBack(entry) else { return false }
+            guard entry.isDirty else { return true }
+        }
         guard entry.hasWriteAccess else {
             entry.lastError = String(localized: "Die Datei ist schreibgeschützt.")
             return false
@@ -1020,16 +1061,22 @@ public final class AppModel {
     public func save(entry: FileEntry,
               staleCandidate: FileEntry? = nil,
               writeSnapshot: @escaping @Sendable (FileEntry.SaveSnapshot) async throws -> (LoadedData, FileStamp?)) async -> Bool {
+        guard entry.pendingSaveReadBack == nil else { return false }
         guard let snapshot = entry.beginSaving() else { return !entry.isDirty }
         defer { entry.finishSaving() }
 
         do {
             let (reloaded, stamp) = try await writeSnapshot(snapshot)
             guard entry.acceptSaveReadBack(snapshot, reloaded: reloaded, stamp: stamp) else {
-                throw PartialSaveError(completed: [entry.url.lastPathComponent],
+                throw SaveReadBackError(completed: [entry.url.path],
                                        underlying: TagError.cannotOpen(path: entry.url.path))
             }
             return true
+        } catch let error as SaveReadBackError {
+            entry.recordPendingSaveReadBack(snapshot, completed: error.completed)
+            entry.lastError = error.localizedDescription
+            if !isBatchSaving { alertMessage = error.localizedDescription }
+            return false
         } catch let error as PartialSaveError {
             entry.lastError = error.localizedDescription
             if case TagError.fileChangedOnDisk = error.underlying, let staleCandidate {
@@ -1055,6 +1102,29 @@ public final class AppModel {
                 alertMessage = String(localized: "Speichern fehlgeschlagen: \(entry.url.lastPathComponent)")
                     + "\n" + error.localizedDescription
             }
+            return false
+        }
+    }
+
+    private func retrySaveReadBack(_ entry: FileEntry) async -> Bool {
+        guard let pending = entry.pendingSaveReadBack, !entry.isSaving else { return false }
+        entry.isSaving = true
+        defer { entry.finishSaving() }
+        let url = entry.url
+        let format = entry.detectedFormat
+        do {
+            let (loaded, stamp) = try await BlockingWork.run {
+                try AppFileIO.readStamped(url: url, format: format)
+            }
+            let snapshot = entry.pendingSaveReadBack?.snapshot ?? pending.snapshot
+            guard entry.acceptSaveReadBack(snapshot, reloaded: loaded, stamp: stamp) else {
+                throw TagError.cannotOpen(path: url.path)
+            }
+            return true
+        } catch {
+            let message = SaveReadBackError(completed: pending.completed, underlying: error).localizedDescription
+            entry.lastError = message
+            if !isBatchSaving { alertMessage = message }
             return false
         }
     }

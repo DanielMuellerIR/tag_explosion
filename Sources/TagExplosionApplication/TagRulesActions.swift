@@ -99,7 +99,7 @@ extension AppModel {
     /// ohne für einen abgelehnten Regelsatz echte Medien schreiben zu müssen.
     public func applyRules(_ document: TagRuleDocument, to targets: [FileEntry],
                     save: ([FileEntry]) async -> Bool) async -> Bool {
-        guard !isDestructiveActionLocked else { return false }
+        guard !isDestructiveActionLocked, requireCurrentSaveReadBack(for: targets) else { return false }
         let inputs = ruleInputs(for: targets)
         guard let plans = await prepareRules(document, inputs: inputs) else { return false }
         return await applyPreparedRules(plans, matching: inputs, to: targets, save: save)
@@ -128,7 +128,8 @@ extension AppModel {
 
     private func applyPreparedRules(_ plans: [TagRulePlan], matching inputs: [TagRuleInput],
                                     to targets: [FileEntry], save: ([FileEntry]) async -> Bool) async -> Bool {
-        guard !isDestructiveActionLocked, inputs == ruleInputs(for: targets) else { return false }
+        guard !isDestructiveActionLocked, requireCurrentSaveReadBack(for: targets),
+              inputs == ruleInputs(for: targets) else { return false }
         let outcome = applyRulePlan(plans, to: targets)
         if !outcome.failed.isEmpty {
             alertMessage = String(localized: "Nicht übernommen:") + "\n"

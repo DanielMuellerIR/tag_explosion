@@ -202,14 +202,14 @@ for (const confirmed of [false, true]) {
   const check = deferred();
   Object.assign(context, {
     currentModal: null, pendingAutomaticUpdate: null, manualUpdateInProgress: false,
-    closingDecision: false, savingSettings: false, state: {},
+    closingDecision: false, savingSettings: false, decisionsInProgress: false, state: {},
     localStorage: { getItem: key => preference.get(key) },
     setTimeout: callback => callbacks.push(callback),
     invoke: method => { assert.equal(method, 'check_update'); return check.promise; },
   });
-  for (const name of ['dismissDialog', 'modal', 'scheduleAutomaticUpdate', 'showPendingAutomaticUpdate'])
+  for (const name of ['dismissDialog', 'modal', 'scheduleAutomaticUpdate', 'dialogPending', 'showPendingAutomaticUpdate'])
     vm.runInContext(functionText(name), context);
-  for (const name of ['updates', 'offerUpdate'])
+  for (const name of ['updates', 'offerUpdate', 'decisions'])
     vm.runInContext('async ' + functionText(name), context);
   const dialog = context.$('dialog');
   const title = () => context.$('dialog-title').textContent;
@@ -231,6 +231,45 @@ for (const confirmed of [false, true]) {
   context.dismissDialog();
   scheduled();
   assert.equal(dialog.open, false);
+
+  const cleared = deferred();
+  context.state = { alert: 'Hinweistext' };
+  context.request = method => { assert.equal(method, 'clearAlert'); return cleared.promise; };
+  context.updateState = value => { context.state = value; };
+  const decision = context.decisions();
+  await context.updates(true);
+  assert.equal(dialog.open, false);
+  cleared.resolve({});
+  await new Promise(setImmediate);
+  assert.equal(title(), 'Hinweis');
+  context.dismissDialog();
+  await decision;
+  scheduled();
+  assert.equal(title(), 'Update verfügbar');
+  context.dismissDialog();
+
+  const installed = deferred();
+  const installing = deferred();
+  Object.assign(context, {
+    enqueue: callback => callback(), flush: async () => {}, status() {},
+    invoke: method => {
+      if (method === 'check_update') return check.promise;
+      assert.equal(method, 'install_update');
+      installing.resolve();
+      return installed.promise;
+    },
+  });
+  const manual = context.updates();
+  await new Promise(setImmediate);
+  context.$('dialog-actions').children[1].events.click({});
+  await installing.promise;
+  const duringDownload = context.modal('Einstellungen', 'Entwurf');
+  installed.resolve();
+  await manual;
+  assert.equal(title(), 'Einstellungen');
+  assert.equal(dialog.open, true);
+  context.dismissDialog();
+  await duringDownload;
 
   const disabling = context.modal('Einstellungen', 'Automatische Updates abschalten');
   await context.updates(true);
@@ -488,5 +527,32 @@ for (const confirmed of [false, true]) {
   assert.equal(locate(element => element.tag === 'article'), undefined);
   assert.equal(requests.length, 3);
   context.document.createElement = createElement;
+}
+{
+  vm.runInContext('async ' + functionText('selectEntry'), context);
+  const entries = [{ path: 'a' }, { path: 'c' }, { path: 'd' }];
+  const selected = [];
+  const setState = next => { context.state = next; };
+  Object.assign(context, {
+    technicalLoading: false, lastSelected: 'hidden', state: { entries, selection: ['hidden'] },
+    flush: async () => {}, updateState: setState, renderSelection: async () => {},
+    request: async (method, { paths }) => {
+      assert.equal(method, 'select');
+      selected.push([...paths]);
+      return { entries, selection: paths };
+    },
+  });
+  await context.selectEntry('c', { shiftKey: true });
+  await context.selectEntry('d', { shiftKey: true });
+  assert.deepEqual(selected, [['c'], ['c', 'd']]);
+
+  Object.assign(context, { pending: false, batchChanges: {}, operations: 0,
+    renderFileList() {}, status() {} });
+  vm.runInContext(functionText('updateState'), context);
+  context.updateState({ entries, selection: ['hidden'], selectionDirty: true, total: 4 });
+  assert.equal(context.$('save').disabled, false);
+  context.updateState({ entries, selection: ['hidden'], selectionNeedsSaveReadBack: true, total: 4 });
+  assert.equal(context.$('save').disabled, false);
+  assert.equal(context.$('save').textContent, 'Neu einlesen');
 }
 console.log('Frontend-Regressionen bestanden');

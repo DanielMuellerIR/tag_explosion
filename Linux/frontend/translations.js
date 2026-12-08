@@ -673,6 +673,7 @@ const english = {
   "Sortiertitel": "Sort title",
   "Speichere Änderungen …": "Saving changes …",
   "Speichern": "Save",
+  "Neu einlesen": "Read again",
   "Speichern fehlgeschlagen. Die Aktion wurde nicht ausgeführt.": "Saving failed. The action was not performed.",
   "Speichern fehlgeschlagen: %@": "Saving failed: %@",
   "Speichern …": "Save…",

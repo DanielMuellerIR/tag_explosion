@@ -19,12 +19,16 @@ enum InspectorZip {
     static func verifiedEntries(in archive: Archive, source: InspectorSource,
                                 cancellation: ExternalToolRunner.Cancellation?) throws -> [Entry] {
         let expected: UInt64
-        switch source {
-        case .file(let url):
-            expected = try ZipContainer.declaredEntryCount(at: url, limit: openEntryLimit, cancellation: cancellation)
-        case .embedded(let name, let data):
-            expected = try ZipContainer.declaredEntryCount(in: data, path: name, limit: openEntryLimit,
-                                                            cancellation: cancellation)
+        do {
+            switch source {
+            case .file(let url):
+                expected = try ZipContainer.declaredEntryCount(at: url, limit: openEntryLimit, cancellation: cancellation)
+            case .embedded(let name, let data):
+                expected = try ZipContainer.declaredEntryCount(in: data, path: name, limit: openEntryLimit,
+                                                                cancellation: cancellation)
+            }
+        } catch TagError.cannotOpen {
+            throw InspectorError.unsupportedFormat
         }
         var entries: [Entry] = []
         for entry in archive {

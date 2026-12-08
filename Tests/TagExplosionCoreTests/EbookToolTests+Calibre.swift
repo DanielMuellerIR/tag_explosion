@@ -22,6 +22,32 @@ extension EbookToolTests {
         #expect(try Data(contentsOf: url) == before)
     }
 
+    @Test("KF8 lehnt Serienänderungen auch mit MOBI-Endung ab",
+          .enabled(if: Self.calibreFixtureAvailable), arguments: [false, true])
+    func kf8WithMobiExtensionRejectsSeriesChanges(symlink: Bool) throws {
+        let originalURL = try Fixtures.workingCopy("book.azw3")
+        let folder = originalURL.deletingLastPathComponent()
+        let url = folder.appendingPathComponent("book.mobi")
+        if symlink {
+            try FileManager.default.createSymbolicLink(at: url, withDestinationURL: originalURL)
+        } else {
+            try FileManager.default.copyItem(at: originalURL, to: url)
+        }
+        defer { try? FileManager.default.removeItem(at: url) }
+        let format = try #require(try MediaFormats.detect(url))
+        #expect(format.subformat == "azw3")
+        #expect(format.allowsWriting)
+        #expect(!EbookTool.supportsSeries(url: url))
+        let original = try EbookTool.readSnapshot(url: url, includeCover: false, format: format).value.fields
+        var edited = original
+        edited.series = "Nicht speicherbar"
+        let before = try Data(contentsOf: url)
+        #expect(throws: TagError.seriesUnsupported(path: url.path)) {
+            try EbookTool.write(url: url, fields: edited, original: original, coverUpdate: .unchanged)
+        }
+        #expect(try Data(contentsOf: url) == before)
+    }
+
     @Test("Calibre: gemeinsames Lesen und Schreiben benötigen jeweils einen Prozess")
     func combinedCalibreInvocation() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("tagx-calibre-\(UUID().uuidString)")

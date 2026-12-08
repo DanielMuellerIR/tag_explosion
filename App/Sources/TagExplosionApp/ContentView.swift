@@ -92,11 +92,13 @@ struct ContentView: View {
                 Button {
                     Task { await model.saveSelected() }
                 } label: {
-                    Label("Speichern", systemImage: "checkmark.circle.fill")
+                    Label(model.selectionNeedsSaveReadBack ? LocalizedStringKey("Neu einlesen") : "Speichern",
+                          systemImage: model.selectionNeedsSaveReadBack ? "arrow.clockwise" : "checkmark.circle.fill")
                 }
-                .disabled(inspectorURL != nil || !model.selectionIsDirty || model.selectionIsSaving
+                .disabled(inspectorURL != nil || (!model.selectionIsDirty && !model.selectionNeedsSaveReadBack) || model.selectionIsSaving
                           || model.isDestructiveActionLocked)
-                .help("Änderungen der Auswahl speichern (⌘S)")
+                .help(model.selectionNeedsSaveReadBack ? Text("Gespeicherten Stand neu einlesen (⌘S)")
+                      : Text("Änderungen der Auswahl speichern (⌘S)"))
 
                 if model.entries.lazy.filter(\.isDirty).prefix(2).count == 2 {
                     Button {

@@ -645,10 +645,12 @@ enum FourDWriteProXHTML {
             let depth: Int
             var rows: [[String]] = []
             var row: [String]?
+            var rowDepth: Int?
             var cell: Text?
+            var cellDepth: Int?
             var column = 0
             var occupiedUntil = Array(repeating: 0, count: InspectorPagePreview.maximumColumns)
-            var nestedTableDepth: Int?
+            var ignoredDepth: Int?
 
             mutating func beginCell(columnSpan: Int, rowSpan: Int, available: Int) -> (used: Int, clipped: Bool) {
                 guard let count = row?.count else { return (0, false) }
@@ -667,7 +669,15 @@ enum FourDWriteProXHTML {
                 return (end - count, width < columnSpan)
             }
 
+            mutating func finishCell() {
+                if let cell, row?.indices.contains(column) == true { row?[column] = cell.value }
+                cell = nil
+                cellDepth = nil
+            }
+
             mutating func finishRow(available: Int) -> (used: Int, clipped: Bool) {
+                finishCell()
+                rowDepth = nil
                 guard var current = row else { return (0, false) }
                 row = nil
                 let last = occupiedUntil.lastIndex { $0 > rows.count }.map { $0 + 1 } ?? 0
@@ -754,17 +764,21 @@ enum FourDWriteProXHTML {
             }
 
             if table != nil {
-                if table?.nestedTableDepth != nil { return }
-                if name == "table" {
-                    table?.nestedTableDepth = depth
+                if table?.ignoredDepth != nil { return }
+                let opensCell = name == "td" || name == "th"
+                if name == "table" || (name == "tr" && table?.rowDepth != nil)
+                    || (opensCell && (table?.cellDepth != nil || table?.rowDepth == nil)) {
+                    table?.ignoredDepth = depth
                     clipped = true
                     return
                 }
-                if name == "tr", table?.row == nil {
+                if name == "tr" {
+                    table?.rowDepth = depth
                     if (table?.rows.count ?? 0) < InspectorPagePreview.maximumRows { table?.row = [] }
                     else { clipped = true }
                 }
-                if name == "td" || name == "th", table?.cell == nil {
+                if opensCell {
+                    table?.cellDepth = depth
                     let columnSpan = max(1, Int(attributes["colspan"] ?? "") ?? 1)
                     let rowSpan = max(0, Int(attributes["rowspan"] ?? "") ?? 1)
                     if let allocation = table?.beginCell(columnSpan: columnSpan, rowSpan: rowSpan,
@@ -793,18 +807,17 @@ enum FourDWriteProXHTML {
                 bandBreak(name, place: place, section: section)
                 return
             }
-            if let hiddenDepth = table?.nestedTableDepth {
-                if hiddenDepth == depth { table?.nestedTableDepth = nil }
+            if let hiddenDepth = table?.ignoredDepth {
+                if hiddenDepth == depth { table?.ignoredDepth = nil }
                 return
             }
             if let tableDepth = table?.depth {
-                if name == "td" || name == "th", let cell = table?.cell, let column = table?.column {
-                    table?.row?[column] = cell.value
-                    table?.cell = nil
-                } else if name == "tr", let allocation = table?.finishRow(available: remainingCells) {
+                if table?.cellDepth == depth {
+                    table?.finishCell()
+                } else if table?.rowDepth == depth, let allocation = table?.finishRow(available: remainingCells) {
                     remainingCells -= allocation.used
                     clipped = clipped || allocation.clipped
-                } else if name == "thead" || name == "tbody" || name == "tfoot" {
+                } else if table?.rowDepth == nil, name == "thead" || name == "tbody" || name == "tfoot" {
                     table?.endRowGroup()
                 } else if name == "table", tableDepth == depth {
                     if let rows = table?.rows, !rows.isEmpty { appendBlock(.init(rows: rows)) }
@@ -828,7 +841,7 @@ enum FourDWriteProXHTML {
                 complete = bands[key, default: [:]][place, default: Text()]
                     .add(text, limit: limit, remaining: &remainingText)
             } else if table != nil {
-                if table?.nestedTableDepth != nil { return }
+                if table?.ignoredDepth != nil { return }
                 complete = table?.cell?.add(text, limit: 768, remaining: &remainingText) ?? true
             } else {
                 complete = block.add(text, limit: limit, remaining: &remainingText)

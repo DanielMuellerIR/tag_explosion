@@ -199,7 +199,7 @@ struct Parse: ParsableCommand {
         for path in files {
             let url = try resolveFile(path)
             guard let format = try MediaFormats.detect(url), format.kind != .invoice,
-                  format.kind != .playlist else {
+                  format.kind != .playlist, format.kind != .inspector else {
                 throw ValidationError("Not a taggable media file: \(url.path)")
             }
             if apply, !format.allowsWriting { throw TagError.readOnly(path: url.path) }

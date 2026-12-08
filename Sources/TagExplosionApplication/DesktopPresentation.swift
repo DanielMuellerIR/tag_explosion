@@ -34,7 +34,7 @@ enum DesktopPresentation {
         for entry in entries {
             if let fields = supportedFields(entry) { supported.formIntersection(fields) }
         }
-        if first.kind == .ebook, entries.contains(where: { !EbookTool.supportsSeries(url: $0.url) }) {
+        if first.kind == .ebook, entries.contains(where: { !EbookTool.supportsSeries(url: $0.url, format: $0.detectedFormat) }) {
             supported.subtract(["series", "seriesIndex"])
         }
         let supportsR128 = entries.allSatisfy { FixedFields.supportsR128($0.url) }
@@ -93,7 +93,7 @@ enum DesktopPresentation {
             result["sidecarFields"] = try .encoding(entry.imageReading.sidecarFields.map(\.rawValue))
             result["sidecar"] = entry.imageReading.sidecarURL.map { .string($0.path) } ?? .null
         case .ebook:
-            result["supportsSeries"] = .bool(EbookTool.supportsSeries(url: entry.url))
+            result["supportsSeries"] = .bool(EbookTool.supportsSeries(url: entry.url, format: entry.detectedFormat))
             result["supportsCover"] = .bool(EbookTool.supportsCover(url: entry.url))
             result["hasCover"] = .bool((entry.ebookCoverReplacement ?? entry.ebookOriginalCover) != nil)
         case .document:

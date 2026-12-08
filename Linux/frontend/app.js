@@ -96,9 +96,8 @@ function updateState(next) {
   const selection = new Set(state.selection);
   renderFileList(state.entries, selection);
   const hasDraft = pending || Object.keys(batchChanges).length > 0;
-  $("save").disabled = !hasDraft && !state.entries.some(
-    (entry) => entry.dirty && selection.has(entry.path),
-  );
+  $("save").disabled = !hasDraft && !state.selectionDirty && !state.selectionNeedsSaveReadBack;
+  $("save").textContent = t(state.selectionNeedsSaveReadBack ? "Neu einlesen" : "Speichern");
   $("save-all").disabled = !state.dirty && !hasDraft;
   $("check").disabled = !state.total;
   $("cancel").hidden = !state.busy && !state.loading && !operations;
@@ -196,6 +195,7 @@ let currentModal = null;
 let pendingAutomaticUpdate = null;
 let manualUpdateInProgress = false;
 let savingSettings = false;
+let decisionsInProgress = false;
 function dismissDialog() {
   if (currentModal) currentModal(null);
 }
@@ -239,40 +239,45 @@ function showError(error) {
   return modal("Hinweis", message);
 }
 async function decisions() {
-  while (state.conflict || state.externalImport || state.staleWrite) {
-    let params;
-    if (state.conflict) {
-      const choice = await modal(state.conflict.title, state.conflict.message, [
-        { title: "Abbrechen", value: "cancel" },
-        { title: "Verwerfen", value: "discard", danger: true },
-        { title: "Speichern", value: "save", primary: true },
-      ]);
-      params = { dirty: choice ?? "cancel" };
-    } else if (state.externalImport) {
-      const choice = await modal("Externe Importziele", state.externalImport, [
-        { title: "Abbrechen", value: false },
-        { title: "Alle Ziele freigeben", value: true, danger: true },
-      ]);
-      params = { external: choice === true };
-    } else {
-      const choice = await modal(
-        "Datei wurde außerhalb geändert",
-        `${state.staleWrite}\n\n${t("Die Datei wurde seit dem Öffnen geändert. Speichern überschreibt diese Änderung; der jetzige Stand wird vorher im Papierkorb gesichert, sofern der abgesicherte Modus aktiv ist.")}`,
-        [
+  decisionsInProgress = true;
+  try {
+    while (state.conflict || state.externalImport || state.staleWrite) {
+      let params;
+      if (state.conflict) {
+        const choice = await modal(state.conflict.title, state.conflict.message, [
+          { title: "Abbrechen", value: "cancel" },
+          { title: "Verwerfen", value: "discard", danger: true },
+          { title: "Speichern", value: "save", primary: true },
+        ]);
+        params = { dirty: choice ?? "cancel" };
+      } else if (state.externalImport) {
+        const choice = await modal("Externe Importziele", state.externalImport, [
           { title: "Abbrechen", value: false },
-          { title: "Trotzdem speichern", value: true, danger: true },
-        ],
-      );
-      params = { overwrite: choice === true };
+          { title: "Alle Ziele freigeben", value: true, danger: true },
+        ]);
+        params = { external: choice === true };
+      } else {
+        const choice = await modal(
+          "Datei wurde außerhalb geändert",
+          `${state.staleWrite}\n\n${t("Die Datei wurde seit dem Öffnen geändert. Speichern überschreibt diese Änderung; der jetzige Stand wird vorher im Papierkorb gesichert, sofern der abgesicherte Modus aktiv ist.")}`,
+          [
+            { title: "Abbrechen", value: false },
+            { title: "Trotzdem speichern", value: true, danger: true },
+          ],
+        );
+        params = { overwrite: choice === true };
+      }
+      updateState(await request("resolve", params));
     }
-    updateState(await request("resolve", params));
+    if (state.alert) {
+      const text = state.alert;
+      updateState(await request("clearAlert"));
+      await modal("Hinweis", text);
+    }
+  } finally {
+    decisionsInProgress = false;
+    scheduleAutomaticUpdate();
   }
-  if (state.alert) {
-    const text = state.alert;
-    updateState(await request("clearAlert"));
-    await modal("Hinweis", text);
-  }
-  scheduleAutomaticUpdate();
 }
 const renderFileList = createFileList(
   $("file-list"),
@@ -287,9 +292,9 @@ async function selectEntry(path, event = {}) {
     if (event.shiftKey && lastSelected) {
       const a = state.entries.findIndex((entry) => entry.path === lastSelected),
         b = state.entries.findIndex((entry) => entry.path === path);
-      selection = state.entries
-        .slice(Math.min(a, b), Math.max(a, b) + 1)
-        .map((entry) => entry.path);
+      selection = a < 0 || b < 0
+        ? [path]
+        : state.entries.slice(Math.min(a, b), Math.max(a, b) + 1).map((entry) => entry.path);
     } else if (event.ctrlKey || event.metaKey)
       selection = state.selection.includes(path)
         ? state.selection.filter((value) => value !== path)
@@ -2344,15 +2349,18 @@ async function updates(automatic = false) {
 function scheduleAutomaticUpdate() {
   if (pendingAutomaticUpdate) setTimeout(showPendingAutomaticUpdate, 0);
 }
+function dialogPending() {
+  return currentModal || closingDecision || decisionsInProgress || state.alert ||
+    state.conflict || state.externalImport || state.staleWrite;
+}
 function showPendingAutomaticUpdate() {
-  if (!pendingAutomaticUpdate || currentModal || closingDecision || manualUpdateInProgress || savingSettings ||
-      state.conflict || state.externalImport || state.staleWrite) return;
+  if (!pendingAutomaticUpdate || dialogPending() || manualUpdateInProgress || savingSettings) return;
   const found = pendingAutomaticUpdate;
   pendingAutomaticUpdate = null;
   if (localStorage.getItem("automaticUpdates") === "false") return;
-  offerUpdate(found, true).catch(error => status(String(error)));
+  offerUpdate(found).catch(error => status(String(error)));
 }
-async function offerUpdate(found, automatic = false) {
+async function offerUpdate(found) {
   if (
     await modal(
       "Update verfügbar",
@@ -2368,7 +2376,7 @@ async function offerUpdate(found, automatic = false) {
     const message = t(
       "Die neue Version wird beim nächsten regulären Start verwendet. Ungespeicherte Änderungen bleiben in dieser Sitzung erhalten.",
     );
-    if (automatic && (currentModal || closingDecision)) status(message);
+    if (dialogPending()) status(message);
     else await modal("Update installiert", message);
   }
 }

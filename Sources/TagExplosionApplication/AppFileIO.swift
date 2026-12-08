@@ -40,7 +40,7 @@ public enum AppFileIO {
                 // für sie, bearbeitbar sind sie nicht. Ohne diesen Weg endet
                 // das Öffnen mit einem Fehler statt mit einer Ansicht. Eine
                 // NFO daneben bleibt trotzdem editierbar.
-                guard MediaFormats.toleratesMissingTagReader(url, format: format) else {
+                guard MediaFormats.allowsReadOnlyFallback(for: url, format: format, after: error) else {
                     throw error
                 }
                 return .audio(TagData(properties: [], artworks: [], audio: nil, isReadOnly: true),
@@ -117,23 +117,26 @@ public enum AppFileIO {
 
     /// Nach gemeinsamer Vorbereitung schreiben; spätere IO-Fehler können
     /// trotzdem auftreten. Die Meldung nennt dann jedes bereits geänderte Ziel.
+    @discardableResult
     public nonisolated static func writeAudioSidecars(_ audio: FileEntry.AudioSnapshot,
                                               for url: URL,
-                                              completed: [String] = []) throws {
+                                              completed: [String] = []) throws -> [String] {
         var completed = completed
         do {
             if let lines = audio.sidecarLyrics {
                 try LRC.writeSidecar(lines, for: url, expecting: audio.lrcState, backUp: false)
-                completed.append(LRC.sidecarURL(for: url).lastPathComponent)
+                completed.append(LRC.sidecarURL(for: url).path)
             }
             if let nfo = audio.nfo {
                 try KodiNFOFile.write(url: nfo.url, fields: nfo.fields,
                                       original: nfo.original, expecting: nfo.stamp)
+                completed.append(nfo.url.path)
             }
         } catch {
             guard !completed.isEmpty else { throw error }
             throw PartialSaveError(completed: completed, underlying: error)
         }
+        return completed
     }
 
     /// Liest Datei-Zustand UND Stempel als konsistenten Schnappschuss: Der
@@ -183,7 +186,14 @@ public enum AppFileIO {
     /// Damit kann ein UI-Edit während await nicht in diesen Schreibvorgang rutschen.
     public nonisolated static func write(snapshot: FileEntry.SaveSnapshot,
                                           to url: URL, kind: MediaKind,
-                                          expecting stamp: FileStamp?, preferImageSidecar: Bool, id3Version: ID3Version) throws -> (LoadedData, FileStamp?) {
+                                          expecting stamp: FileStamp?, preferImageSidecar: Bool, id3Version: ID3Version,
+                                          readBack: (URL, MediaKind) throws -> (LoadedData, FileStamp?) = {
+                                              try readStamped(url: $0, kind: $1)
+                                          }) throws -> (LoadedData, FileStamp?) {
+        func readAfterWriting(_ completed: [String]) throws -> (LoadedData, FileStamp?) {
+            do { return try readBack(url, kind) }
+            catch { throw SaveReadBackError(completed: completed, underlying: error) }
+        }
         // Hat ein anderes Programm die Datei seit dem Öffnen geändert, wäre das
         // Speichern ein stilles Überschreiben fremder Arbeit. Diese frühe
         // Prüfung bricht vor Backup und Kopie ab; der Stempel wandert
@@ -214,8 +224,7 @@ public enum AppFileIO {
             // beide Sidecars, bevor eine davon geschrieben wird.
             try prepareAudioSidecars(audio, for: url)
             if !audio.mediaChanged {
-                try writeAudioSidecars(audio, for: url)
-                return try readStamped(url: url, kind: kind)
+                return try readAfterWriting(writeAudioSidecars(audio, for: url))
             }
         }
         if case .ebook(let fields, let original, let cover) = snapshot {
@@ -244,6 +253,7 @@ public enum AppFileIO {
         // Abgesicherter Modus: erst die unveränderte Kopie in den Papierkorb,
         // dann schreiben. Scheitert die Sicherung, wird bewusst nicht geschrieben.
         try TrashBackup.shared.backUp(imageDestination?.url ?? url, reason: snapshot.backupReason)
+        var completed = [(imageDestination?.url ?? url).path]
         switch (kind, snapshot) {
         case (.audio, .audio(let audio)):
             let embedsSynced = audio.original.supportsSyncedLyrics
@@ -252,7 +262,7 @@ public enum AppFileIO {
                               syncedLyrics: embedsSynced ? audio.syncedLyrics : nil,
                               lyricsLanguage: embedsSynced ? audio.lyricsLanguage : nil,
                               to: url, expecting: stamp, id3Version: id3Version)
-            try writeAudioSidecars(audio, for: url, completed: [url.lastPathComponent])
+            completed = try writeAudioSidecars(audio, for: url, completed: completed)
         case (.image, .image(let fields, let original, let sidecar)):
             try ExifTool.writeCoreFields(url: url, fields: fields, original: original,
                                          expecting: stamp, to: imageDestination,
@@ -273,7 +283,7 @@ public enum AppFileIO {
         default:
             throw TagError.saveFailed(path: url.path)
         }
-        return try readStamped(url: url, kind: kind)
+        return try readAfterWriting(completed)
     }
 
 }

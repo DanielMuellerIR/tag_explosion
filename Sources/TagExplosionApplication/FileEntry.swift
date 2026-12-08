@@ -357,6 +357,15 @@ public final class FileEntry: Identifiable {
 
     /// Fehlertext des letzten Speicherversuchs (nil = ok).
     public var lastError: String?
+    struct PendingSaveReadBack {
+        let snapshot: SaveSnapshot
+        let completed: [String]
+    }
+    private(set) var pendingSaveReadBack: PendingSaveReadBack?
+
+    func recordPendingSaveReadBack(_ snapshot: SaveSnapshot, completed: [String]) {
+        pendingSaveReadBack = .init(snapshot: snapshot, completed: completed)
+    }
     /// Ein Speichervorgang pro Datei reicht aus. Der Zustand verhindert, dass
     /// zwei Buttons gleichzeitig denselben TagLib-/Dateischreibvorgang starten.
     public var isSaving = false
@@ -489,6 +498,7 @@ public final class FileEntry: Identifiable {
             }
         }
         self.init(url: url, payload: payload, stamp: other.diskStamp, format: other.detectedFormat)
+        pendingSaveReadBack = other.pendingSaveReadBack
         lastError = other.lastError
     }
 
@@ -569,6 +579,11 @@ public final class FileEntry: Identifiable {
     /// Verwirft alle ungespeicherten Änderungen.
     public func revert() {
         state.payload = EntryState(state.payload.loaded)
+        if let pending = pendingSaveReadBack, let discarded = saveSnapshot() {
+            // Der vorläufige Puffer stammt vom alten Lesestand. Beim Rücklesen
+            // gilt erst eine Eingabe nach diesem Verwerfen als neue Änderung.
+            pendingSaveReadBack = .init(snapshot: discarded, completed: pending.completed)
+        }
         lastError = nil
     }
 
@@ -613,14 +628,13 @@ public final class FileEntry: Identifiable {
     /// atomare Austausch gäbe der Datei eine neue Identität, änderte die
     /// Änderungszeit, legte eine Sicherung an und ließe vorhandene Hardlinks
     /// auf dem alten Stand zurück.
-    /// Während eines laufenden Speicherns wird bewusst NICHT normalisiert:
-    /// `ebookOriginalCover` ist dann veraltet (das Read-back ersetzt es gleich
-    /// durch das gerade geschriebene Cover). Eine Auswahl des alten Originals
+    /// Während des Speicherns und bis zum erfolgreichen Rücklesen bleibt
+    /// `ebookOriginalCover` auf dem vorherigen Stand. Eine Auswahl des alten Originals
     /// würde sonst zu nil normalisiert und ginge nach dem Save verloren —
     /// `acceptSaved` gleicht die Auswahl stattdessen mit dem wirklich
     /// geschriebenen Cover ab.
     public func setEbookCover(_ data: Data) {
-        ebookState?.coverReplacement = (!isSaving && data == ebookOriginalCover) ? nil : data
+        ebookState?.coverReplacement = (!isSaving && pendingSaveReadBack == nil && data == ebookOriginalCover) ? nil : data
     }
 
     /// Frisch gelesenen Platten-Zustand als neues Original übernehmen.
@@ -639,8 +653,7 @@ public final class FileEntry: Identifiable {
         case (.nfo, .subtitle), (.subtitle, .nfo):
             return false
         default:
-            state = (payload, stamp)
-            lastError = nil
+            acceptOriginal(payload, stamp: stamp)
             return true
         }
     }
@@ -655,27 +668,30 @@ public final class FileEntry: Identifiable {
             return nil
         }
         guard isDirty || allowingUnchanged else { lastError = nil; return nil }
-        let snapshot: SaveSnapshot
+        guard let snapshot = saveSnapshot() else { return nil }
+        isSaving = true
+        return snapshot
+    }
+
+    private func saveSnapshot() -> SaveSnapshot? {
         switch state.payload {
         case .audio(let audio):
-            snapshot = .audio(audio.snapshot)
+            return .audio(audio.snapshot)
         case .image(let reading, let fields):
-            snapshot = .image(fields: fields, original: reading.fields, sidecar: reading.sidecar)
+            return .image(fields: fields, original: reading.fields, sidecar: reading.sidecar)
         case .ebook(let ebook):
-            snapshot = .ebook(fields: ebook.fields, original: ebook.original, cover: ebook.coverReplacement)
+            return .ebook(fields: ebook.fields, original: ebook.original, cover: ebook.coverReplacement)
         case .invoice, .inspector:
             return nil
         case .document(let document):
-            snapshot = .document(fields: document.fields, original: document.original)
+            return .document(fields: document.fields, original: document.original)
         case .nfo(let contents, let fields):
-            snapshot = .sidecar(fields: .nfo(fields), original: .nfo(contents.fields))
+            return .sidecar(fields: .nfo(fields), original: .nfo(contents.fields))
         case .subtitle(let contents, let fields):
-            snapshot = .sidecar(fields: .subtitle(fields), original: .subtitle(contents.fields))
+            return .sidecar(fields: .subtitle(fields), original: .subtitle(contents.fields))
         case .playlist(let contents, let fields):
-            snapshot = .playlist(fields: fields, original: contents.fields)
+            return .playlist(fields: fields, original: contents.fields)
         }
-        isSaving = true
-        return snapshot
     }
 
     /// Macht die Bedienung wieder frei, auch wenn das Schreiben fehlgeschlagen
@@ -741,9 +757,14 @@ public final class FileEntry: Identifiable {
             // Der Stempel ist nur zusammen mit dem passenden Lesestand gültig.
             return false
         }
-        state = (payload, stamp)
-        lastError = nil
+        acceptOriginal(payload, stamp: stamp)
         return true
+    }
+
+    private func acceptOriginal(_ payload: EntryState, stamp: FileStamp?) {
+        state = (payload, stamp)
+        pendingSaveReadBack = nil
+        lastError = nil
     }
 
     // Bequeme Zugriffe für die UI ------------------------------------------

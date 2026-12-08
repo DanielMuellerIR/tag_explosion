@@ -8,6 +8,64 @@ import TagExplosionCore
 @Suite("AppModel Speichern", .serialized)
 @MainActor
 struct AppModelSaveTests {
+    enum ReadBackAction: CaseIterable { case readAgain, saveAll, resolveConflict }
+
+    @Test("Nach Rücklesefehler bleiben spätere Eingaben erhalten oder werden ausdrücklich gespeichert",
+          arguments: [false, true], ReadBackAction.allCases)
+    func retryReadsWrittenFileAndKeepsLaterEdits(discard: Bool, action: ReadBackAction) async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("synthetic.nfo")
+        try Data("<movie><title>Vorher</title></movie>".utf8).write(to: url)
+        let (original, stamp) = try AppModel.readStamped(url: url, kind: .sidecar)
+        let entry = FileEntry(url: url, loaded: original, stamp: stamp)
+        entry.nfoFields.title = "Geschrieben"
+        let model = AppModel()
+        model.entries = [entry]
+        model.selection = [url]
+
+        #expect(await !model.save(entry: entry) { snapshot in
+            try AppFileIO.write(snapshot: snapshot, to: url, kind: .sidecar, expecting: stamp,
+                                preferImageSidecar: false, id3Version: .v24) { _, _ in
+                throw CocoaError(.fileReadNoPermission)
+            }
+        })
+        #expect(entry.nfoOriginal.title == "Vorher")
+        #expect(model.selectionNeedsSaveReadBack)
+        #expect(entry.lastError?.contains(url.path) == true)
+        let bytes = try Data(contentsOf: url)
+        #expect(String(decoding: bytes, as: UTF8.self).contains("Geschrieben"))
+
+        entry.nfoFields.title = "Spätere Eingabe"
+        if discard { entry.revert() }
+        switch action {
+        case .readAgain:
+            await model.saveSelected()
+        case .saveAll:
+            await model.saveAll()
+        case .resolveConflict:
+            var performed = false
+            await model.requestDestructiveAction(title: "Test", message: "Test", entries: [entry]) {
+                performed = true
+            }
+            if !discard { await model.resolvePendingConflict(.save) }
+            #expect(performed)
+        }
+        if discard && action != .readAgain {
+            #expect(model.selectionNeedsSaveReadBack)
+            #expect(try Data(contentsOf: url) == bytes)
+            return
+        }
+        let wroteLaterEdit = !discard && action != .readAgain
+        #expect(!model.selectionNeedsSaveReadBack)
+        #expect(entry.nfoOriginal.title == (wroteLaterEdit ? "Spätere Eingabe" : "Geschrieben"))
+        #expect(entry.nfoFields.title == (discard ? "Geschrieben" : "Spätere Eingabe"))
+        #expect(entry.isDirty == (!discard && action == .readAgain))
+        #expect((try Data(contentsOf: url) == bytes) == !wroteLaterEdit)
+        #expect(model.batchResults.map(\.status) == [.success])
+    }
+
     @Test("Batch-Speichern sichert überlappende Kapitel und leere SYLT und erhält beide")
     func batchSaveWithLegacyAudioDetails() async throws {
         let first = try MediaTestFixtures.workingCopy()

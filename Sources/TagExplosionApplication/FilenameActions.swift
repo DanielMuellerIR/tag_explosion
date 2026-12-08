@@ -102,10 +102,16 @@ extension AppModel {
 
     /// Vorschau: alter Name → neuer Name je Eintrag, mit Konflikten.
     public func renamePlan(for targets: [FileEntry], pattern: FilenamePattern) -> FileRenamer.Plan {
-        FileRenamer.plan(
-            targets.filter(\.supportsFilenamePatterns)
+        let eligible = targets.filter(\.supportsFilenamePatterns)
+        var plan = FileRenamer.plan(
+            eligible.filter { $0.pendingSaveReadBack == nil }
                 .map { FileRenamer.Request(url: $0.url, fields: $0.patternFields) },
             pattern: pattern)
+        plan.items += eligible.filter { $0.pendingSaveReadBack != nil }.map { entry in
+            FileRenamer.Item(source: entry.url.path, target: "", status: .conflict,
+                             reason: Self.saveReadBackRequiredMessage)
+        }
+        return plan
     }
 
     /// Benennt die Dateien der Einträge nach dem Muster um. Ungespeicherte
@@ -114,7 +120,7 @@ extension AppModel {
     /// wirklich in der Datei steht — nicht zu einem Puffer, der beim
     /// Verwerfen wieder verschwindet.
     public func renameFiles(_ targets: [FileEntry], pattern: FilenamePattern) async {
-        guard !isDestructiveActionLocked else { return }
+        guard !isDestructiveActionLocked, requireCurrentSaveReadBack(for: targets) else { return }
         await requestDestructiveAction(
             title: String(localized: "Ungespeicherte Änderungen"),
             message: String(localized:

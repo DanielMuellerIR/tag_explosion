@@ -76,6 +76,7 @@ extension TagArchiveIO {
             let exists = FileManager.default.fileExists(atPath: url.path)
             let stamp = exists ? FileStamp.current(of: url) : nil
             if exists && stamp == nil { throw TagError.cannotOpen(path: url.path) }
+            let existingFormat: DetectedFormat?
             if exists {
                 let unsupported = TagArchiveError.inconsistentEntry(
                     path: entry.path, detail: "target file does not support tag archive changes")
@@ -88,6 +89,9 @@ extension TagArchiveIO {
                 }
                 guard let format = try MediaFormats.detect(url), format.kind == entry.kind,
                       format.allowsArchiving else { throw unsupported }
+                existingFormat = format
+            } else {
+                existingFormat = nil
             }
 
             // Pfad und Identität werden in derselben Validierungsrunde erfasst
@@ -115,7 +119,7 @@ extension TagArchiveIO {
             }
             targets.append(ValidatedTarget(url: url, stamp: stamp, destination: destination, destinationState: destinationState))
 
-            guard exists && validateCapabilities else { continue }
+            guard validateCapabilities, let existingFormat else { continue }
             if entry.kind == .audio {
                 let file = try TagFile(url: url)
                 defer { file.close() }
@@ -142,7 +146,7 @@ extension TagArchiveIO {
             // "Erfolg" melden, ohne den Wert zu schreiben — besser vorab
             // ablehnen (dieselbe Regel wie `tagx ebook set`).
             if entry.kind == .ebook, let ebook = entry.ebook,
-               !EbookTool.supportsSeries(url: url),
+               !EbookTool.supportsSeries(url: url, format: existingFormat),
                !ebook.series.isEmpty || !ebook.seriesIndex.isEmpty {
                 throw TagArchiveError.inconsistentEntry(
                     path: entry.path,

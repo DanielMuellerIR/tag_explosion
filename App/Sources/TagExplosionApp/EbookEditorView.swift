@@ -29,7 +29,7 @@ struct EbookEditorView: View {
     }
 
     private var supportsCover: Bool { EbookTool.supportsCover(url: entry.url) }
-    private var supportsSeries: Bool { EbookTool.supportsSeries(url: entry.url) }
+    private var supportsSeries: Bool { EbookTool.supportsSeries(url: entry.url, format: entry.detectedFormat) }
 
     var body: some View {
         VStack(spacing: 0) {

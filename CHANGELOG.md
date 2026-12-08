@@ -11,6 +11,27 @@ jeder Entscheidung steht im jeweiligen Commit.
 Die Versionsabschnitte dokumentieren Quellstände. Veröffentlichte Builds und
 ihre Plattformen stehen unter [Releases](https://github.com/DanielMuellerIR/tag_explosion/releases).
 
+## 0.54.32 — 2026-12-08
+
+- „Neu einlesen“ erhält spätere Eingaben. „Alle speichern“ und „Speichern“
+  in Konfliktdialogen schreiben sie nach dem Rücklesen. Umbenennen und
+  Regelanwendung warten auf aktuelle Dateidaten.
+- Serienänderungen an KF8 werden auch bei `.mobi`-Endung abgelehnt.
+  Unlesbare Medien erscheinen in der Konsistenzprüfung. Die CLI lehnt
+  Inspektordokumente beim Ableiten von Tags aus Dateinamen ab.
+- Die 4D-Write-Pro-Vorschau verarbeitet Tabellen robuster. Der Inspektor
+  meldet ungültige ZIP-Verzeichnisse einheitlich.
+- Linux-Updateangebote warten auf offene Entscheidungen. Ein abgeschlossener
+  Download lässt den gerade geöffneten Dialog stehen.
+
+## 0.54.31 — 2026-12-07
+
+- Ein Rücklesefehler nennt die bereits geschriebenen Ziele. „Neu einlesen“
+  lädt den gespeicherten Stand, ohne ihn erneut zu schreiben oder spätere
+  Eingaben zu verwerfen.
+- Die Linux-Dateiliste setzt einen ausgefilterten Auswahlanker beim nächsten
+  Umschalt-Klick neu. Änderungen in ausgeblendeten Einträgen bleiben speicherbar.
+
 ## 0.54.30 — 2026-12-02
 
 - Automatische Linux-Updateangebote warten, bis der offene Dialog beendet ist.

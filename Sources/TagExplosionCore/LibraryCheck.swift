@@ -211,7 +211,10 @@ public enum LibraryCheck {
                     do {
                         return Item(url: url, tags: try TagFile.read(at: url, format: format),
                                     embeds: MediaFormats.supportsEmbeddedArtwork(subformat: format.subformat))
-                    } catch where MediaFormats.toleratesMissingTagReader(url, format: format) {
+                    } catch {
+                        guard MediaFormats.allowsReadOnlyFallback(for: url, format: format, after: error) else {
+                            throw error
+                        }
                         return nil
                     }
                 case .image:

@@ -32,3 +32,15 @@ public struct PartialSaveError: LocalizedError {
             + "\n" + underlying.localizedDescription
     }
 }
+
+/// Die Ausgabe ist fertig, der Editor hat sie jedoch noch nicht erneut geladen.
+struct SaveReadBackError: LocalizedError {
+    let completed: [String]
+    let underlying: Error
+
+    var errorDescription: String? {
+        String(localized: "Bereits geschrieben:") + " " + completed.joined(separator: ", ")
+            + "\n" + String(localized: "Der gespeicherte Stand konnte nicht neu eingelesen werden.")
+            + "\n" + underlying.localizedDescription
+    }
+}

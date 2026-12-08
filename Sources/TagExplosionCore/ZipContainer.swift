@@ -287,11 +287,12 @@ enum ZipContainer {
                                         readAt: (UInt64, Int) throws -> Data) throws -> UInt64 {
         let headerSize = 46
         let invalid = TagError.cannotOpen(path: path)
-        if let limit, count > UInt64(limit) { throw InspectorError.limitExceeded }
         guard offset <= end, size <= end - offset, count <= size / UInt64(headerSize) else { throw invalid }
+        if let limit, count > UInt64(limit) { throw InspectorError.limitExceeded }
         let directoryEnd = offset + size
         var cursor = offset
         for _ in 0..<count {
+            try Task.checkCancellation()
             try cancellation?.check()
             guard directoryEnd - cursor >= headerSize else { throw invalid }
             let header = try readAt(cursor, headerSize)
