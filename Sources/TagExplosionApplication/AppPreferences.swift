@@ -28,6 +28,29 @@ public struct AppPreferences {
         defaults.set(enabled, forKey: setting.rawValue)
     }
 
+    var mediaInfoExecutablePath: String {
+        defaults.string(forKey: MediaInfoReader.executablePathDefaultsKey) ?? ""
+    }
+
+    func setMediaInfoExecutablePath(_ path: String) throws {
+        if !path.isEmpty {
+            _ = try MediaInfoReader.locateExecutable(configuredPath: path)
+        }
+        let key = MediaInfoReader.executablePathDefaultsKey
+        #if os(Linux)
+        let previous = defaults.object(forKey: key)
+        #endif
+        defaults.set(path, forKey: key)
+        #if os(Linux)
+        // Die Engine kann direkt nach dem Speichern beendet werden. Ohne
+        // Synchronisierung ist der Schlüssel bis dahin eventuell nur im Speicher.
+        if !defaults.synchronize() {
+            defaults.set(previous, forKey: key)
+            throw CocoaError(.fileWriteUnknown)
+        }
+        #endif
+    }
+
     var onlineLookupEnabled: Bool { enabled(.onlineServicesAllowed) && enabled(.privacyAcknowledged) }
     public var preferredID3Version: ID3Version { enabled(.id3v23) ? .v23 : .v24 }
 }

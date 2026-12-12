@@ -11,6 +11,11 @@ jeder Entscheidung steht im jeweiligen Commit.
 Die Versionsabschnitte dokumentieren Quellstände. Veröffentlichte Builds und
 ihre Plattformen stehen unter [Releases](https://github.com/DanielMuellerIR/tag_explosion/releases).
 
+## 0.54.33 — 2026-12-12
+
+- In den Einstellungen unter „Externe Werkzeuge“ lässt sich die MediaInfo-Programmdatei
+  wählen. Ein leeres Feld aktiviert die automatische Suche. ([#1](https://github.com/DanielMuellerIR/tag_explosion/issues/1))
+
 ## 0.54.32 — 2026-12-08
 
 - „Neu einlesen“ erhält spätere Eingaben. „Alle speichern“ und „Speichern“

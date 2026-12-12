@@ -529,11 +529,25 @@ public final class DesktopService {
             }
             return (setting, flag)
         }
+        let pathKey = MediaInfoReader.executablePathDefaultsKey
+        if let value = values[pathKey] {
+            let invalidPath = DesktopFailure("invalid_setting", String(localized: "Wählen Sie eine ausführbare MediaInfo-Programmdatei."))
+            guard let path = value.text else { throw invalidPath }
+            do {
+                try preferences.setMediaInfoExecutablePath(path)
+            } catch is TagError {
+                throw invalidPath
+            } catch {
+                throw DesktopFailure("setting_write_failed", String(localized: "Der MediaInfo-Pfad konnte nicht gespeichert werden."))
+            }
+        }
         for (setting, flag) in changes { preferences.set(flag, for: setting) }
         if changes.contains(where: { $0.0 == .safeMode }) { AppModel.applySafeMode() }
-        return .object(Dictionary(uniqueKeysWithValues: AppPreferences.Setting.allCases.map {
+        var saved: [String: DesktopValue] = Dictionary(uniqueKeysWithValues: AppPreferences.Setting.allCases.map {
             ($0.rawValue, .bool(preferences.enabled($0)))
-        }))
+        })
+        saved[pathKey] = .string(preferences.mediaInfoExecutablePath)
+        return .object(saved)
     }
 
     private func required(_ value: DesktopValue, _ key: String) throws -> String {

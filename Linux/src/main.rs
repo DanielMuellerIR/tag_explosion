@@ -100,6 +100,7 @@ async fn choose(
                 .blocking_pick_file()
                 .into_iter()
                 .collect(),
+            "tool" => dialog.blocking_pick_file().into_iter().collect(),
             _ => dialog.blocking_pick_files().unwrap_or_default(),
         };
         values

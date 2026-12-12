@@ -101,6 +101,31 @@ struct MediaInfoCacheTests {
         }
     }
 
+    @Test("Ein anderer MediaInfo-Pfad liefert für dieselbe Datei einen neuen Bericht")
+    func configuredExecutablePath() async throws {
+        let dir = try directory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("audio.flac")
+        try Data("fixture".utf8).write(to: file)
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path)
+        func makeTool(_ name: String, report: String) throws -> String {
+            let tool = dir.appendingPathComponent(name)
+            try Data("#!/bin/sh\nprintf '%s\\n' '\(report)'\n".utf8).write(to: tool)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
+            return tool.path
+        }
+        let first = try makeTool("MediaInfo 1", report: "Bericht 1")
+        let second = try makeTool("MediaInfo 2", report: "Bericht 2")
+        let cache = MediaInfoCache()
+        #expect(try await cache.read(url: file, output: .text, configuredPath: first).text == "Bericht 1")
+        #expect(try await cache.read(url: file, output: .text, configuredPath: second).text == "Bericht 2")
+        for invalidPath in [dir.path, file.path, second + ".missing", "mediainfo", first + "\0"] {
+            #expect(throws: TagError.toolNotFound(name: "MediaInfo (\(invalidPath))")) {
+                try MediaInfoReader.read(url: file, output: .text, configuredPath: invalidPath)
+            }
+        }
+    }
+
     @Test("Ein Abonnent bricht ab, der andere erhält denselben Auftrag; A–B–A bleibt korrekt")
     func subscriberCancellation() async throws {
         let dir = try directory()

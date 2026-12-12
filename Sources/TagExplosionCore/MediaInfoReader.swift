@@ -57,9 +57,26 @@ public enum MediaInfoReader {
         "/usr/bin/mediainfo",
     ]
 
-    /// Findet das mediainfo-Binary oder wirft `toolNotFound`.
-    public static func locateExecutable() throws -> String {
-        try ExternalToolRunner.locateTool(candidates: executableCandidates, name: "mediainfo")
+    public static let executablePathDefaultsKey = "mediaInfoExecutablePath"
+
+    public static var configuredExecutablePath: String {
+        UserDefaults.standard.string(forKey: executablePathDefaultsKey) ?? ""
+    }
+
+    /// Ein leerer Pfad aktiviert die Standardsuche. Ein expliziter Pfad muss
+    /// ausführbar sein, damit eine andere Installation ihn nicht still ersetzt.
+    public static func locateExecutable(configuredPath: String = configuredExecutablePath) throws -> String {
+        guard !configuredPath.isEmpty else {
+            return try ExternalToolRunner.locateTool(candidates: executableCandidates, name: "mediainfo")
+        }
+        var isDirectory = ObjCBool(false)
+        let files = FileManager.default
+        guard configuredPath.hasPrefix("/"), !configuredPath.utf8.contains(0),
+              files.fileExists(atPath: configuredPath, isDirectory: &isDirectory),
+              !isDirectory.boolValue, files.isExecutableFile(atPath: configuredPath) else {
+            throw TagError.toolNotFound(name: "MediaInfo (\(configuredPath))")
+        }
+        return configuredPath
     }
 
     public static func toolArgument(for url: URL) -> String { ExternalToolRunner.toolArgument(for: url) }
@@ -68,10 +85,11 @@ public enum MediaInfoReader {
 
     /// Nur die angeforderte Darstellung startet einen Prozess. App-Aufrufer
     /// verwenden `MediaInfoCache` für Zusammenführung und Abbruch.
-    public static func read(url: URL, output: Output = .both,
+    public static func read(url: URL, output: Output = .both, configuredPath: String = configuredExecutablePath,
                             cancellation: ExternalToolRunner.Cancellation? = nil) throws -> MediaInfoReport {
         try LocalFile.requireReadable(url)
-        return try read(url: url, output: output, executable: locateExecutable(), cancellation: cancellation)
+        let executable = try locateExecutable(configuredPath: configuredPath)
+        return try read(url: url, output: output, executable: executable, cancellation: cancellation)
     }
 
     static func read(url: URL, output: Output, executable: String,

@@ -216,7 +216,7 @@ struct EditingCommands: Commands {
     }
 }
 
-/// Einstellungen (⌘,): abgesicherter Modus und Tag-Backup vor Batch-Speichern.
+/// Einstellungen (⌘,).
 struct SettingsView: View {
     @AppStorage(AppModel.safeModeDefaultsKey) private var safeMode = true
     @AppStorage(AppModel.autoBackupDefaultsKey) private var autoBackup = true
@@ -293,6 +293,8 @@ struct SettingsView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
             }
+
+            MediaInfoSettingsSection()
         }
         .padding(20)
         .frame(width: 460)

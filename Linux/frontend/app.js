@@ -1522,6 +1522,9 @@ async function technical(content) {
   let report;
   try {
     report = await request("info", { path: draft.path });
+  } catch (error) {
+    content.lastChild.textContent = t(String(error));
+    return;
   } finally {
     technicalLoading = false;
     operations--;
@@ -2160,6 +2163,7 @@ async function lookupDetails(details) {
 }
 async function settings() {
   preferences = await request("preferences");
+  const values = { ...preferences };
   const content = node("div");
   const tools = await request("tools");
   content.append(
@@ -2171,6 +2175,29 @@ async function settings() {
       })),
     ),
   );
+  const mediaInfoPath = node("input", {
+    id: "media-info-path",
+    type: "text",
+    value: values.mediaInfoExecutablePath,
+    placeholder: t("Automatisch suchen"),
+    "aria-describedby": "media-info-path-help",
+  });
+  content.append(
+    node("label", { for: mediaInfoPath.id }, t("MediaInfo-Pfad")),
+    node(
+      "div",
+      { class: "row spaced" },
+      mediaInfoPath,
+      button("Auswählen …", async () => {
+        const [path] = await choose("tool");
+        if (path) mediaInfoPath.value = path;
+      }),
+    ),
+    node("p", { id: "media-info-path-help", class: "notice" },
+      t("Vollständiger Pfad zur MediaInfo-Programmdatei. Ein leeres Feld aktiviert die automatische Suche.")),
+  );
+  const saveError = node("p", { class: "notice", role: "alert", hidden: true });
+  content.append(saveError);
   if (Object.values(tools).some((value) => !value))
     content.append(
       node(
@@ -2216,9 +2243,9 @@ async function settings() {
           {},
           node("input", {
             type: "checkbox",
-            checked: preferences[key],
+            checked: values[key],
             onchange: (event) => {
-              preferences[key] = event.target.checked;
+              values[key] = event.target.checked;
             },
           }),
           ` ${t(title)}`,
@@ -2305,20 +2332,30 @@ async function settings() {
       button("Nach Updates suchen …", () => updates(false)),
     ),
   );
-  if (
+  while (
     await modal("Einstellungen", content, [
       { title: "Schließen", value: false },
       { title: "Speichern", value: true, primary: true },
     ])
   ) {
+    const pathChanged = mediaInfoPath.value !== preferences.mediaInfoExecutablePath;
+    if (pathChanged) values.mediaInfoExecutablePath = mediaInfoPath.value;
+    else delete values.mediaInfoExecutablePath;
     savingSettings = true;
     try {
-      preferences = await request("preferences", { values: preferences });
+      preferences = await request("preferences", { values });
       localStorage.setItem("automaticUpdates", String(automatic.checked));
+    } catch (error) {
+      saveError.textContent = t(String(error));
+      saveError.hidden = false;
+      continue;
     } finally {
       savingSettings = false;
       scheduleAutomaticUpdate();
     }
+    if (pathChanged && activeTab === "info" && !inspectedPath)
+      await enqueue(renderSelection);
+    break;
   }
 }
 function applyTheme() {

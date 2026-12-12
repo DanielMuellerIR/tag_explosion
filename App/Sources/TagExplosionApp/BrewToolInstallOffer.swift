@@ -26,7 +26,11 @@ enum BrewToolInstaller {
     /// ein Cask mit kompletter GUI-App statt einer kleinen Formel.
     static func missingTools() -> [String] {
         var missing: [String] = []
-        if (try? MediaInfoReader.locateExecutable()) == nil { missing.append("mediainfo") }
+        // Homebrew kann einen benutzerdefinierten Pfad nicht reparieren.
+        if MediaInfoReader.configuredExecutablePath.isEmpty,
+           (try? MediaInfoReader.locateExecutable(configuredPath: "")) == nil {
+            missing.append("mediainfo")
+        }
         if (try? ExifTool.locateExecutable()) == nil { missing.append("exiftool") }
         return missing
     }

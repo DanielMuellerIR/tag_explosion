@@ -116,6 +116,22 @@ with tempfile.TemporaryDirectory(prefix='tagx-ipc-') as temporary:
                                    capture_output=True, check=True, timeout=10)
             failure = json.loads(probe.stdout)['error']
             assert failure == {'code': 'unknown_method', 'message': expected}, failure
+        # EOF direkt nach dem Speichern erzwingt einen Worker-Neustart, bevor
+        # Foundation den Pfad im Hintergrund auf die Platte schreiben könnte.
+        path_key = 'mediaInfoExecutablePath'
+        prefs_environment = environment | {'XDG_CONFIG_HOME': str(work / 'restart-config')}
+        for values, expected_path in [
+            ({path_key: str(fake)}, str(fake)),
+            (None, str(fake)),
+            ({path_key: ''}, ''),
+            (None, ''),
+        ]:
+            request = {'id': 1, 'session': 'settings', 'method': 'preferences',
+                       'params': {} if values is None else {'values': values}}
+            probe = subprocess.run([str(args.engine.resolve())], input=json.dumps(request) + '\n',
+                                   env=prefs_environment, text=True, capture_output=True, check=True, timeout=10)
+            response = json.loads(probe.stdout)
+            assert response.get('result', {}).get(path_key) == expected_path, response
         assert call('hello')['protocolVersion'] == 1
         assert call('state')['total'] == 0
         disguised = work / 'Sidecar.epub'

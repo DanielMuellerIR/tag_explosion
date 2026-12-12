@@ -263,6 +263,7 @@ const english = {
   "Der Inspektor ist geschlossen.": "The inspector is closed.",
   "Der Parameter %@ fehlt.": "The parameter %@ is missing.",
   "Der Vorgang ist unbekannt.": "Unknown desktop operation.",
+  "Der gespeicherte Stand konnte nicht neu eingelesen werden.": "The saved version could not be read back.",
   "Die Anfrage überschreitet die zulässige Größe.": "The request exceeds its size limit.",
   "Die Anzeige ist gekürzt.": "The display is truncated.",
   "Die Auswahl enthält schreibgeschützte Dateien.": "The selection contains read-only files.",
@@ -392,6 +393,7 @@ const english = {
   "Für die Erkennung per Audio-Fingerabdruck (braucht fpcalc aus Homebrew „chromaprint“).": "For identification by audio fingerprint (needs fpcalc from the Homebrew formula “chromaprint”).",
   "Für diese Datei liegt keine Kopie im Papierkorb — oder der Papierkorb wurde geleert.": "There is no copy of this file in the trash — or the trash has been emptied.",
   "Für Playlists sind die Endungen .m3u, .m3u8, .pls und .xspf verfügbar.": "Use .m3u, .m3u8, .pls, or .xspf for playlists.",
+  "Gespeicherten Stand neu einlesen (⌘S)": "Read the saved version again (⌘S)",
   "Geöffnete Dateien": "Open files",
   "GPS Breite": "GPS Latitude",
   "GPS Länge": "GPS Longitude",
@@ -508,6 +510,7 @@ const english = {
   "Kurzbeschreibung": "Outline",
   "Künstler": "Artist",
   "Laufzeit": "Runtime",
+  "Lesen Sie den gespeicherten Stand zuerst neu ein.": "Read the saved version again before continuing.",
   "Lesezeichen": "Bookmarks",
   "Letztes Ende (ms)": "Last cue end (ms)",
   "Liedtext": "Lyrics",
@@ -559,6 +562,7 @@ const english = {
   "Nach Updates suchen …": "Check for Updates …",
   "Netzadresse": "Network address",
   "Neu": "New",
+  "Neu einlesen": "Read again",
   "Neues Cover auswählen (JPEG oder PNG)": "Choose a new cover (JPEG or PNG)",
   "Neues Cover wird beim Speichern übernommen": "The new cover will be applied when saving",
   "Neues Fenster": "New Window",
@@ -673,7 +677,6 @@ const english = {
   "Sortiertitel": "Sort title",
   "Speichere Änderungen …": "Saving changes …",
   "Speichern": "Save",
-  "Neu einlesen": "Read again",
   "Speichern fehlgeschlagen. Die Aktion wurde nicht ausgeführt.": "Saving failed. The action was not performed.",
   "Speichern fehlgeschlagen: %@": "Saving failed: %@",
   "Speichern …": "Save…",
@@ -1142,7 +1145,13 @@ const english = {
   "Vorlagenname": "Template name",
   "Vorlagenstatus": "Template status",
   "Werttyp": "Value type",
-  "Zusatzfelder": "Additional fields"
+  "Zusatzfelder": "Additional fields",
+  "Automatisch suchen": "Find automatically",
+  "MediaInfo-Pfad": "MediaInfo path",
+  "Vollständiger Pfad zur MediaInfo-Programmdatei. Ein leeres Feld aktiviert die automatische Suche.": "Full path to the MediaInfo executable. Leave blank to find it automatically.",
+  "Wählen Sie eine ausführbare MediaInfo-Programmdatei.": "Choose an executable MediaInfo file.",
+  "Der MediaInfo-Pfad konnte nicht gespeichert werden.": "Could not save the MediaInfo path.",
+  "Zurücksetzen": "Reset"
 };
 let language = navigator.language;
 export function setLanguage(value) { language = value; }

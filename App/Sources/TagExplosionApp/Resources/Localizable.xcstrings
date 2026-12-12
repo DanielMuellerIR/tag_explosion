@@ -10620,6 +10620,66 @@
           }
         }
       }
+    },
+    "Automatisch suchen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Find automatically"
+          }
+        }
+      }
+    },
+    "MediaInfo-Pfad": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MediaInfo path"
+          }
+        }
+      }
+    },
+    "Vollständiger Pfad zur MediaInfo-Programmdatei. Ein leeres Feld aktiviert die automatische Suche.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full path to the MediaInfo executable. Leave blank to find it automatically."
+          }
+        }
+      }
+    },
+    "Wählen Sie eine ausführbare MediaInfo-Programmdatei.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose an executable MediaInfo file."
+          }
+        }
+      }
+    },
+    "Der MediaInfo-Pfad konnte nicht gespeichert werden.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not save the MediaInfo path."
+          }
+        }
+      }
+    },
+    "Zurücksetzen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

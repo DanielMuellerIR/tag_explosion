@@ -9,6 +9,7 @@ public actor MediaInfoCache {
         let url: URL
         let stamp: FileStamp?
         let output: MediaInfoReader.Output
+        let configuredPath: String
     }
     private struct Cached {
         let key: Key
@@ -24,25 +25,23 @@ public actor MediaInfoCache {
     }
     private let capacity: Int
     private let byteLimit: Int
-    private let reader: Reader
+    private let reader: Reader?
     private var cached: [Cached] = []
     private var pending: [Pending] = []
     // Diagnosewert für gesteuerte Nebenläufigkeitstests ohne Timing-Annahmen.
     var subscriberCount: Int { pending.reduce(0) { $0 + $1.subscribers.count } }
 
-    public init(capacity: Int = 8, byteLimit: Int = 8 * 1024 * 1024,
-                reader: @escaping Reader = { url, output, cancellation in
-                    try MediaInfoReader.read(url: url, output: output, cancellation: cancellation)
-                }) {
+    public init(capacity: Int = 8, byteLimit: Int = 8 * 1024 * 1024, reader: Reader? = nil) {
         self.capacity = max(0, capacity)
         self.byteLimit = max(0, byteLimit)
         self.reader = reader
     }
 
-    public func read(url: URL, output: MediaInfoReader.Output = .both) async throws -> MediaInfoReport {
+    public func read(url: URL, output: MediaInfoReader.Output = .both,
+                     configuredPath: String = MediaInfoReader.configuredExecutablePath) async throws -> MediaInfoReport {
         try Task.checkCancellation()
         let url = MediaFormats.canonicalFileURL(url)
-        let key = Key(url: url, stamp: FileStamp.current(of: url), output: output)
+        let key = Key(url: url, stamp: FileStamp.current(of: url), output: output, configuredPath: configuredPath)
         if let index = cached.firstIndex(where: { $0.key == key }) {
             let hit = cached.remove(at: index)
             cached.append(hit)
@@ -71,7 +70,14 @@ public actor MediaInfoCache {
                         let result: Result<MediaInfoReport, Error>
                         do {
                             result = .success(try await BlockingWork.run {
-                                let report = try reader(url, output, cancellation)
+                                let report: MediaInfoReport
+                                if let reader {
+                                    report = try reader(url, output, cancellation)
+                                } else {
+                                    report = try MediaInfoReader.read(url: url, output: output,
+                                                                     configuredPath: configuredPath,
+                                                                     cancellation: cancellation)
+                                }
                                 try FileStamp.requireUnchanged(key.stamp, at: url)
                                 try cancellation.check()
                                 return report

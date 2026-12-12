@@ -7,11 +7,18 @@ import TagExplosionCore
 struct MediaInfoTab: View {
     let url: URL
 
+    @AppStorage(MediaInfoReader.executablePathDefaultsKey) private var executablePath = ""
     @State private var report: MediaInfoReport?
     @State private var errorText: String?
     @State private var filter = ""
 
+    private struct Request: Equatable {
+        let url: URL
+        let executablePath: String
+    }
+
     var body: some View {
+        let request = Request(url: url, executablePath: executablePath)
         Group {
             if let report {
                 reportView(report)
@@ -26,12 +33,11 @@ struct MediaInfoTab: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .task(id: url) {
+        .task(id: request) {
             report = nil
             errorText = nil
-            let target = url
             do {
-                let loaded = try await MediaInfoCache.shared.read(url: target)
+                let loaded = try await MediaInfoCache.shared.read(url: request.url, configuredPath: request.executablePath)
                 // Auch bei geteilten Anfragen zählt ausschließlich die aktive Auswahl.
                 try Task.checkCancellation()
                 report = loaded

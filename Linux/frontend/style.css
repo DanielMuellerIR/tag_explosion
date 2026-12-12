@@ -583,6 +583,10 @@ dialog form {
 #dialog-content > p {
   white-space: pre-wrap;
 }
+#media-info-path {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
 .dialog-actions {
   display: flex;
   gap: 9px;
