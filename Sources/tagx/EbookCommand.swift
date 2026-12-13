@@ -39,7 +39,7 @@ struct EbookShow: ParsableCommand {
         // Ein Cover-Lesefehler wird weitergereicht: "kein Cover" ist eine
         // Aussage über die Datei, kein Platzhalter für einen Fehler.
         let snapshot = try EbookTool.readSnapshot(
-            url: url, includeCover: format.subformat != "pdf", format: format)
+            url: url, includeCover: EbookTool.supportsCover(url: url, format: format), format: format)
         let core = snapshot.value.fields
         let cover = snapshot.value.cover
         if json {

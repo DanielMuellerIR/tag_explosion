@@ -69,11 +69,9 @@ public enum MediaInfoReader {
         guard !configuredPath.isEmpty else {
             return try ExternalToolRunner.locateTool(candidates: executableCandidates, name: "mediainfo")
         }
-        var isDirectory = ObjCBool(false)
-        let files = FileManager.default
         guard configuredPath.hasPrefix("/"), !configuredPath.utf8.contains(0),
-              files.fileExists(atPath: configuredPath, isDirectory: &isDirectory),
-              !isDirectory.boolValue, files.isExecutableFile(atPath: configuredPath) else {
+              (try? LocalFile.requireReadable(URL(fileURLWithPath: configuredPath))) != nil,
+              FileManager.default.isExecutableFile(atPath: configuredPath) else {
             throw TagError.toolNotFound(name: "MediaInfo (\(configuredPath))")
         }
         return configuredPath

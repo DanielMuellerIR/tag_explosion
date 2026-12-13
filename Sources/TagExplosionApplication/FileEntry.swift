@@ -66,6 +66,15 @@ public final class FileEntry: Identifiable {
                 || lyricsLanguage != original.lyricsLanguage || videoNFOFields != sidecars.nfoFields
         }
 
+        func differs(from saved: AudioSnapshot) -> Bool {
+            !fixedFieldDrafts.isEmpty || lyricsLanguageDraft != nil
+                || properties != saved.properties || artworks != saved.artworks
+                || chapters != (saved.chapters ?? saved.original.chapters)
+                || syncedLyrics != (saved.syncedLyrics ?? saved.original.syncedLyrics)
+                || lyricsLanguage != (saved.lyricsLanguage ?? saved.original.lyricsLanguage)
+                || videoNFOFields != (saved.nfo?.fields ?? sidecars.nfoFields)
+        }
+
         var snapshot: AudioSnapshot {
             AudioSnapshot(
                 properties: properties, artworks: artworks,
@@ -564,7 +573,7 @@ public final class FileEntry: Identifiable {
     }
 
     public var isDirty: Bool {
-        switch state.payload {
+        let dirtyAgainstOriginal: Bool = switch state.payload {
         case .audio(let audio): audio.isDirty
         case .image(let reading, let fields): fields != reading.fields
         case .ebook(let ebook): ebook.fields != ebook.original || ebook.coverReplacement != nil
@@ -573,6 +582,24 @@ public final class FileEntry: Identifiable {
         case .nfo(let contents, let fields): fields != contents.fields
         case .subtitle(let contents, let fields): fields != contents.fields
         case .playlist(let contents, let fields): fields != contents.fields
+        }
+        return dirtyAgainstOriginal || pendingSaveReadBack.map { differs(from: $0.snapshot) } == true
+    }
+
+    /// Vergleicht den Bearbeitungspuffer gegen den zuletzt geschriebenen Stand,
+    /// solange dessen Rücklesen noch aussteht. Nach `revert()` zeigt dieser
+    /// Snapshot auf den verworfenen Stand, sodass `isDirty` sauber bleibt.
+    private func differs(from snapshot: SaveSnapshot) -> Bool {
+        switch (state.payload, snapshot) {
+        case (.audio(let audio), .audio(let saved)): audio.differs(from: saved)
+        case (.image(_, let fields), .image(let saved, _, _)): fields != saved
+        case (.ebook(let ebook), .ebook(let savedFields, _, let savedCover)):
+            ebook.fields != savedFields || ebook.coverReplacement != savedCover
+        case (.document(let document), .document(let saved, _)): document.fields != saved
+        case (.nfo(_, let fields), .sidecar(.nfo(let saved), .nfo)): fields != saved
+        case (.subtitle(_, let fields), .sidecar(.subtitle(let saved), .subtitle)): fields != saved
+        case (.playlist(_, let fields), .playlist(let saved, _)): fields != saved
+        default: false
         }
     }
 

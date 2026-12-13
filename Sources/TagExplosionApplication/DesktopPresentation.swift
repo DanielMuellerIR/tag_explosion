@@ -94,7 +94,7 @@ enum DesktopPresentation {
             result["sidecar"] = entry.imageReading.sidecarURL.map { .string($0.path) } ?? .null
         case .ebook:
             result["supportsSeries"] = .bool(EbookTool.supportsSeries(url: entry.url, format: entry.detectedFormat))
-            result["supportsCover"] = .bool(EbookTool.supportsCover(url: entry.url))
+            result["supportsCover"] = .bool(EbookTool.supportsCover(url: entry.url, format: entry.detectedFormat))
             result["hasCover"] = .bool((entry.ebookCoverReplacement ?? entry.ebookOriginalCover) != nil)
         case .document:
             result["info"] = try .encoding(entry.documentInfo)

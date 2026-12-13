@@ -53,7 +53,7 @@ public enum AppFileIO {
             // ausgewähltes gleiches Cover ist als Nichts-Tun erkennbar.
             do {
                 let contents = try EbookTool.readSnapshot(
-                    url: url, includeCover: subformat != "pdf", format: format).value
+                    url: url, includeCover: EbookTool.supportsCover(url: url, format: format), format: format).value
                 return .ebook(contents.fields, cover: contents.cover?.data)
             } catch let error as TagError {
                 // PDF-Metadaten brauchen exiftool — die E-Rechnungs-Anzeige
@@ -174,12 +174,30 @@ public enum AppFileIO {
 
     public nonisolated static func readStamped(url: URL, format: DetectedFormat, expecting stamp: FileStamp? = nil)
         throws -> (LoadedData, FileStamp?) {
-        try readStamped(url: url, kind: format.kind) { url, kind in
+        let (loaded, resolvedStamp, _) = try readDetected(url: url, format: format, expecting: stamp)
+        return (loaded, resolvedStamp)
+    }
+
+    /// Liest Inhalt, Stempel und gegebenenfalls verfeinertes Format aus einer
+    /// gemeinsamen Dateifassung. Für ordnergescannte `.mobi`-Dateien erkennt
+    /// die Inhaltsprobe KF8 (`azw3`) schon im Hintergrund, bevor die UI
+    /// Serienfelder anbietet.
+    public nonisolated static func readDetected(url: URL, format: DetectedFormat, expecting stamp: FileStamp? = nil)
+        throws -> (LoadedData, FileStamp?, DetectedFormat) {
+        var resolvedFormat = format
+        let (loaded, resolvedStamp) = try readStamped(url: url, kind: format.kind) { url, kind in
             try FileStamp.requireUnchanged(stamp, at: url)
-            let loaded = try readLoaded(url: url, kind: kind, format: format)
+            var currentFormat = format
+            if stamp == nil, format.kind == .ebook, format.subformat == "mobi",
+               let detected = try? MediaFormats.detect(url), detected.kind == .ebook {
+                currentFormat = detected
+            }
+            let loaded = try readLoaded(url: url, kind: kind, format: currentFormat)
             try FileStamp.requireUnchanged(stamp, at: url)
+            resolvedFormat = currentFormat
             return loaded
         }
+        return (loaded, resolvedStamp, resolvedFormat)
     }
 
     /// Der eigentliche Hintergrundzugriff bekommt ausschließlich den Snapshot.

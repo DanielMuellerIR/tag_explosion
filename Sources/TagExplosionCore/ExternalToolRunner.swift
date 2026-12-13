@@ -340,7 +340,7 @@ public enum ExternalToolRunner {
     static func locateTool(candidates: [String], name: String) throws -> String {
         for candidate in candidates {
             if candidate.contains("/") {
-                if FileManager.default.isExecutableFile(atPath: candidate) { return candidate }
+                if isExecutableRegularFile(candidate) { return candidate }
             } else if let found = which(candidate) {
                 return found
             }
@@ -353,8 +353,14 @@ public enum ExternalToolRunner {
         guard let path = ProcessInfo.processInfo.environment["PATH"] else { return nil }
         for dir in path.split(separator: ":") {
             let candidate = "\(dir)/\(name)"
-            if FileManager.default.isExecutableFile(atPath: candidate) { return candidate }
+            if isExecutableRegularFile(candidate) { return candidate }
         }
         return nil
+    }
+
+    private static func isExecutableRegularFile(_ path: String) -> Bool {
+        !path.utf8.contains(0)
+            && (try? LocalFile.requireReadable(URL(fileURLWithPath: path))) != nil
+            && FileManager.default.isExecutableFile(atPath: path)
     }
 }

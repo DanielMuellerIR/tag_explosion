@@ -530,18 +530,24 @@ public final class DesktopService {
             return (setting, flag)
         }
         let pathKey = MediaInfoReader.executablePathDefaultsKey
+        let invalidPath = DesktopFailure("invalid_setting", String(localized: "Wählen Sie eine ausführbare MediaInfo-Programmdatei."))
+        let mediaInfoPath: String?
         if let value = values[pathKey] {
-            let invalidPath = DesktopFailure("invalid_setting", String(localized: "Wählen Sie eine ausführbare MediaInfo-Programmdatei."))
             guard let path = value.text else { throw invalidPath }
-            do {
-                try preferences.setMediaInfoExecutablePath(path)
-            } catch is TagError {
-                throw invalidPath
-            } catch {
-                throw DesktopFailure("setting_write_failed", String(localized: "Der MediaInfo-Pfad konnte nicht gespeichert werden."))
-            }
+            mediaInfoPath = path
+        } else {
+            mediaInfoPath = nil
         }
-        for (setting, flag) in changes { preferences.set(flag, for: setting) }
+        do {
+            try preferences.apply(settings: changes, mediaInfoExecutablePath: mediaInfoPath)
+        } catch is TagError {
+            throw invalidPath
+        } catch {
+            let message = changes.isEmpty
+                ? String(localized: "Der MediaInfo-Pfad konnte nicht gespeichert werden.")
+                : String(localized: "Die Einstellungen konnten nicht gespeichert werden.")
+            throw DesktopFailure("setting_write_failed", message)
+        }
         if changes.contains(where: { $0.0 == .safeMode }) { AppModel.applySafeMode() }
         var saved: [String: DesktopValue] = Dictionary(uniqueKeysWithValues: AppPreferences.Setting.allCases.map {
             ($0.rawValue, .bool(preferences.enabled($0)))
@@ -626,7 +632,7 @@ public final class DesktopService {
     }
 
     private func changeCover(_ entry: FileEntry, method: String, params p: DesktopValue, beforeApply: () throws -> Void) async throws {
-        guard !entry.isReadOnly, (entry.kind == .audio && MediaFormats.supportsEmbeddedArtwork(entry.url)) || (entry.kind == .ebook && EbookTool.supportsCover(url: entry.url)) else { throw DesktopFailure("read_only", String(localized: "Dieses Format unterstützt kein bearbeitbares eingebettetes Cover.")) }
+        guard !entry.isReadOnly, (entry.kind == .audio && MediaFormats.supportsEmbeddedArtwork(entry.url)) || (entry.kind == .ebook && EbookTool.supportsCover(url: entry.url, format: entry.detectedFormat)) else { throw DesktopFailure("read_only", String(localized: "Dieses Format unterstützt kein bearbeitbares eingebettetes Cover.")) }
         let index = p["index"].integer ?? 0
         if method == "removeCover" {
             try beforeApply()

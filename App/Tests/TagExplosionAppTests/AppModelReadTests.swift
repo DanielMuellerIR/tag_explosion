@@ -121,7 +121,8 @@ struct AppModelReadTests {
     }
 
     /// Sun-AU und Ogg-Video haben in TagLib keinen Leser — derselbe
-    /// schreibgeschützte Anzeige-Weg wie bei AVI.
+    /// schreibgeschützte Anzeige-Weg wie bei AVI. Unlesbare Attrappen ohne
+    /// passende Container-Signatur werden dagegen abgewiesen.
     @Test("Anzeige-Formate ohne TagLib-Leser öffnen schreibgeschützt",
           arguments: ["clip.avi", "ton.au", "clip.ogv"])
     func displayOnlyFormatsOpenReadOnly(name: String) throws {
@@ -131,6 +132,27 @@ struct AppModelReadTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let url = folder.appendingPathComponent(name)
         try Data("nicht lesbar".utf8).write(to: url)
+        #expect(throws: TagError.cannotOpen(path: url.path)) {
+            _ = try AppModel.readLoaded(url: url, kind: .audio)
+        }
+
+        let validBytes: Data = switch url.pathExtension {
+        case "avi":
+            Data("RIFF".utf8) + Data([24, 0, 0, 0]) + Data("AVI ".utf8)
+                + Data("LIST".utf8) + Data([8, 0, 0, 0]) + Data("hdrl".utf8)
+                + Data(repeating: 0, count: 4)
+        case "au":
+            try Data(contentsOf: AppTestFixtures.directory.appendingPathComponent("sample.au"))
+        case "ogv":
+            // Reine Ogg-Theora-BOS-Seite mit vollständigem 42-Byte-Identifikationskopf
+            // (ohne Vorbis-Tonspur, damit TagLib ablehnt).
+            Data("OggS".utf8) + Data([0, 2]) + Data(repeating: 0, count: 20)
+                + Data([1, 42, 0x80]) + Data("theora".utf8) + Data([3, 2, 0])
+                + Data(repeating: 0, count: 32)
+        default:
+            Data()
+        }
+        try validBytes.write(to: url)
 
         let loaded = try AppModel.readLoaded(url: url, kind: .audio)
         guard case .audio(let data, _) = loaded else {

@@ -569,7 +569,7 @@ const english = {
   "Nicht alle Dateien konnten umbenannt werden:": "Not all files could be renamed:",
   "Nicht lesbar (Format unbekannt?):": "Not readable (unknown format?):",
   "Nicht mehr fragen": "Don't Ask Again",
-  "Nicht verfügbar — PDF in der Auswahl": "Not available — PDF in the selection",
+  "Nicht verfügbar — nicht alle Formate unterstützen Serien": "Not available — not all selected formats support series",
   "Nicht übernommen:": "Not applied:",
   "Nichts zu exportieren: E-Rechnungen sind reine Anzeige und tragen keine editierbaren Tags.": "Nothing to export: e-invoices are display-only and carry no editable tags.",
   "Noch keine Regeldatei benutzt": "No rules file used yet",
@@ -1151,6 +1151,7 @@ const english = {
   "Vollständiger Pfad zur MediaInfo-Programmdatei. Ein leeres Feld aktiviert die automatische Suche.": "Full path to the MediaInfo executable. Leave blank to find it automatically.",
   "Wählen Sie eine ausführbare MediaInfo-Programmdatei.": "Choose an executable MediaInfo file.",
   "Der MediaInfo-Pfad konnte nicht gespeichert werden.": "Could not save the MediaInfo path.",
+  "Die Einstellungen konnten nicht gespeichert werden.": "Could not save the settings.",
   "Zurücksetzen": "Reset"
 };
 let language = navigator.language;

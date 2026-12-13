@@ -267,6 +267,49 @@ struct MediaInfoCacheTests {
         } catch is CancellationError {}
     }
 
+    @Test("locateExecutable lehnt FIFOs ab und akzeptiert Symlinks auf reguläre Programme")
+    func locateExecutableRequiresRegularFile() throws {
+        let dir = try directory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let fifo = dir.appendingPathComponent("mediainfo.fifo")
+        #expect(mkfifo(fifo.path, 0o755) == 0)
+        #expect(throws: TagError.self) {
+            _ = try MediaInfoReader.locateExecutable(configuredPath: fifo.path)
+        }
+
+        let tool = dir.appendingPathComponent("real-mediainfo")
+        try Data("#!/bin/sh\nexit 0\n".utf8).write(to: tool)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
+        let link = dir.appendingPathComponent("link-mediainfo")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: tool)
+        #expect(try MediaInfoReader.locateExecutable(configuredPath: link.path) == link.path)
+    }
+
+    @Test("Injizierter Reader teilt Cache unabhängig von configuredPath")
+    func injectedReaderIgnoresConfiguredPath() async throws {
+        let dir = try directory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("a.flac")
+        try Data("a".utf8).write(to: file)
+
+        final class Counter: @unchecked Sendable {
+            private let lock = NSLock()
+            private var value = 0
+            func next() -> Int { lock.withLock { value += 1; return value } }
+            var current: Int { lock.withLock { value } }
+        }
+        let counter = Counter()
+        let cache = MediaInfoCache { _, _, _ in
+            MediaInfoReport(tracks: [], text: "call-\(counter.next())")
+        }
+        let first = try await cache.read(url: file, output: .text, configuredPath: "/eins")
+        let second = try await cache.read(url: file, output: .text, configuredPath: "/zwei")
+        #expect(first.text == "call-1")
+        #expect(second.text == "call-1")
+        #expect(counter.current == 1)
+    }
+
     /// Erst abbrechen, wenn Signalbehandlung und Ausgabe der PID abgeschlossen sind.
     private func waitForPID(at url: URL) async throws -> Int32 {
         for _ in 0..<2000 {

@@ -36,9 +36,9 @@ extension TagArchiveIO {
                 // eingebettete Werte) — genau das, was die Oberfläche zeigt.
                 entry.image = try ExifTool.readCoreFieldsSnapshot(url: url).value.fields
             case .ebook:
-                let readsCover = includeCovers && EbookTool.supportsCover(url: url)
+                let readsCover = includeCovers && EbookTool.supportsCover(url: url, format: format)
                 let snapshot = try EbookTool.readSnapshot(
-                    url: url, includeCover: readsCover)
+                    url: url, includeCover: readsCover, format: format)
                 entry.ebook = snapshot.value.fields
                 if readsCover {
                     // Lesefehler nicht als "kein Cover" umdeuten: Sonst könnte

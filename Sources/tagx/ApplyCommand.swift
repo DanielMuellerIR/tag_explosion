@@ -94,6 +94,13 @@ struct Apply: ParsableCommand {
                     if isDirectory.boolValue { continue }
                     throw TagError.readOnly(path: candidate.path)
                 }
+                if apply {
+                    do {
+                        _ = try MediaFormats.requireWritable(candidate)
+                    } catch TagError.readOnly where isDirectory.boolValue {
+                        continue
+                    }
+                }
                 files.append((candidate, format))
             }
         }

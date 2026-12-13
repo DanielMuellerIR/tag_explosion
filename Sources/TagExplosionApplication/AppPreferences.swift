@@ -24,28 +24,40 @@ public struct AppPreferences {
         return defaults.bool(forKey: setting.rawValue)
     }
 
-    func set(_ enabled: Bool, for setting: Setting) {
-        defaults.set(enabled, forKey: setting.rawValue)
-    }
-
     var mediaInfoExecutablePath: String {
         defaults.string(forKey: MediaInfoReader.executablePathDefaultsKey) ?? ""
     }
 
-    func setMediaInfoExecutablePath(_ path: String) throws {
-        if !path.isEmpty {
+    func apply(settings: [(Setting, Bool)], mediaInfoExecutablePath: String?) throws {
+        if let path = mediaInfoExecutablePath, !path.isEmpty {
             _ = try MediaInfoReader.locateExecutable(configuredPath: path)
         }
-        let key = MediaInfoReader.executablePathDefaultsKey
+        guard !settings.isEmpty || mediaInfoExecutablePath != nil else { return }
+        let pathKey = MediaInfoReader.executablePathDefaultsKey
         #if os(Linux)
-        let previous = defaults.object(forKey: key)
+        var previous: [String: Any?] = [:]
+        for (setting, _) in settings where previous[setting.rawValue] == nil {
+            previous[setting.rawValue] = defaults.object(forKey: setting.rawValue)
+        }
+        if mediaInfoExecutablePath != nil {
+            previous[pathKey] = defaults.object(forKey: pathKey)
+        }
         #endif
-        defaults.set(path, forKey: key)
+        for (setting, enabled) in settings {
+            defaults.set(enabled, forKey: setting.rawValue)
+        }
+        if let path = mediaInfoExecutablePath {
+            defaults.set(path, forKey: pathKey)
+        }
         #if os(Linux)
         // Die Engine kann direkt nach dem Speichern beendet werden. Ohne
-        // Synchronisierung ist der Schlüssel bis dahin eventuell nur im Speicher.
+        // Synchronisierung bleiben geänderte Schlüssel eventuell nur im Speicher.
         if !defaults.synchronize() {
-            defaults.set(previous, forKey: key)
+            for (key, value) in previous {
+                if let value { defaults.set(value, forKey: key) }
+                else { defaults.removeObject(forKey: key) }
+            }
+            _ = defaults.synchronize()
             throw CocoaError(.fileWriteUnknown)
         }
         #endif

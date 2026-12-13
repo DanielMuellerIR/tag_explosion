@@ -243,7 +243,9 @@ enum AudioFileSignatures {
             let size = AudioFileSignatures.integer(header, at: 0, count: 4)
             let headerSize: UInt64 = size == 1 ? 16 : 8
             guard header.count >= headerSize else { return nil }
-            let length = size == 1 ? AudioFileSignatures.integer(header, at: 8, count: 8) : size
+            let length = size == 0
+                ? (limit - offset)
+                : (size == 1 ? AudioFileSignatures.integer(header, at: 8, count: 8) : size)
             guard length >= headerSize, length <= limit - offset else { return nil }
             return MovieAtom(type: type, body: offset + headerSize, end: offset + length)
         }

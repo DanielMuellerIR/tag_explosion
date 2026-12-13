@@ -117,21 +117,25 @@ with tempfile.TemporaryDirectory(prefix='tagx-ipc-') as temporary:
             failure = json.loads(probe.stdout)['error']
             assert failure == {'code': 'unknown_method', 'message': expected}, failure
         # EOF direkt nach dem Speichern erzwingt einen Worker-Neustart, bevor
-        # Foundation den Pfad im Hintergrund auf die Platte schreiben könnte.
+        # Foundation Änderungen im Hintergrund auf die Platte schreiben könnte.
         path_key = 'mediaInfoExecutablePath'
+        bool_key = 'writeID3v23'
         prefs_environment = environment | {'XDG_CONFIG_HOME': str(work / 'restart-config')}
-        for values, expected_path in [
-            ({path_key: str(fake)}, str(fake)),
-            (None, str(fake)),
-            ({path_key: ''}, ''),
-            (None, ''),
+        for values, expected in [
+            ({bool_key: True}, {path_key: '', bool_key: True}),
+            (None, {path_key: '', bool_key: True}),
+            ({path_key: str(fake), bool_key: False}, {path_key: str(fake), bool_key: False}),
+            (None, {path_key: str(fake), bool_key: False}),
+            ({path_key: ''}, {path_key: '', bool_key: False}),
+            (None, {path_key: '', bool_key: False}),
         ]:
             request = {'id': 1, 'session': 'settings', 'method': 'preferences',
                        'params': {} if values is None else {'values': values}}
             probe = subprocess.run([str(args.engine.resolve())], input=json.dumps(request) + '\n',
                                    env=prefs_environment, text=True, capture_output=True, check=True, timeout=10)
             response = json.loads(probe.stdout)
-            assert response.get('result', {}).get(path_key) == expected_path, response
+            for key, expected_value in expected.items():
+                assert response.get('result', {}).get(key) == expected_value, (key, response)
         assert call('hello')['protocolVersion'] == 1
         assert call('state')['total'] == 0
         disguised = work / 'Sidecar.epub'

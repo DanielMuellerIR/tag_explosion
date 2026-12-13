@@ -17,7 +17,10 @@ struct MediaInfoSettingsSection: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
             HStack {
-                Button("Auswählen …") { choosingFile = true }
+                Button("Auswählen …") {
+                    error = nil
+                    choosingFile = true
+                }
                 Button("Übernehmen") { apply(draftPath) }
                     .disabled(draftPath == executablePath)
                 Button("Zurücksetzen") { apply("") }
@@ -30,7 +33,16 @@ struct MediaInfoSettingsSection: View {
                     .foregroundStyle(.red)
             }
         }
-        .onAppear { draftPath = executablePath }
+        .onAppear {
+            draftPath = executablePath
+            error = nil
+        }
+        .onChange(of: executablePath) { oldValue, newValue in
+            if draftPath == oldValue {
+                draftPath = newValue
+                error = nil
+            }
+        }
         .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.item]) { result in
             switch result {
             case .success(let url): apply(url.path)

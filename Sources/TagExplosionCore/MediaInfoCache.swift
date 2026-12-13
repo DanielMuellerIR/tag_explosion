@@ -38,10 +38,13 @@ public actor MediaInfoCache {
     }
 
     public func read(url: URL, output: MediaInfoReader.Output = .both,
-                     configuredPath: String = MediaInfoReader.configuredExecutablePath) async throws -> MediaInfoReport {
+                     configuredPath: String? = nil) async throws -> MediaInfoReport {
         try Task.checkCancellation()
         let url = MediaFormats.canonicalFileURL(url)
-        let key = Key(url: url, stamp: FileStamp.current(of: url), output: output, configuredPath: configuredPath)
+        // Bei injiziertem Test-Reader hängt das Ergebnis nicht von globalen
+        // UserDefaults oder einem konfigurierten MediaInfo-Pfad ab.
+        let effectivePath = reader == nil ? (configuredPath ?? MediaInfoReader.configuredExecutablePath) : ""
+        let key = Key(url: url, stamp: FileStamp.current(of: url), output: output, configuredPath: effectivePath)
         if let index = cached.firstIndex(where: { $0.key == key }) {
             let hit = cached.remove(at: index)
             cached.append(hit)
@@ -75,7 +78,7 @@ public actor MediaInfoCache {
                                     report = try reader(url, output, cancellation)
                                 } else {
                                     report = try MediaInfoReader.read(url: url, output: output,
-                                                                     configuredPath: configuredPath,
+                                                                     configuredPath: effectivePath,
                                                                      cancellation: cancellation)
                                 }
                                 try FileStamp.requireUnchanged(key.stamp, at: url)

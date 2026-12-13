@@ -555,4 +555,165 @@ for (const confirmed of [false, true]) {
   assert.equal(context.$('save').disabled, false);
   assert.equal(context.$('save').textContent, 'Neu einlesen');
 }
+{
+  // Review-Regressionen: savingSettings in dialogPending, manuelles Update bei offenem Dialog,
+  // Inline-Fehler im Einstellungsmodal (error-message + Leeren) und cancel(info) bei Pfadwechsel.
+  const callbacks = [];
+  const scheduled = () => { for (const callback of callbacks.splice(0)) callback(); };
+  const statuses = [];
+  const preference = new Map([['automaticUpdates', 'false']]);
+  let checkReply = deferred();
+  const installReply = deferred();
+  const installing = deferred();
+  Object.assign(context, {
+    currentModal: null, pendingAutomaticUpdate: null, manualUpdateInProgress: false,
+    closingDecision: false, savingSettings: false, decisionsInProgress: false, state: {},
+    localStorage: { getItem: key => preference.get(key), setItem: (k, v) => preference.set(k, v) },
+    setTimeout: callback => callbacks.push(callback),
+    status: text => statuses.push(text),
+    enqueue: callback => callback(),
+    flush: async () => {},
+    invoke: method => {
+      if (method === 'check_update') return checkReply.promise;
+      if (method === 'install_update') { installing.resolve(); return installReply.promise; }
+      throw new Error(`unexpected invoke ${method}`);
+    },
+  });
+  for (const name of ['dismissDialog', 'modal', 'scheduleAutomaticUpdate', 'dialogPending', 'showPendingAutomaticUpdate'])
+    vm.runInContext(functionText(name), context);
+  for (const name of ['updates', 'offerUpdate'])
+    vm.runInContext('async ' + functionText(name), context);
+
+  // 1) install_update endet während savingSettings === true -> Status statt Modal.
+  const offer = context.offerUpdate({ available: true, version: '0.55.1', notes: 'Neu' });
+  await new Promise(setImmediate);
+  context.$('dialog-actions').children[1].events.click({});
+  await installing.promise;
+  context.savingSettings = true;
+  assert.equal(Boolean(context.dialogPending()), true);
+  installReply.resolve();
+  await offer;
+  assert.equal(context.$('dialog').open, false);
+  assert.ok(statuses.at(-1).includes('nächsten regulären Start'));
+  context.savingSettings = false;
+
+  // 2) Manuelle Prüfung während ein anderer Dialog aufgeht: Dialog bleibt stehen, Update folgt danach (trotz automaticUpdates=false).
+  checkReply = deferred();
+  const manualCheck = context.updates(false);
+  const conflict = context.modal('Konflikt', 'Entscheidung');
+  checkReply.resolve({ available: true, version: '0.55.2', notes: 'Fix' });
+  await manualCheck;
+  assert.equal(context.$('dialog-title').textContent, 'Konflikt');
+  context.dismissDialog();
+  await conflict;
+  scheduled();
+  assert.equal(context.$('dialog').open, true);
+  assert.equal(context.$('dialog-title').textContent, 'Update verfügbar');
+  context.dismissDialog();
+  scheduled();
+
+  // 2b) Scheiternde manuelle Prüfung bei offenem Dialog wirft nicht in showError/modal.
+  checkReply = deferred();
+  const failedManual = context.updates(false);
+  const openDecision = context.modal('Entscheidung', 'Wichtig');
+  checkReply.reject(new Error('Update-Server nicht erreichbar'));
+  await failedManual;
+  assert.equal(context.$('dialog-title').textContent, 'Entscheidung');
+  assert.equal(statuses.at(-1), 'Update-Server nicht erreichbar');
+  context.dismissDialog();
+  await openDecision;
+
+  // 3) settings(): Inline-Fehler bei Auswählen/Schlüsselbund/Update-Check + cancel(info) bei Pfadwechsel.
+  const calls = [];
+  let chooseShouldFail = true;
+  let credentialShouldFail = true;
+  Object.assign(context, {
+    activeTab: 'info', inspectedPath: null, technicalLoading: true,
+    preferences: { mediaInfoExecutablePath: '', trashBackupBeforeSave: true, autoBackupBeforeBatchSave: true,
+      writeImageSidecar: false, writeID3v23: false, onlineServicesAllowed: false, privacyAcknowledged: false },
+    applyTheme() {},
+    readonly: () => context.node('div'),
+    renderSelection: async () => { calls.push(['renderSelection']); },
+    choose: async kind => {
+      assert.equal(kind, 'tool');
+      if (chooseShouldFail) throw new Error('Dateidialog fehlgeschlagen');
+      return ['/opt/mediainfo'];
+    },
+    invoke: async method => {
+      if (method === 'save_credential') {
+        if (credentialShouldFail) throw new Error('Schlüsselbund gesperrt');
+        return;
+      }
+      if (method === 'check_update') return { available: false };
+      throw new Error(`unexpected invoke ${method}`);
+    },
+    request: async (method, params) => {
+      calls.push([method, params]);
+      if (method === 'tools') return { mediainfo: true };
+      if (method === 'preferences') return { ...context.preferences, ...(params?.values || {}) };
+      if (method === 'cancel') return {};
+      throw new Error(`unexpected request ${method}`);
+    },
+  });
+  for (const name of ['node', 'button']) vm.runInContext(functionText(name), context);
+  vm.runInContext('async ' + functionText('settings'), context);
+  const settingsDone = context.settings();
+  await new Promise(setImmediate);
+  await new Promise(setImmediate);
+  assert.equal(context.$('dialog-title').textContent, 'Einstellungen');
+  const content = context.$('dialog-content');
+  const all = descendants(content);
+  const alertNodes = all.filter(el => el.role === 'alert');
+  const errorNode = alertNodes[0];
+  const credentialErrorNode = alertNodes[1];
+  assert.equal(errorNode.className, 'error-message');
+  assert.equal(errorNode.hidden, true);
+  assert.equal(credentialErrorNode.className, 'error-message');
+  assert.equal(credentialErrorNode.hidden, true);
+  const buttons = all.filter(el => el.tag === 'button');
+  const chooseButton = buttons.find(el => el.children.includes('Auswählen …'));
+  const credButton = buttons.find(el => el.children.includes('Im Schlüsselbund speichern'));
+  const updateButton = buttons.find(el => el.children.includes('Nach Updates suchen …'));
+  const pathInput = all.find(el => el.id === 'media-info-path');
+
+  // Fehler in "Auswählen …" bleibt inline und schließt Einstellungen nicht.
+  chooseButton.events.click({});
+  await new Promise(setImmediate);
+  assert.equal(context.$('dialog-title').textContent, 'Einstellungen');
+  assert.equal(errorNode.hidden, false);
+  assert.equal(errorNode.textContent, 'Dateidialog fehlgeschlagen');
+
+  // Eingabe im Pfadfeld leert saveError.
+  pathInput.events.input({});
+  assert.equal(errorNode.hidden, true);
+
+  // Fehler im Schlüsselbund erscheint direkt am Schlüsselbund-Abschnitt.
+  credButton.events.click({});
+  await new Promise(setImmediate);
+  assert.equal(context.$('dialog-title').textContent, 'Einstellungen');
+  assert.equal(credentialErrorNode.hidden, false);
+  assert.equal(credentialErrorNode.textContent, 'Schlüsselbund gesperrt');
+
+  // Erfolgreiche Dateiauswahl setzt Pfad und leert saveError.
+  chooseShouldFail = false;
+  chooseButton.events.click({});
+  await new Promise(setImmediate);
+  assert.equal(pathInput.value, '/opt/mediainfo');
+  assert.equal(errorNode.hidden, true);
+
+  // Update-Check im Einstellungsmodal bleibt inline.
+  updateButton.events.click({});
+  await new Promise(setImmediate);
+  assert.equal(context.$('dialog-title').textContent, 'Einstellungen');
+  const statusNode = all.find(el => el.role === 'status');
+  assert.equal(statusNode.hidden, false);
+  assert.equal(statusNode.textContent, 'Diese Version ist aktuell.');
+
+  // Speichern mit geändertem MediaInfo-Pfad bricht laufendes info vor renderSelection ab.
+  context.$('dialog-actions').children[1].events.click({});
+  await settingsDone;
+  const cancelIdx = calls.findIndex(([m, p]) => m === 'cancel' && p?.operation === 'info');
+  const renderIdx = calls.findIndex(([m]) => m === 'renderSelection');
+  assert.ok(cancelIdx >= 0 && renderIdx > cancelIdx, JSON.stringify(calls));
+}
 console.log('Frontend-Regressionen bestanden');

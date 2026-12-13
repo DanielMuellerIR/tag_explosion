@@ -37,7 +37,7 @@ extension AppModel {
         // Maschine Kerne hat.
         await openDetected(urls: urls) { file in
             try await BlockingWork.run {
-                try AppFileIO.readStamped(url: file.url, format: file.format, expecting: file.stamp)
+                try AppFileIO.readDetected(url: file.url, format: file.format, expecting: file.stamp)
             }
         }
     }
@@ -49,11 +49,14 @@ extension AppModel {
     /// Konfliktprüfung für diesen Eintrag).
     public func open(urls: [URL],
               read: @escaping @Sendable (URL, MediaKind) async throws -> (LoadedData, FileStamp?)) async {
-        await openDetected(urls: urls) { try await read($0.url, $0.format.kind) }
+        await openDetected(urls: urls) { file in
+            let (loaded, stamp) = try await read(file.url, file.format.kind)
+            return (loaded, stamp, file.format)
+        }
     }
 
     private func openDetected(urls: [URL],
-                read: @escaping @Sendable (DetectedFile) async throws -> (LoadedData, FileStamp?)) async {
+                read: @escaping @Sendable (DetectedFile) async throws -> (LoadedData, FileStamp?, DetectedFormat)) async {
         if loading.operationCount == 0 { loading.completed = 0; loading.total = 0 }
         let generation = loading.generation
         loading.operationCount += 1
@@ -92,7 +95,7 @@ extension AppModel {
         // Jeder Abschluss ist ein kleines Paket. Bereits sichtbare Einträge
         // bleiben dieselben Objekte, damit Bearbeitungspuffer erhalten bleiben.
         let positions = Dictionary(uniqueKeysWithValues: newFiles.enumerated().map { ($1.url, $0) })
-        await withTaskGroup(of: (Int, Result<(LoadedData, FileStamp?), Error>).self) { group in
+        await withTaskGroup(of: (Int, Result<(LoadedData, FileStamp?, DetectedFormat), Error>).self) { group in
             var next = 0
             @MainActor func addNext() {
                 guard next < newFiles.count, generation == loading.generation, !Task.isCancelled else { return }
@@ -114,8 +117,8 @@ extension AppModel {
                 let file = newFiles[index]
                 let url = file.url
                 switch result {
-                case .success(let (loaded, stamp)):
-                    let entry = FileEntry(url: url, loaded: loaded, stamp: stamp, format: file.format)
+                case .success(let (loaded, stamp, format)):
+                    let entry = FileEntry(url: url, loaded: loaded, stamp: stamp, format: format)
                     let insertion = entries.firstIndex { (positions[$0.url] ?? -1) > index } ?? entries.endIndex
                     entries.insert(entry, at: insertion)
 

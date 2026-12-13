@@ -192,10 +192,14 @@ enum ZipContainer {
     // beim ersten nicht lesbaren Eintrag. Daher auch das tatsächliche Ende
     // der Verzeichnisliste prüfen (ZIP APPNOTE §§ 4.3.12–16).
     static func declaredEntryCount(at url: URL, limit: Int? = nil,
-                                   cancellation: ExternalToolRunner.Cancellation? = nil) throws -> UInt64 {
+                                   cancellation: ExternalToolRunner.Cancellation? = nil,
+                                   invalidStructure: (any Error)? = nil) throws -> UInt64 {
         try LocalFile.withReadableHandle(at: url) { archive in
             let length = try archive.seekToEnd()
-            return try declaredEntryCount(length: length, path: url.path, limit: limit, cancellation: cancellation) {
+            return try declaredEntryCount(
+                length: length, path: url.path, limit: limit,
+                cancellation: cancellation, invalidStructure: invalidStructure
+            ) {
                 offset, size in
                 try archive.seek(toOffset: offset)
                 return try readChunk(from: archive, size: size) ?? Data()
@@ -204,8 +208,12 @@ enum ZipContainer {
     }
 
     static func declaredEntryCount(in bytes: Data, path: String, limit: Int,
-                                   cancellation: ExternalToolRunner.Cancellation?) throws -> UInt64 {
-        try declaredEntryCount(length: UInt64(bytes.count), path: path, limit: limit, cancellation: cancellation) {
+                                   cancellation: ExternalToolRunner.Cancellation?,
+                                   invalidStructure: (any Error)? = nil) throws -> UInt64 {
+        try declaredEntryCount(
+            length: UInt64(bytes.count), path: path, limit: limit,
+            cancellation: cancellation, invalidStructure: invalidStructure
+        ) {
             offset, size in
             let start = bytes.startIndex + Int(offset)
             return bytes.subdata(in: start..<min(start + size, bytes.endIndex))
@@ -214,8 +222,9 @@ enum ZipContainer {
 
     private static func declaredEntryCount(length: UInt64, path: String, limit: Int?,
                                            cancellation: ExternalToolRunner.Cancellation?,
+                                           invalidStructure: (any Error)?,
                                            readAt: (UInt64, Int) throws -> Data) throws -> UInt64 {
-        let invalid = TagError.cannotOpen(path: path)
+        let invalid: any Error = invalidStructure ?? TagError.cannotOpen(path: path)
         let endRecordSize = 22
         let locatorSize = 20
         let tailSize = Int(min(length, UInt64(endRecordSize + locatorSize + Int(UInt16.max))))
@@ -269,24 +278,26 @@ enum ZipContainer {
                   (entries == .max || UInt64(entries) == count) else {
                 throw invalid
             }
-            return try verifyDirectory(path: path, count: count, limit: limit, cancellation: cancellation,
+            return try verifyDirectory(count: count, limit: limit, cancellation: cancellation,
+                invalidStructure: invalid,
                 offset: number(UInt64.self, in: record, at: 48),
                 size: number(UInt64.self, in: record, at: 40), endsAt: recordOffset, readAt: readAt)
         }
         guard disk == 0, firstDisk == 0, entriesOnDisk == entries else {
             throw invalid
         }
-        return try verifyDirectory(path: path, count: UInt64(entries), limit: limit, cancellation: cancellation,
+        return try verifyDirectory(count: UInt64(entries), limit: limit, cancellation: cancellation,
+            invalidStructure: invalid,
             offset: UInt64(number(UInt32.self, in: tail, at: end + 16)),
             size: UInt64(number(UInt32.self, in: tail, at: end + 12)), endsAt: endOffset, readAt: readAt)
     }
 
-    private static func verifyDirectory(path: String, count: UInt64, limit: Int?,
+    private static func verifyDirectory(count: UInt64, limit: Int?,
                                         cancellation: ExternalToolRunner.Cancellation?,
+                                        invalidStructure invalid: any Error,
                                         offset: UInt64, size: UInt64, endsAt end: UInt64,
                                         readAt: (UInt64, Int) throws -> Data) throws -> UInt64 {
         let headerSize = 46
-        let invalid = TagError.cannotOpen(path: path)
         guard offset <= end, size <= end - offset, count <= size / UInt64(headerSize) else { throw invalid }
         if let limit, count > UInt64(limit) { throw InspectorError.limitExceeded }
         let directoryEnd = offset + size

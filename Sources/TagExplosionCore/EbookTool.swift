@@ -327,7 +327,7 @@ public enum EbookTool {
         _ fields: EbookCoreFields, original: EbookCoreFields, url: URL, format: DetectedFormat? = nil
     ) throws {
         guard fields.series != original.series || fields.seriesIndex != original.seriesIndex else { return }
-        let subformat = seriesSubformat(for: url, format: format)
+        let subformat = resolvedSubformat(for: url, format: format) ?? ""
         guard subformat != "epub" else { return }
         // Kein Speicherort im Format: Das Backend ignoriert die Serienfelder
         // still, und ohne diese Ablehnung sicherte der Schreibweg die Datei in
@@ -343,29 +343,45 @@ public enum EbookTool {
         throw TagError.seriesIndexWithoutSeries
     }
 
-    /// Kann dieses Format ein Cover tragen? (PDF nicht.)
-    public static func supportsCover(url: URL) -> Bool {
-        backend(for: url) != .pdf
+    /// Kann dieses Format ein Cover tragen? (EPUB und Calibre-Formate ja, PDF nicht.)
+    public static func supportsCover(url: URL, format: DetectedFormat? = nil) -> Bool {
+        guard let subformat = resolvedSubformat(for: url, format: format) else { return false }
+        switch backend(forExtension: subformat) {
+        case .epub, .calibre: return true
+        case .pdf, nil: return false
+        }
     }
 
     /// Ein Cover kann nur dann als leerer Archiv-Sollwert angewendet werden,
     /// wenn das Backend es tatsächlich entfernen kann. ebook-meta bietet dafür
     /// keine öffentliche, verlässliche Operation; ein stilles Beibehalten wäre
     /// gefährlicher als das Archiv vor dem ersten Schreiben abzulehnen.
-    public static func supportsCoverRemoval(url: URL) -> Bool {
-        backend(for: url) == .epub
+    public static func supportsCoverRemoval(url: URL, format: DetectedFormat? = nil) -> Bool {
+        guard let subformat = resolvedSubformat(for: url, format: format) else { return false }
+        return backend(forExtension: subformat) == .epub
     }
 
     /// PDF hat keinen Standard-Ort für Serien; Calibre schreibt sie in AZW3
     /// nicht verlässlich zurück. Diese Formate dürfen keine Serienänderung anbieten.
     public static func supportsSeries(url: URL, format: DetectedFormat? = nil) -> Bool {
-        supportsSeries(subformat: seriesSubformat(for: url, format: format))
+        guard let subformat = resolvedSubformat(for: url, format: format) else { return false }
+        return supportsSeries(subformat: subformat)
     }
 
-    private static func seriesSubformat(for url: URL, format: DetectedFormat?) -> String {
-        if let format { return format.subformat }
+    /// Einheitliche Subformat-Auflösung für alle E-Book-Fähigkeitsabfragen:
+    /// Ein bereits erkanntes Format wird ohne erneuten Dateizugriff übernommen;
+    /// ohne Format löst die Prüfung Symlinks auf und prüft den Inhalt.
+    private static func resolvedSubformat(for url: URL, format: DetectedFormat?) -> String? {
+        if let format {
+            guard format.kind == .ebook else { return nil }
+            return format.subformat
+        }
         let target = MediaFormats.canonicalFileURL(url)
-        return (try? MediaFormats.detect(target))?.subformat ?? target.pathExtension.lowercased()
+        if let detected = try? MediaFormats.detect(target) {
+            guard detected.kind == .ebook else { return nil }
+            return detected.subformat
+        }
+        return target.pathExtension.lowercased()
     }
 
     private static func supportsSeries(subformat: String) -> Bool {
@@ -376,12 +392,14 @@ public enum EbookTool {
         }
     }
 
-    public static func readCover(url: URL) throws -> Artwork? {
-        switch backend(for: url) {
+    public static func readCover(url: URL, format: DetectedFormat? = nil) throws -> Artwork? {
+        guard let subformat = resolvedSubformat(for: url, format: format) else { return nil }
+        switch backend(forExtension: subformat) {
         case .epub: return try EpubFile.readCover(url: url)
         case .pdf, nil: return nil
         case .calibre:
-            return try readCalibreContents(url: url, includeCover: true).cover
+            let detectedExtension = format?.detectionSource == .contentSniff ? subformat : nil
+            return try readCalibreContents(url: url, includeCover: true, detectedExtension: detectedExtension).cover
         }
     }
 

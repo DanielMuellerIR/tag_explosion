@@ -66,6 +66,71 @@ struct AppModelSaveTests {
         #expect(model.batchResults.map(\.status) == [.success])
     }
 
+    @Test("Manuelles Zurückändern auf den Stand vor dem Speichern bleibt nach Rücklesefehler dirty")
+    func manualRevertToPreSaveStaysDirtyWhileReadBackPending() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("synthetic.nfo")
+        try Data("<movie><title>Vorher</title></movie>".utf8).write(to: url)
+        let (original, stamp) = try AppModel.readStamped(url: url, kind: .sidecar)
+        let entry = FileEntry(url: url, loaded: original, stamp: stamp)
+        entry.nfoFields.title = "Geschrieben"
+        let model = AppModel()
+        model.entries = [entry]
+        model.selection = [url]
+
+        #expect(await !model.save(entry: entry) { snapshot in
+            try AppFileIO.write(snapshot: snapshot, to: url, kind: .sidecar, expecting: stamp,
+                                preferImageSidecar: false, id3Version: .v24) { _, _ in
+                throw CocoaError(.fileReadNoPermission)
+            }
+        })
+        #expect(model.selectionNeedsSaveReadBack)
+        #expect(entry.isDirty)
+
+        // Manuelles Zurücktippen auf „Vorher“ (ohne revert()): weicht vom
+        // bereits geschriebenen Plattenstand „Geschrieben“ ab und muss dirty bleiben.
+        entry.nfoFields.title = "Vorher"
+        #expect(entry.isDirty)
+        #expect(model.hasDirtyEntries)
+        #expect(model.hasUnfinishedWork)
+
+        var performed = false
+        await model.requestDestructiveAction(title: "Test", message: "Test", entries: [entry]) {
+            performed = true
+        }
+        #expect(!performed)
+        await model.resolvePendingConflict(.save)
+        #expect(performed)
+        #expect(!model.selectionNeedsSaveReadBack)
+        #expect(!entry.isDirty)
+        #expect(entry.nfoOriginal.title == "Vorher")
+        #expect(try String(decoding: Data(contentsOf: url), as: UTF8.self).contains("<title>Vorher</title>"))
+    }
+
+    @Test("Ordner-Scan verfeinert KF8 mit .mobi-Endung beim Laden zu azw3",
+          .enabled(if: EbookTool.calibreAvailable))
+    func folderScanRefinesKF8MobiSubformat() throws {
+        let fixture = AppTestFixtures.directory.appendingPathComponent("book.azw3")
+        guard FileManager.default.fileExists(atPath: fixture.path) else { return }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let mobi = folder.appendingPathComponent("book.mobi")
+        try FileManager.default.copyItem(at: fixture, to: mobi)
+
+        let scanned = try #require(MediaFormats.expandDetectedFiles([folder]).files.first)
+        #expect(scanned.stamp == nil)
+        #expect(scanned.format.subformat == "mobi")
+
+        let (loaded, stamp, refined) = try AppFileIO.readDetected(
+            url: scanned.url, format: scanned.format, expecting: scanned.stamp)
+        let entry = FileEntry(url: scanned.url, loaded: loaded, stamp: stamp, format: refined)
+        #expect(entry.detectedFormat.subformat == "azw3")
+        #expect(!EbookTool.supportsSeries(url: entry.url, format: entry.detectedFormat))
+    }
+
     @Test("Batch-Speichern sichert überlappende Kapitel und leere SYLT und erhält beide")
     func batchSaveWithLegacyAudioDetails() async throws {
         let first = try MediaTestFixtures.workingCopy()

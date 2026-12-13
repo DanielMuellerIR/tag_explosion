@@ -88,6 +88,15 @@ struct FourDWriteProArchiveTests {
         #expect(throws: InspectorError.unsupportedFormat) {
             try InspectorZip.verifiedEntries(in: InspectorZip.open(embedded), source: embedded, cancellation: nil)
         }
+
+        // Dateisystem-Öffnungsfehler dürfen nicht als unsupportedFormat maskiert werden.
+        let missing = directory.appendingPathComponent("gone.4wp")
+        try write([("main.html", archiveXHTML())], to: missing)
+        let archive = try InspectorZip.open(.file(missing))
+        try FileManager.default.removeItem(at: missing)
+        #expect(throws: TagError.cannotOpen(path: missing.path)) {
+            try InspectorZip.verifiedEntries(in: archive, source: .file(missing), cancellation: nil)
+        }
     }
 
     private func archiveXHTML(text: String = "probe") -> Data {

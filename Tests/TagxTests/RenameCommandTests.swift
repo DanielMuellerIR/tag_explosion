@@ -122,6 +122,34 @@ struct RenameCommandTests {
         #expect(try Data(contentsOf: good) == goodBefore)
     }
 
+    @Test("parse lehnt Untertitel, Nur-URL-NFOs und Symlink-Endungsaliase vorab ab",
+          .enabled(if: TagxFixtures.isAvailable, "Audio-Fixture fehlt (ffmpeg?)"))
+    func parseRejectsNonTaggableSidecarsAndSymlinkAlias() throws {
+        let directory = try makeDirectory("parse-reject")
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let srt = directory.appendingPathComponent("01 - Untertitel.srt")
+        try Data("1\n00:00:01,000 --> 00:00:02,000\nHallo\n".utf8).write(to: srt)
+        let srtDry = try runTagx(arguments: ["parse", "-p", "%{track} - %{title}", srt.path])
+        #expect(srtDry.status == 64)
+
+        let urlOnlyNFO = directory.appendingPathComponent("01 - Link.nfo")
+        try Data("https://www.themoviedb.org/movie/603\n".utf8).write(to: urlOnlyNFO)
+        let nfoDry = try runTagx(arguments: ["parse", "-p", "%{track} - %{title}", urlOnlyNFO.path])
+        #expect(nfoDry.status == 64)
+
+        let target = directory.appendingPathComponent("01 - Tarnung.txt")
+        try FileManager.default.copyItem(at: try TagxFixtures.url("sample.mp3"), to: target)
+        let before = try Data(contentsOf: target)
+        let alias = directory.appendingPathComponent("01 - Tarnung.mp3")
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: target)
+        let aliasApply = try runTagx(arguments: [
+            "parse", "-p", "%{track} - %{title}", "--apply", "--no-backup", alias.path,
+        ])
+        #expect(aliasApply.status != 0)
+        #expect(try Data(contentsOf: target) == before)
+    }
+
     @Test("rename: Vorschau, --apply und Konfliktabbruch",
           .enabled(if: TagxFixtures.isAvailable, "Audio-Fixture fehlt (ffmpeg?)"))
     func renamePreviewApplyAndConflict() throws {

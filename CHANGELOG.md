@@ -11,6 +11,25 @@ jeder Entscheidung steht im jeweiligen Commit.
 Die Versionsabschnitte dokumentieren Quellstände. Veröffentlichte Builds und
 ihre Plattformen stehen unter [Releases](https://github.com/DanielMuellerIR/tag_explosion/releases).
 
+## 0.54.34 — 2026-12-13
+
+- Schreibgeschützte Container-Formate (`avi`, `mov`, `au`, `ogv`, `aac`) öffnen
+  ohne installiertes `mediainfo` anhand ihrer Dateisignatur; beschädigte
+  TagLib-Videoformate (`mkv`, `webm`, `m4v`, `3gp`, `3g2`) bleiben als Fehler
+  erkennbar.
+- Manuelle Rückänderungen nach einem fehlgeschlagenen Rücklesen bleiben als
+  ungespeichert markiert und gehen beim Schließen oder „Alle speichern“ nicht
+  verloren.
+- E-Book-Cover- und Serien-Fähigkeiten nutzen durchgehend das erkannte Format;
+  ordnergescannte KF8-Dateien mit `.mobi`-Endung werden beim Laden verfeinert,
+  und schreibgeschützte E-Books sperren die Cover-Auswahl.
+- Linux-Einstellungen speichern alle Optionen gemeinsam mit Synchronisierung,
+  halten Fehler und Updateprüfungen im Dialog und brechen laufende
+  Technikabfragen bei geändertem MediaInfo-Pfad ab.
+- `tagx parse` weist Untertitel, Nur-URL-NFOs und Symlink-Endungsaliase vorab
+  ab; die MediaInfo-Pfadprüfung verlangt reguläre Dateien, und der
+  ZIP-Inspektor unterscheidet Datei-Öffnungsfehler von Strukturfehlern.
+
 ## 0.54.33 — 2026-12-12
 
 - In den Einstellungen unter „Externe Werkzeuge“ lässt sich die MediaInfo-Programmdatei

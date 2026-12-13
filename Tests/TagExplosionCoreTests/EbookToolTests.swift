@@ -41,9 +41,30 @@ struct EbookToolTests {
         let url = URL(fileURLWithPath: "/tmp/x.pdf")
         #expect(!EbookTool.supportsSeries(url: url))
         #expect(!EbookTool.supportsCover(url: url))
+        #expect(!EbookTool.supportsCoverRemoval(url: url))
         let epub = URL(fileURLWithPath: "/tmp/x.epub")
         #expect(EbookTool.supportsSeries(url: epub))
         #expect(EbookTool.supportsCover(url: epub))
+        #expect(EbookTool.supportsCoverRemoval(url: epub))
+
+        // Unbekannte Endungen und abweichend erkannte Inhalte sauber abgrenzen.
+        let unknown = URL(fileURLWithPath: "/tmp/x.bin")
+        #expect(!EbookTool.supportsCover(url: unknown))
+        #expect(!EbookTool.supportsCoverRemoval(url: unknown))
+        #expect(!EbookTool.supportsSeries(url: unknown))
+
+        let sniffedEpub = DetectedFormat(kind: .ebook, subformat: "epub", detectionSource: .contentSniff, hasExtensionMismatch: true)
+        #expect(EbookTool.supportsCover(url: url, format: sniffedEpub))
+        #expect(EbookTool.supportsCoverRemoval(url: url, format: sniffedEpub))
+        #expect(EbookTool.supportsSeries(url: url, format: sniffedEpub))
+
+        let sniffedPdf = DetectedFormat(kind: .ebook, subformat: "pdf", detectionSource: .contentSniff, hasExtensionMismatch: true)
+        #expect(!EbookTool.supportsCover(url: epub, format: sniffedPdf))
+        #expect(!EbookTool.supportsCoverRemoval(url: epub, format: sniffedPdf))
+        #expect(!EbookTool.supportsSeries(url: epub, format: sniffedPdf))
+
+        let nonEbook = DetectedFormat(kind: .audio, subformat: "mp3", detectionSource: .contentSniff, hasExtensionMismatch: true)
+        #expect(!EbookTool.supportsCover(url: epub, format: nonEbook))
     }
 
     /// PDF hat für eine Serie keinen Speicherort; `writePdf` bildet die Felder

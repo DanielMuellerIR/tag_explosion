@@ -22,7 +22,7 @@ extension FileEntry {
             // Ein im Puffer gewähltes neues Cover zählt schon als vorhanden.
             let hasCover = (ebookCoverReplacement ?? ebookOriginalCover) != nil
             return LibraryCheck.Item(url: url, ebook: ebookFields,
-                                     hasCover: EbookTool.supportsCover(url: url) ? hasCover : nil)
+                                     hasCover: EbookTool.supportsCover(url: url, format: detectedFormat) ? hasCover : nil)
         case .document:
             return LibraryCheck.Item(url: url, document: documentFields)
         case .invoice, .playlist, .sidecar, .inspector:

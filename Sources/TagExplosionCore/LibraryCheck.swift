@@ -224,7 +224,7 @@ public enum LibraryCheck {
                     return Item(url: url, image: try ExifTool.readCoreReading(
                         url: url, includeSidecar: format.allowsWriting).fields)
                 case .ebook:
-                    let supportsCover = format.subformat != "pdf"
+                    let supportsCover = EbookTool.supportsCover(url: url, format: format)
                     let contents = try EbookTool.readSnapshot(
                         url: url, includeCover: supportsCover, format: format).value
                     return Item(url: url, ebook: contents.fields,

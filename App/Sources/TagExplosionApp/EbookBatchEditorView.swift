@@ -9,7 +9,7 @@ struct EbookBatchEditorView: View {
     let entries: [FileEntry]
 
     /// Serie nur anbieten, wenn alle ausgewählten Formate sie speichern können
-    /// (PDF kann nicht).
+    /// (PDF und AZW3/KF8 können das nicht).
     private var allSupportSeries: Bool {
         entries.allSatisfy { EbookTool.supportsSeries(url: $0.url, format: $0.detectedFormat) }
     }
@@ -53,7 +53,7 @@ struct EbookBatchEditorView: View {
                 } else {
                     GridRow {
                         GridFieldLabel("Serie")
-                        Text("Nicht verfügbar — PDF in der Auswahl")
+                        Text("Nicht verfügbar — nicht alle Formate unterstützen Serien")
                             .font(.caption)
                             .foregroundStyle(.tertiary)
                     }

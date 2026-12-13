@@ -4851,12 +4851,12 @@
         }
       }
     },
-    "Nicht verfügbar — PDF in der Auswahl": {
+    "Nicht verfügbar — nicht alle Formate unterstützen Serien": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Not available — PDF in the selection"
+            "value": "Not available — not all selected formats support series"
           }
         }
       }
@@ -10667,6 +10667,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Could not save the MediaInfo path."
+          }
+        }
+      }
+    },
+    "Die Einstellungen konnten nicht gespeichert werden.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not save the settings."
           }
         }
       }

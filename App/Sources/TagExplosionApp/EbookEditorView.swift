@@ -28,7 +28,7 @@ struct EbookEditorView: View {
         case invoice
     }
 
-    private var supportsCover: Bool { EbookTool.supportsCover(url: entry.url) }
+    private var supportsCover: Bool { EbookTool.supportsCover(url: entry.url, format: entry.detectedFormat) }
     private var supportsSeries: Bool { EbookTool.supportsSeries(url: entry.url, format: entry.detectedFormat) }
 
     var body: some View {
@@ -113,6 +113,7 @@ struct EbookEditorView: View {
                 VersionHistoryButton(entry: entry)
                 if supportsCover {
                     Button("Cover auswählen …") { presentCoverPanel() }
+                        .disabled(!entry.hasWriteAccess)
                         .padding(.top, 6)
                     if entry.ebookCoverReplacement != nil {
                         Label("Neues Cover wird beim Speichern übernommen", systemImage: "photo.badge.checkmark")
@@ -166,21 +167,24 @@ struct EbookEditorView: View {
     }
 
     private func presentCoverPanel() {
+        guard entry.hasWriteAccess else { return }
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         panel.allowedContentTypes = [.jpeg, .png]
         panel.message = String(localized: "Neues Cover auswählen (JPEG oder PNG)")
-        if panel.runModal() == .OK, let url = panel.url,
+        if panel.runModal() == .OK, entry.hasWriteAccess, let url = panel.url,
            let data = try? Data(contentsOf: url) {
             entry.setEbookCover(data)
         }
     }
 
     private func handleCoverDrop(_ providers: [NSItemProvider]) -> Bool {
+        guard entry.hasWriteAccess else { return false }
         // E-Book-Cover bleiben auf JPEG/PNG beschränkt (EPUB-Reader-Support).
-        CoverDrop.load(providers, acceptedMimeTypes: ["image/jpeg", "image/png"]) {
+        return CoverDrop.load(providers, acceptedMimeTypes: ["image/jpeg", "image/png"]) {
+            guard entry.hasWriteAccess else { return }
             entry.setEbookCover($0)
         }
     }

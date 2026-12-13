@@ -208,10 +208,42 @@ struct MediaFormatsTests {
             #expect(!MediaFormats.supportsEmbeddedArtwork(url(ext)), Comment(rawValue: ext))
         }
         // Ohne TagLib-Leser: öffnen erlaubt, aber nur zur Anzeige.
-        for ext in ["au", "ogv", "avi", "mov"] {
+        for ext in ["au", "ogv", "avi", "mov", "aac"] {
             #expect(MediaFormats.toleratesMissingTagReader(url(ext)), Comment(rawValue: ext))
         }
-        #expect(!MediaFormats.toleratesMissingTagReader(url("flac")))
+        // TagLib-schreibbare Videoformate dürfen bei Lesefehlern nicht in den Fallback rutschen.
+        for ext in ["mkv", "webm", "m4v", "3gp", "3g2", "flac"] {
+            #expect(!MediaFormats.toleratesMissingTagReader(url(ext)), Comment(rawValue: ext))
+        }
         #expect(!MediaFormats.supportsEmbeddedArtwork(url("au")))
+    }
+
+    @Test("Read-Only-Fallback prüft Container nativ ohne MediaInfo und weist Attrappen ab")
+    func readOnlyFallbackUsesNativeSignatures() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("tagx-fallback-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let au = Fixtures.directory.appendingPathComponent("sample.au")
+        let ogv = Fixtures.directory.appendingPathComponent("sample.ogv")
+        #expect(MediaFormats.allowsReadOnlyFallback(for: au, format: nil, after: TagError.cannotOpen(path: au.path)))
+        #expect(MediaFormats.allowsReadOnlyFallback(for: ogv, format: nil, after: TagError.cannotOpen(path: ogv.path)))
+
+        // Unvollständige AVI-Attrappe ohne Headerliste darf nicht durchgehen.
+        let stubAVI = directory.appendingPathComponent("stub.avi")
+        try (Data("RIFF".utf8) + Data([16, 0, 0, 0]) + Data("AVI ".utf8) + Data(repeating: 0, count: 16)).write(to: stubAVI)
+        #expect(!MediaFormats.allowsReadOnlyFallback(for: stubAVI, format: nil, after: TagError.cannotOpen(path: stubAVI.path)))
+
+        // Umbenanntes PNG als .avi darf nicht als lesbares Video durchgehen.
+        let fakeAVI = directory.appendingPathComponent("bild.avi")
+        try Fixtures.coverData("cover.png").write(to: fakeAVI)
+        #expect(!MediaFormats.allowsReadOnlyFallback(for: fakeAVI, format: nil, after: TagError.cannotOpen(path: fakeAVI.path)))
+
+        // Beschädigtes MKV (TagLib-Format) darf nicht als Read-Only durchrutschen.
+        let brokenMKV = directory.appendingPathComponent("broken.mkv")
+        let mkvPrefix = try Data(contentsOf: Fixtures.directory.appendingPathComponent("sample.mkv")).prefix(64)
+        try mkvPrefix.write(to: brokenMKV)
+        #expect(!MediaFormats.allowsReadOnlyFallback(for: brokenMKV, format: nil, after: TagError.cannotOpen(path: brokenMKV.path)))
     }
 }

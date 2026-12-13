@@ -103,24 +103,82 @@ public enum MediaFormats {
             && !["mkv", "mka", "webm"].contains(subformat)
     }
 
+    /// Formate, die TagLib nicht oder nicht für alle Varianten lesen kann und
+    /// die deshalb schreibgeschützt ohne Tag-Leser geöffnet werden dürfen.
+    private static let missingTagReaderSubformats: Set<String> = displayOnly.union(["avi", "mov", "aac"])
+
     /// Darf das Öffnen ohne TagLib-Leser trotzdem gelingen (schreibgeschützt,
-    /// nur Technik-Anzeige)? Gilt für Video-Container (AVI, manche MOV) und
-    /// die reinen Anzeige-Formate.
+    /// nur Technik-Anzeige)? Gilt nur für reine Anzeige-Formate, Roh-AAC sowie
+    /// AVI/MOV — nicht für TagLib-schreibbare Videoformate wie MKV oder M4V.
     public static func toleratesMissingTagReader(_ url: URL, format: DetectedFormat? = nil) -> Bool {
-        if let format, format.detectionSource == .contentSniff {
-            return video.contains(format.subformat) || displayOnly.contains(format.subformat)
-                || format.subformat == "aac"
+        if let format {
+            guard format.kind == .audio else { return false }
+            return missingTagReaderSubformats.contains(format.subformat)
         }
-        let ext = url.pathExtension.lowercased()
-        return video.contains(ext) || displayOnly.contains(ext) || ext == "aac"
+        return missingTagReaderSubformats.contains(url.pathExtension.lowercased())
     }
 
-    /// Ein fehlender Tag-Leser ist nur bei einem lesbaren Container tolerierbar.
+    /// Ein fehlender Tag-Leser ist nur bei einem nativ als passender Container
+    /// erkannten Inhalt mit plausibler Grundstruktur tolerierbar — ohne externes
+    /// `mediainfo`-Werkzeug.
     package static func allowsReadOnlyFallback(for url: URL, format: DetectedFormat?, after error: Error) -> Bool {
         guard case TagError.cannotOpen = error, toleratesMissingTagReader(url, format: format) else {
             return false
         }
-        return (try? MediaInfoReader.read(url: url, output: .json).hasRecognizedFormat) == true
+        let expected = format?.subformat ?? url.pathExtension.lowercased()
+        guard let prefix = try? LocalFile.prefix(of: url, limit: 64 * 1024),
+              let detected = try? AudioFileSignatures.sniff(prefix, url: url, extension: expected),
+              missingTagReaderSubformats.contains(detected.subformat),
+              detected.subformat == expected || detected.extensions.contains(expected) else {
+            return false
+        }
+        return hasPlausibleContainerHeader(prefix, subformat: detected.subformat, url: url)
+    }
+
+    private static func hasPlausibleContainerHeader(_ data: Data, subformat: String, url: URL) -> Bool {
+        let bytes = Array(data)
+        switch subformat {
+        case "avi":
+            // RIFF-Größe + `LIST <size> hdrl` direkt nach `RIFF <size> AVI `.
+            guard bytes.count >= 24,
+                  bytes[12..<16].elementsEqual("LIST".utf8),
+                  bytes[20..<24].elementsEqual("hdrl".utf8) else { return false }
+            let riffSize = UInt32(bytes[4]) | (UInt32(bytes[5]) << 8)
+                | (UInt32(bytes[6]) << 16) | (UInt32(bytes[7]) << 24)
+            let hdrlSize = UInt32(bytes[16]) | (UInt32(bytes[17]) << 8)
+                | (UInt32(bytes[18]) << 16) | (UInt32(bytes[19]) << 24)
+            return riffSize >= 16 && hdrlSize >= 4
+        case "au":
+            guard bytes.count >= 24, let size = FileStamp.current(of: url)?.size else { return false }
+            let dataOffset = (UInt64(bytes[4]) << 24) | (UInt64(bytes[5]) << 16)
+                | (UInt64(bytes[6]) << 8) | UInt64(bytes[7])
+            return dataOffset >= 24 && size >= Int64(dataOffset)
+        case "ogv":
+            // Vollständige BOS-Seite mit vollständigem Theora- (42 B) oder VP8-Kopf (26 B).
+            guard bytes.count >= 27, bytes[0..<4].elementsEqual("OggS".utf8),
+                  bytes[4] == 0, bytes[5] & 3 == 2 else { return false }
+            let count = Int(bytes[26])
+            let start = 27 + count
+            guard count > 0, start <= bytes.count else { return false }
+            let segments = bytes[27..<start]
+            let bodySize = segments.reduce(0) { $0 + Int($1) }
+            guard start + bodySize <= bytes.count else { return false }
+            let packet = bytes[start..<(start + bodySize)]
+            if packet.starts(with: [0x80] + Array("theora".utf8)) {
+                return packet.count >= 42 && packet[packet.startIndex + 7] == 3
+            }
+            if packet.starts(with: "OVP80".utf8) {
+                return packet.count >= 26
+            }
+            return false
+        case "mov", "aac":
+            // `AudioFileSignatures.sniff` prüft für MOV (`ftyp qt  ` bzw.
+            // vollständige Atomkette mit `mvhd`) und AAC (ADIF oder zwei
+            // passende ADTS-Frames) bereits die Container-Grundstruktur.
+            return true
+        default:
+            return false
+        }
     }
 
     /// E-Book-Endungen: epub/pdf immer; mobi/azw3/fb2 nur mit Calibre

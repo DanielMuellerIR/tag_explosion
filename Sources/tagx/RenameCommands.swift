@@ -194,19 +194,28 @@ struct Parse: ParsableCommand {
         guard !files.isEmpty else { throw ValidationError("Provide at least one file.") }
 
         // Erst alle Dateien lesen und parsen; geschrieben wird erst, wenn
-        // jedes Muster passt.
+        // jedes Muster passt. Bei --apply wandert der geprüfte Dateistempel
+        // bis zum Schreibweg mit, damit ein Austausch dazwischen auffällt.
         var items: [Item] = []
+        var stamps: [FileStamp?] = []
         for path in files {
             let url = try resolveFile(path)
             guard let format = try MediaFormats.detect(url), format.kind != .invoice,
                   format.kind != .playlist, format.kind != .inspector else {
                 throw ValidationError("Not a taggable media file: \(url.path)")
             }
-            if apply, !format.allowsWriting { throw TagError.readOnly(path: url.path) }
+            if format.kind == .sidecar {
+                guard format.subformat == SidecarTool.nfoExtension,
+                      try !KodiNFOFile.read(url: url).isURLOnly else {
+                    throw ValidationError("Not a taggable media file: \(url.path)")
+                }
+            }
+            let stamp = apply ? try MediaFormats.requireWritable(url) : nil
             let stem = url.deletingPathExtension().lastPathComponent
             let parsed = compiled.extract(fromStem: stem)
             items.append(Item(file: url.path, matched: parsed != nil, fields: parsed ?? [:],
                               changed: nil, error: nil))
+            stamps.append(stamp)
         }
         let unmatched = items.filter { !$0.matched }
 
@@ -229,7 +238,8 @@ struct Parse: ParsableCommand {
         for index in items.indices {
             let url = URL(fileURLWithPath: items[index].file)
             do {
-                items[index].changed = try Self.write(fields: items[index].fields, to: url)
+                items[index].changed = try Self.write(
+                    fields: items[index].fields, to: url, expecting: stamps[index])
             } catch {
                 items[index].error = error.localizedDescription
                 failed = true
@@ -282,14 +292,14 @@ struct Parse: ParsableCommand {
     /// eine inzwischen fremde Datei einfach neu ein und schreibt die aus dem
     /// alten Stand geplanten Werte hinein.
     static func write(fields parsed: [String: String], to url: URL, ruleValues: [String: [String]]? = nil, expecting: FileStamp? = nil, imageReading: ImageCoreReading? = nil) throws -> Int {
+        let confirmedStamp = try MediaFormats.requireWritable(url, expecting: expecting)
         guard let format = try MediaFormats.detect(url), format.allowsWriting else {
             throw TagError.readOnly(path: url.path)
         }
         switch format.kind {
         case .audio:
-            let snapshot = try FileSnapshot.capture(at: url) { try TagFile.read(at: url) }
+            let snapshot = try FileSnapshot.capture(at: url, expecting: confirmedStamp) { try TagFile.read(at: url) }
             var properties = snapshot.value.properties
-            if let expecting { try FileStamp.requireUnchanged(expecting, at: url) }
             if let ruleValues { TagRuleFields.apply(ruleValues, to: &properties) }
             else { PatternFields.apply(parsed, to: &properties) }
             let before = TagProperty.valuesByKey(snapshot.value.properties)
@@ -311,7 +321,7 @@ struct Parse: ParsableCommand {
             // Lesestand darf nicht durch ein erneutes Lesen ersetzt werden;
             // Stempel- und Sidecar-Prüfung bleiben die des Core-Schnappschusses.
             let snapshot = try ExifTool.readCoreFieldsSnapshot(
-                url: url, expecting: expecting, reading: imageReading)
+                url: url, expecting: confirmedStamp, reading: imageReading)
             let original = snapshot.value.fields
             var fields = original
             do {
@@ -342,7 +352,7 @@ struct Parse: ParsableCommand {
 
         case .ebook:
             let snapshot = try EbookTool.readSnapshot(url: url, includeCover: false,
-                                                      expecting: expecting)
+                                                      expecting: confirmedStamp)
             let original = snapshot.value.fields
             var fields = original
             do {
@@ -370,7 +380,7 @@ struct Parse: ParsableCommand {
 
         case .document:
             let snapshot = try DocumentTool.readSnapshot(url: url, includeCover: false,
-                                                         expecting: expecting)
+                                                         expecting: confirmedStamp)
             let original = snapshot.value.fields
             var fields = original
             do {
@@ -400,7 +410,7 @@ struct Parse: ParsableCommand {
         case .sidecar:
             // Nur NFO-Felder haben einen Speicherort; bei Untertiteln steckt
             // die Sprache im Dateinamen selbst (Richtung `rename`).
-            let snapshot = try SidecarTool.readSnapshot(url: url, expecting: expecting)
+            let snapshot = try SidecarTool.readSnapshot(url: url, expecting: confirmedStamp)
             guard case .nfo(let contents) = snapshot.value, !contents.isURLOnly else {
                 throw ValidationError("Not a taggable media file: \(url.path)")
             }

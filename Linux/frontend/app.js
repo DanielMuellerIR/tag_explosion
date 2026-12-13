@@ -2182,6 +2182,18 @@ async function settings() {
     placeholder: t("Automatisch suchen"),
     "aria-describedby": "media-info-path-help",
   });
+  const saveError = node("p", { class: "error-message", role: "alert", hidden: true });
+  const clearSaveError = () => {
+    saveError.hidden = true;
+    saveError.textContent = "";
+  };
+  const showSaveError = (error) => {
+    const message = typeof error?.message === "string" ? error.message : String(error);
+    saveError.textContent = t(message);
+    saveError.hidden = false;
+    saveError.scrollIntoView?.({ block: "nearest" });
+  };
+  mediaInfoPath.addEventListener("input", clearSaveError);
   content.append(
     node("label", { for: mediaInfoPath.id }, t("MediaInfo-Pfad")),
     node(
@@ -2189,14 +2201,21 @@ async function settings() {
       { class: "row spaced" },
       mediaInfoPath,
       button("Auswählen …", async () => {
-        const [path] = await choose("tool");
-        if (path) mediaInfoPath.value = path;
+        clearSaveError();
+        try {
+          const [path] = await choose("tool");
+          if (path) {
+            mediaInfoPath.value = path;
+            clearSaveError();
+          }
+        } catch (error) {
+          showSaveError(error);
+        }
       }),
     ),
     node("p", { id: "media-info-path-help", class: "notice" },
       t("Vollständiger Pfad zur MediaInfo-Programmdatei. Ein leeres Feld aktiviert die automatische Suche.")),
   );
-  const saveError = node("p", { class: "notice", role: "alert", hidden: true });
   content.append(saveError);
   if (Object.values(tools).some((value) => !value))
     content.append(
@@ -2286,6 +2305,11 @@ async function settings() {
   content.append(
     node("div", { class: "row" }, node("label", {}, t("Darstellung")), theme),
   );
+  const credentialError = node("p", { class: "error-message", role: "alert", hidden: true });
+  const clearCredentialError = () => {
+    credentialError.hidden = true;
+    credentialError.textContent = "";
+  };
   for (const [account, title] of [
     ["discogs-token", "Discogs-Token"],
     ["acoustid-client-key", "AcoustID-Schlüssel"],
@@ -2296,19 +2320,28 @@ async function settings() {
       "aria-label": title,
       placeholder: title,
     });
+    value.addEventListener("input", clearCredentialError);
     content.append(
       node(
         "div",
         { class: "row spaced" },
         value,
         button("Im Schlüsselbund speichern", async () => {
-          await invoke("save_credential", { account, value: value.value });
-          value.value = "";
-          status(t("Zugangsdaten gespeichert"));
+          clearCredentialError();
+          try {
+            await invoke("save_credential", { account, value: value.value });
+            value.value = "";
+            status(t("Zugangsdaten gespeichert"));
+          } catch (error) {
+            const message = typeof error?.message === "string" ? error.message : String(error);
+            credentialError.textContent = t(message);
+            credentialError.hidden = false;
+          }
         }),
       ),
     );
   }
+  content.append(credentialError);
   const automatic = node("input", {
     type: "checkbox",
     checked: localStorage.getItem("automaticUpdates") !== "false",
@@ -2325,12 +2358,49 @@ async function settings() {
       ),
     ),
   );
+  const updateStatus = node("p", { class: "notice", role: "status", hidden: true });
+  const checkUpdatesButton = button("Nach Updates suchen …", async () => {
+    if (manualUpdateInProgress) return;
+    manualUpdateInProgress = true;
+    checkUpdatesButton.disabled = true;
+    updateStatus.className = "notice";
+    updateStatus.setAttribute("role", "status");
+    updateStatus.hidden = true;
+    updateStatus.textContent = "";
+    try {
+      const found = await invoke("check_update");
+      if (found.available) {
+        pendingAutomaticUpdate = { ...found, manual: true };
+        const message = `${t("Update verfügbar")}: ${found.version}`;
+        updateStatus.textContent = message;
+        updateStatus.hidden = false;
+        status(message);
+      } else {
+        pendingAutomaticUpdate = null;
+        const message = t("Diese Version ist aktuell.");
+        updateStatus.textContent = message;
+        updateStatus.hidden = false;
+        status(message);
+      }
+    } catch (error) {
+      const message = typeof error?.message === "string" ? error.message : String(error);
+      updateStatus.className = "error-message";
+      updateStatus.setAttribute("role", "alert");
+      updateStatus.textContent = t(message);
+      updateStatus.hidden = false;
+    } finally {
+      checkUpdatesButton.disabled = false;
+      manualUpdateInProgress = false;
+      if (!dialogPending()) scheduleAutomaticUpdate();
+    }
+  });
   content.append(
     node(
       "div",
       { class: "row spaced" },
-      button("Nach Updates suchen …", () => updates(false)),
+      checkUpdatesButton,
     ),
+    updateStatus,
   );
   while (
     await modal("Einstellungen", content, [
@@ -2338,6 +2408,7 @@ async function settings() {
       { title: "Speichern", value: true, primary: true },
     ])
   ) {
+    clearSaveError();
     const pathChanged = mediaInfoPath.value !== preferences.mediaInfoExecutablePath;
     if (pathChanged) values.mediaInfoExecutablePath = mediaInfoPath.value;
     else delete values.mediaInfoExecutablePath;
@@ -2346,15 +2417,16 @@ async function settings() {
       preferences = await request("preferences", { values });
       localStorage.setItem("automaticUpdates", String(automatic.checked));
     } catch (error) {
-      saveError.textContent = t(String(error));
-      saveError.hidden = false;
+      showSaveError(error);
       continue;
     } finally {
       savingSettings = false;
       scheduleAutomaticUpdate();
     }
-    if (pathChanged && activeTab === "info" && !inspectedPath)
+    if (pathChanged && activeTab === "info" && !inspectedPath) {
+      if (technicalLoading) await request("cancel", { operation: "info" });
       await enqueue(renderSelection);
+    }
     break;
   }
 }
@@ -2369,13 +2441,31 @@ async function updates(automatic = false) {
   try {
     const found = await invoke("check_update");
     if (automatic) {
-      pendingAutomaticUpdate = found.available ? found : null;
+      if (!pendingAutomaticUpdate?.manual) {
+        pendingAutomaticUpdate = found.available ? found : null;
+      }
       showPendingAutomaticUpdate();
+    } else if (dialogPending()) {
+      // Ein während der Prüfung geöffneter Dialog darf durch das Ergebnis nicht
+      // verworfen werden; ein gefundenes Update folgt nach dem Schließen.
+      if (found.available) {
+        pendingAutomaticUpdate = { ...found, manual: true };
+        status(`${t("Update verfügbar")}: ${found.version}`);
+      } else {
+        pendingAutomaticUpdate = null;
+        status(t("Diese Version ist aktuell."));
+      }
     } else {
       pendingAutomaticUpdate = null;
       if (found.available) await offerUpdate(found);
       else await modal("Updates", t("Diese Version ist aktuell."));
     }
+  } catch (error) {
+    if (!automatic && dialogPending()) {
+      status(typeof error?.message === "string" ? error.message : String(error));
+      return;
+    }
+    throw error;
   } finally {
     if (!automatic) {
       manualUpdateInProgress = false;
@@ -2387,14 +2477,14 @@ function scheduleAutomaticUpdate() {
   if (pendingAutomaticUpdate) setTimeout(showPendingAutomaticUpdate, 0);
 }
 function dialogPending() {
-  return currentModal || closingDecision || decisionsInProgress || state.alert ||
-    state.conflict || state.externalImport || state.staleWrite;
+  return currentModal || closingDecision || decisionsInProgress || savingSettings ||
+    state.alert || state.conflict || state.externalImport || state.staleWrite;
 }
 function showPendingAutomaticUpdate() {
-  if (!pendingAutomaticUpdate || dialogPending() || manualUpdateInProgress || savingSettings) return;
+  if (!pendingAutomaticUpdate || dialogPending() || manualUpdateInProgress) return;
   const found = pendingAutomaticUpdate;
   pendingAutomaticUpdate = null;
-  if (localStorage.getItem("automaticUpdates") === "false") return;
+  if (!found.manual && localStorage.getItem("automaticUpdates") === "false") return;
   offerUpdate(found).catch(error => status(String(error)));
 }
 async function offerUpdate(found) {
