@@ -13,6 +13,7 @@ struct Export: ParsableCommand {
     @Option(name: [.short, .customLong("output")], help: "Target JSON file") var output: String
     @Flag(name: .customLong("without-covers"),
           help: "Omit covers (much smaller file)") var withoutCovers = false
+    @Flag(name: .long, help: "Output report as JSON") var json = false
     @OptionGroup var safeMode: SafeModeOptions
 
     func run() throws {
@@ -33,6 +34,7 @@ struct Export: ParsableCommand {
             throw ValidationError("No archivable media files found\(note).")
         }
         let jsonURL = URL(fileURLWithPath: output)
+        let backupTracker = CLIBackupTracker()
         do {
             // Die Core-Grenze prüft das Ziel genau einmal und weiterhin vor dem
             // ersten Medien-Lesezugriff.
@@ -40,7 +42,19 @@ struct Export: ParsableCommand {
         } catch {
             throw ValidationError(error.localizedDescription)
         }
-        print("OK \(files.count) file(s) → \(jsonURL.path)")
+        if json {
+            try printJSON(CLIWriteReport(
+                command: "export", dryRun: false,
+                results: [CLIWriteItem(
+                    file: jsonURL.path, status: "exported",
+                    backupCreated: backupTracker.created,
+                    details: [
+                        "files": String(files.count),
+                        "includesCovers": String(!withoutCovers),
+                    ])]))
+        } else {
+            print("OK \(files.count) file(s) → \(jsonURL.path)")
+        }
     }
 }
 
@@ -53,7 +67,26 @@ struct Import: ParsableCommand {
     @Flag(name: .long, help: "Only show what would change") var dryRun = false
     @Flag(name: .customLong("allow-external-targets"), help: "Allow resolved targets outside the archive directory after printing the complete target list")
     var allowExternalTargets = false
+    @Flag(name: .long, help: "Output report as JSON") var json = false
     @OptionGroup var safeMode: SafeModeOptions
+
+    struct ImportJSONReport: Codable {
+        var schemaVersion: Int = 1
+        var command: String = "import"
+        var archive: String
+        var dryRun: Bool
+        var backupCreated: Bool
+        var changed: [String]
+        var unchanged: [String]
+        var missing: [String]
+        var extra: [String]
+        var failures: [Failure]
+
+        struct Failure: Codable {
+            var file: String
+            var message: String
+        }
+    }
 
     func run() throws {
         safeMode.apply()
@@ -71,21 +104,34 @@ struct Import: ParsableCommand {
                 FileHandle.standardError.write(Data("  \(target.path)\n".utf8))
             }
         }
+        let backupTracker = CLIBackupTracker()
         let report = try TagArchiveIO.apply(
             archive, relativeTo: base, dryRun: dryRun,
             approvedTargets: targets, allowExternalTargets: allowExternalTargets)
 
-        let verb = dryRun ? "WOULD CHANGE" : "CHANGED"
-        for path in report.applied { print("\(verb) \(path)") }
-        for path in report.unchanged { print("UNCHANGED \(path)") }
-        for path in report.missing { print("MISSING \(path)") }
-        for path in report.extra { print("NOT IN ARCHIVE \(path)") }
-        for failure in report.failures {
-            FileHandle.standardError.write(Data("ERROR \(failure.path): \(failure.message)\n".utf8))
+        if json {
+            try printJSON(ImportJSONReport(
+                archive: jsonURL.path,
+                dryRun: dryRun,
+                backupCreated: backupTracker.created,
+                changed: report.applied,
+                unchanged: report.unchanged,
+                missing: report.missing,
+                extra: report.extra,
+                failures: report.failures.map { .init(file: $0.path, message: $0.message) }))
+        } else {
+            let verb = dryRun ? "WOULD CHANGE" : "CHANGED"
+            for path in report.applied { print("\(verb) \(path)") }
+            for path in report.unchanged { print("UNCHANGED \(path)") }
+            for path in report.missing { print("MISSING \(path)") }
+            for path in report.extra { print("NOT IN ARCHIVE \(path)") }
+            for failure in report.failures {
+                FileHandle.standardError.write(Data("ERROR \(failure.path): \(failure.message)\n".utf8))
+            }
+            print("\(report.applied.count) changed\(dryRun ? " (dry-run)" : ""), "
+                + "\(report.unchanged.count) unchanged, \(report.missing.count) missing, "
+                + "\(report.extra.count) not in archive, \(report.failures.count) failed")
         }
-        print("\(report.applied.count) changed\(dryRun ? " (dry-run)" : ""), "
-            + "\(report.unchanged.count) unchanged, \(report.missing.count) missing, "
-            + "\(report.extra.count) not in archive, \(report.failures.count) failed")
 
         // Skript-tauglich: unvollständige Wiederherstellung => Exit-Code 1.
         if !report.missing.isEmpty || !report.failures.isEmpty {

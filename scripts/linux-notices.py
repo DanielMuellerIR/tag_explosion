@@ -74,13 +74,15 @@ with tarfile.open(taglib) as package:
             destination.parent.mkdir(exist_ok=True)
             destination.write_bytes(package.extractfile(member).read())
 shutil.copy2('/usr/share/swift/LICENSE.txt', legal / 'Swift-LICENSE.txt')
-directory = root / '.build/checkouts/ZIPFoundation'
-notices = [path for path in directory.glob('*') if path.is_file() and path.name.upper().startswith(('LICENSE', 'NOTICE', 'COPYING'))]
-if not notices:
-    raise SystemExit('ZIPFoundation ohne Lizenzhinweis')
-(legal / 'ZIPFoundation').mkdir(exist_ok=True)
-for path in notices:
-    shutil.copy2(path, legal / 'ZIPFoundation' / path.name)
+swift_packages = ['ZIPFoundation', 'swift-argument-parser']
+for swift_pkg in swift_packages:
+    directory = root / '.build/checkouts' / swift_pkg
+    notices = [path for path in directory.glob('*') if path.is_file() and path.name.upper().startswith(('LICENSE', 'NOTICE', 'COPYING'))]
+    if not notices:
+        raise SystemExit(f'{swift_pkg} ohne Lizenzhinweis')
+    (legal / swift_pkg).mkdir(exist_ok=True)
+    for path in notices:
+        shutil.copy2(path, legal / swift_pkg / path.name)
 
 metadata = json.loads(subprocess.check_output(['cargo', 'metadata', '--manifest-path', str(root / 'Linux/Cargo.toml'), '--locked', '--filter-platform', 'x86_64-unknown-linux-gnu', '--format-version', '1']))
 output = root / 'dist/linux'
@@ -107,10 +109,11 @@ with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED, strict_timestamps=False
                     target = legal / 'rust' / prefix / relative
                     target.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(path, target)
-    directory = root / '.build/checkouts/ZIPFoundation'
-    for path in sorted(directory.rglob('*')):
-        if '.git' not in path.parts and path.is_file() and not path.is_symlink():
-            sources.write(path, 'swift/ZIPFoundation/' + str(path.relative_to(directory)))
+    for swift_pkg in swift_packages:
+        directory = root / '.build/checkouts' / swift_pkg
+        for path in sorted(directory.rglob('*')):
+            if '.git' not in path.parts and path.is_file() and not path.is_symlink():
+                sources.write(path, f'swift/{swift_pkg}/' + str(path.relative_to(directory)))
 with zipfile.ZipFile(archive) as sources:
     if sources.testzip():
         raise SystemExit('Bibliotheksquellen-ZIP beschädigt')

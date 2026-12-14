@@ -104,6 +104,7 @@ struct PlaylistSet: ParsableCommand {
     @Option(name: .customLong("entry-performer"), parsing: .upToNextOption,
             help: "Entry performer N=TEXT (cue, xspf)")
     var entryPerformer: [String] = []
+    @Flag(name: .long, help: "Output as JSON") var json = false
     @OptionGroup var safeMode: SafeModeOptions
 
     /// "3=Text" → (Index in der Eintragsliste, Text)
@@ -149,13 +150,26 @@ struct PlaylistSet: ParsableCommand {
         }
         guard fields != original else {
             try snapshot.requireCurrent(at: url)
-            print("No changes")
+            if json {
+                try printJSON(CLIWriteReport(
+                    command: "playlist set", dryRun: false,
+                    results: [CLIWriteItem(file: url.path, status: "unchanged", backupCreated: false)]))
+            } else {
+                print("No changes")
+            }
             return
         }
         try snapshot.requireCurrent(at: url)
+        let backupTracker = CLIBackupTracker()
         try TrashBackup.shared.backUp(url)
         try PlaylistTool.write(url: url, fields: fields, original: original, expecting: snapshot.stamp)
-        print("OK \(url.lastPathComponent)")
+        if json {
+            try printJSON(CLIWriteReport(
+                command: "playlist set", dryRun: false,
+                results: [CLIWriteItem(file: url.path, status: "changed", backupCreated: backupTracker.created)]))
+        } else {
+            print("OK \(url.lastPathComponent)")
+        }
     }
 }
 
@@ -171,6 +185,7 @@ struct PlaylistExport: ParsableCommand {
     @Option(name: .long, help: "Playlist title (#PLAYLIST / xspf title)") var title: String = ""
     @Flag(name: .long, help: "Write absolute paths instead of paths relative to the playlist") var absolute = false
     @Flag(name: .long, help: "Overwrite an existing output file") var force = false
+    @Flag(name: .long, help: "Output as JSON") var json = false
     @OptionGroup var safeMode: SafeModeOptions
 
     func run() throws {
@@ -184,6 +199,7 @@ struct PlaylistExport: ParsableCommand {
         guard let playlistFormat = PlaylistFormat(rawValue: formatName), playlistFormat != .cue else {
             throw ValidationError("Unsupported playlist format \"\(formatName)\" (use m3u, m3u8, pls or xspf)")
         }
+        let backupTracker = CLIBackupTracker()
         let summary: PlaylistExporter.Summary
         do {
             summary = try PlaylistExporter.export(
@@ -192,10 +208,24 @@ struct PlaylistExport: ParsableCommand {
         } catch let error as PlaylistExporter.ExportError {
             throw ValidationError(error.localizedDescription)
         }
-        print("OK \(output.path): \(summary.count) entries")
-        for url in summary.untagged {
-            FileHandle.standardError.write(
-                Data("Note: no readable tags, using the file name: \(url.path)\n".utf8))
+        if json {
+            let warnings = summary.untagged.map { "no readable tags, using the file name: \($0.path)" }
+            try printJSON(CLIWriteReport(
+                command: "playlist export", dryRun: false,
+                results: [CLIWriteItem(
+                    file: output.path, status: "exported",
+                    backupCreated: backupTracker.created,
+                    details: [
+                        "entries": String(summary.count),
+                        "format": playlistFormat.rawValue,
+                    ])],
+                warnings: warnings))
+        } else {
+            print("OK \(output.path): \(summary.count) entries")
+            for url in summary.untagged {
+                FileHandle.standardError.write(
+                    Data("Note: no readable tags, using the file name: \(url.path)\n".utf8))
+            }
         }
     }
 }

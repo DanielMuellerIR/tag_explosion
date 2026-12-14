@@ -43,7 +43,7 @@ public actor MediaInfoCache {
         let url = MediaFormats.canonicalFileURL(url)
         // Bei injiziertem Test-Reader hängt das Ergebnis nicht von globalen
         // UserDefaults oder einem konfigurierten MediaInfo-Pfad ab.
-        let effectivePath = reader == nil ? (configuredPath ?? MediaInfoReader.configuredExecutablePath) : ""
+        let effectivePath = reader == nil ? (configuredPath ?? MediaInfoReader.effectiveConfiguredExecutablePath) : ""
         let key = Key(url: url, stamp: FileStamp.current(of: url), output: output, configuredPath: effectivePath)
         if let index = cached.firstIndex(where: { $0.key == key }) {
             let hit = cached.remove(at: index)

@@ -63,9 +63,24 @@ with tempfile.TemporaryDirectory(prefix='.linux-feed-', dir=output) as directory
         path = Path(directory) / name
         path.write_text(json.dumps(value, indent=2) + '\n', encoding='utf-8')
         path.replace(output / name)
+expected_files = [
+    archive.name,
+    archive.name + '.sig',
+    f'TagExplosion-{version}-linux-library-sources.zip',
+    f'TagExplosion-{version}-linux-validation-sources.zip',
+    f'TagExplosion-{version}-linux-pdf-validation-sources.zip',
+    'install.py',
+    'icon.png',
+    'updates.pub',
+    'package-manifest.json',
+    'linux-feed.json',
+    'linux-updates.json',
+]
 checksums = []
-for path in sorted(output.iterdir()):
-    if path.is_file() and path.name != 'SHA256SUMS':
-        checksums.append(sha256(path) + '  ' + path.name)
+for name in sorted(expected_files):
+    path = output / name
+    if not path.is_file():
+        raise SystemExit('Erwartete Linux-Release-Datei fehlt: ' + name)
+    checksums.append(sha256(path) + '  ' + name)
 (output / 'SHA256SUMS').write_text('\n'.join(checksums) + '\n')
 print('RELEASE OK:', output)

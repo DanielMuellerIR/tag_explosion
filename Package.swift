@@ -77,7 +77,13 @@ let package = Package(
             dependencies: [
                 "TagExplosionCore",
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
-            ]
+            ],
+            plugins: ["TagxVersionPlugin"]
+        ),
+        .plugin(
+            name: "TagxVersionPlugin",
+            capability: .buildTool(),
+            path: "Plugins/TagxVersionPlugin"
         ),
         // Nur von Tests verwendet; nicht Bestandteil des App-Bundles.
         .target(name: "TagExplosionTestSupport", path: "Tests/Support",

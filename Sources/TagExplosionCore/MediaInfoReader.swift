@@ -58,23 +58,50 @@ public enum MediaInfoReader {
     ]
 
     public static let executablePathDefaultsKey = "mediaInfoExecutablePath"
+    public static let executablePathEnvironmentKey = "TAGX_MEDIAINFO"
+
+    public enum ExecutableSource: String, Codable, Sendable {
+        case environment
+        case configured
+        case auto
+    }
+
+    public static var environmentExecutablePath: String? {
+        guard let value = ProcessInfo.processInfo.environment[executablePathEnvironmentKey],
+              !value.isEmpty else { return nil }
+        return value
+    }
 
     public static var configuredExecutablePath: String {
         UserDefaults.standard.string(forKey: executablePathDefaultsKey) ?? ""
     }
 
+    public static var effectiveConfiguredExecutablePath: String {
+        environmentExecutablePath ?? configuredExecutablePath
+    }
+
     /// Ein leerer Pfad aktiviert die Standardsuche. Ein expliziter Pfad muss
     /// ausführbar sein, damit eine andere Installation ihn nicht still ersetzt.
-    public static func locateExecutable(configuredPath: String = configuredExecutablePath) throws -> String {
+    public static func locateExecutable(configuredPath: String = effectiveConfiguredExecutablePath) throws -> String {
+        try resolveExecutable(configuredPath: configuredPath).path
+    }
+
+    /// Liefert Pfad und Herkunft der aktiven MediaInfo-Auflösung.
+    public static func resolveExecutable(
+        configuredPath: String = effectiveConfiguredExecutablePath,
+        environmentPath: String? = environmentExecutablePath
+    ) throws -> (path: String, source: ExecutableSource) {
         guard !configuredPath.isEmpty else {
-            return try ExternalToolRunner.locateTool(candidates: executableCandidates, name: "mediainfo")
+            let found = try ExternalToolRunner.locateTool(candidates: executableCandidates, name: "mediainfo")
+            return (found, .auto)
         }
         guard configuredPath.hasPrefix("/"), !configuredPath.utf8.contains(0),
               (try? LocalFile.requireReadable(URL(fileURLWithPath: configuredPath))) != nil,
               FileManager.default.isExecutableFile(atPath: configuredPath) else {
             throw TagError.toolNotFound(name: "MediaInfo (\(configuredPath))")
         }
-        return configuredPath
+        let source: ExecutableSource = (environmentPath == configuredPath) ? .environment : .configured
+        return (configuredPath, source)
     }
 
     public static func toolArgument(for url: URL) -> String { ExternalToolRunner.toolArgument(for: url) }
@@ -83,7 +110,8 @@ public enum MediaInfoReader {
 
     /// Nur die angeforderte Darstellung startet einen Prozess. App-Aufrufer
     /// verwenden `MediaInfoCache` für Zusammenführung und Abbruch.
-    public static func read(url: URL, output: Output = .both, configuredPath: String = configuredExecutablePath,
+    public static func read(url: URL, output: Output = .both,
+                            configuredPath: String = effectiveConfiguredExecutablePath,
                             cancellation: ExternalToolRunner.Cancellation? = nil) throws -> MediaInfoReport {
         try LocalFile.requireReadable(url)
         let executable = try locateExecutable(configuredPath: configuredPath)

@@ -76,11 +76,26 @@ struct Lookup: AsyncParsableCommand {
         let info: LookupFileInfo
     }
 
+    struct PrivacyNoticeReport: Codable {
+        var schemaVersion: Int = 1
+        var command: String = "lookup"
+        var privacyNoticeEnglish: String
+        var privacyNoticeGerman: String
+        var requiredEnvironment: String
+    }
+
     func run() async throws {
         if privacy {
-            print(OnlineLookupConsent.privacyNoticeEnglish)
-            print("")
-            print(OnlineLookupConsent.privacyNoticeGerman)
+            if json {
+                try printJSON(PrivacyNoticeReport(
+                    privacyNoticeEnglish: OnlineLookupConsent.privacyNoticeEnglish,
+                    privacyNoticeGerman: OnlineLookupConsent.privacyNoticeGerman,
+                    requiredEnvironment: "TAGX_ONLINE=1"))
+            } else {
+                print(OnlineLookupConsent.privacyNoticeEnglish)
+                print("")
+                print(OnlineLookupConsent.privacyNoticeGerman)
+            }
             return
         }
         guard !files.isEmpty else { throw ValidationError("Provide at least one media file.") }

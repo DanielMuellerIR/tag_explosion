@@ -76,15 +76,16 @@ Sparkle wird ausschließlich mit der Mac-App verteilt.
 
 Das Linux-Paket enthält unter `usr/share/tag-explosion/legal/` die Originaltexte
 und ein Inventar der tatsächlich verpackten ELF-Bibliotheken sowie der
-Rust-Abhängigkeiten. `scripts/linux-notices.py` ordnet jede Bibliothek dem
+Rust- und Swift-Abhängigkeiten (`ZIPFoundation`, `swift-argument-parser`). `scripts/linux-notices.py` ordnet jede Bibliothek dem
 installierten Quellpaket und dessen exakter Version zu. Fehlen Quellen oder
 Hinweise, bricht die Paketierung ab. Das versionsgleiche
 `TagExplosion-VERSION-linux-library-sources.zip` enthält diese Ubuntu-Quellpakete,
-das unveränderte TagLib-2.3.1-Archiv und die Rust-/ZIPFoundation-Quellen.
+das unveränderte TagLib-2.3.1-Archiv und die Rust-, `ZIPFoundation`- sowie
+`swift-argument-parser`-Quellen.
 Beide zusätzlichen Quellen-ZIPs der Rechnungsprüfer bleiben ebenfalls Pflicht.
 
-Die dynamischen Bibliotheken der Engine liegen getrennt unter `usr/lib/tagx`;
-relative ELF-RUNPATH-Einträge werden beim Verpacken angepasst. Die
+Die dynamischen Bibliotheken von `tagx-engine` und der CLI `tagx` liegen getrennt
+unter `usr/lib/tagx`; relative ELF-RUNPATH-Einträge werden beim Verpacken angepasst. Die
 Bibliotheksquellen bleiben unverändert.
 Das AppImage lässt sich mit `--appimage-extract` auspacken; Bibliotheken können
 im ausgepackten AppDir ersetzt und die App anschließend über `AppRun` gestartet

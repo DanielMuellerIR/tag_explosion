@@ -337,7 +337,7 @@ public enum ExternalToolRunner {
     /// Externes Programm über eine Kandidatenliste finden: Einträge mit "/"
     /// werden als Pfad geprüft, alle anderen über PATH gesucht. Gemeinsamer
     /// Mechanismus für mediainfo/exiftool/ebook-meta.
-    static func locateTool(candidates: [String], name: String) throws -> String {
+    public static func locateTool(candidates: [String], name: String) throws -> String {
         for candidate in candidates {
             if candidate.contains("/") {
                 if isExecutableRegularFile(candidate) { return candidate }

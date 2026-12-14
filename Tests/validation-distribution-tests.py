@@ -49,6 +49,18 @@ class DistributionTests(unittest.TestCase):
             with self.assertRaisesRegex(distribution.core.ComplianceError, 'LICENSE'):
                 distribution.verify_app(app, options.artifacts, options.version)
 
+    def test_missing_cli_blocks_distribution(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            app = Path(temporary) / 'App.app'
+            resources = app / 'Contents/Resources'
+            resources.mkdir(parents=True)
+            shutil.copyfile(options.app / 'Contents/Info.plist', app / 'Contents/Info.plist')
+            shutil.copyfile(options.app / 'Contents/Resources/LICENSE', resources / 'LICENSE')
+            shutil.copyfile(options.app / 'Contents/Resources/Third-Party-Licenses.md',
+                            resources / 'Third-Party-Licenses.md')
+            with self.assertRaisesRegex(distribution.core.ComplianceError, 'tagx'):
+                distribution.verify_app(app, options.artifacts, options.version)
+
     def test_unsafe_archive_is_rejected(self):
         for name, mode in [('source/../../outside', stat.S_IFREG), ('source/link', stat.S_IFLNK)]:
             with self.subTest(name=name), tempfile.TemporaryDirectory() as temporary:

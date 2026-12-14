@@ -32,8 +32,13 @@ Details in [docs/PLAN.md](docs/PLAN.md). Kurzfassung:
   signierter GitHub-Updatekanal. Bau/Installation: [docs/linux.md](docs/linux.md).
 - `Sources/CPDFShim/` / `CQPDF/` — Linux-PDF-Objektadapter für denselben
   begrenzten EInvoiceCore-Durchlauf; QPDF dynamisch, kein zweiter Rechnungsleser.
-- `Sources/tagx/` — CLI (maschinenlesbare Ausgabe, Exit-Codes) für Headless-Betrieb
-  und Tests.
+- `Sources/tagx/` — CLI (maschinenlesbare Ausgabe, Exit-Codes, Selbstbeschreibung
+  über `tagx capabilities --json`) für Headless-Betrieb, KI-Agenten, Skripte und
+  Tests. Wird unter macOS als `TagExplosion.app/Contents/MacOS/tagx` und unter
+  Linux als `usr/bin/tagx` im AppImage (Multi-Call via `ARGV0=tagx` oder `--tagx`)
+  mitgeliefert. Jeder ausführbare Befehlspfad muss `--json` unterstützen sowie in
+  `Capabilities.commandCatalog()` und [docs/cli-agents.md](docs/cli-agents.md)
+  gepflegt sein.
 - `App/` — SwiftUI-App; wird als SPM-Executable gebaut und per `build.sh` zu
   `TagExplosion.app` gebündelt (kein gepflegtes .xcodeproj; bewusst headless-baubar).
 

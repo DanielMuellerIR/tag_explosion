@@ -1152,7 +1152,14 @@ const english = {
   "Wählen Sie eine ausführbare MediaInfo-Programmdatei.": "Choose an executable MediaInfo file.",
   "Der MediaInfo-Pfad konnte nicht gespeichert werden.": "Could not save the MediaInfo path.",
   "Die Einstellungen konnten nicht gespeichert werden.": "Could not save the settings.",
-  "Zurücksetzen": "Reset"
+  "Zurücksetzen": "Reset",
+  "Kommandozeile (tagx)": "Command line (tagx)",
+  "CLI-Link automatisch beim Start einrichten": "Automatically link CLI on launch",
+  "Installiert unter %@": "Installed at %@",
+  "Nicht verlinkt. Empfohlener Zielordner: %@": "Not linked. Recommended target directory: %@",
+  "Konflikt: %@ gehört nicht zu Tag Explosion und wurde unverändert gelassen.": "Conflict: %@ does not belong to Tag Explosion and was left untouched.",
+  "Installieren": "Install",
+  "Erneut prüfen": "Check again"
 };
 let language = navigator.language;
 export function setLanguage(value) { language = value; }

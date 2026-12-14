@@ -10690,6 +10690,76 @@
           }
         }
       }
+    },
+    "Kommandozeile (tagx)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Command line (tagx)"
+          }
+        }
+      }
+    },
+    "CLI-Link automatisch beim Start einrichten": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatically link CLI on launch"
+          }
+        }
+      }
+    },
+    "Installiert unter %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installed at %@"
+          }
+        }
+      }
+    },
+    "Nicht verlinkt. Empfohlener Zielordner: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not linked. Recommended target directory: %@"
+          }
+        }
+      }
+    },
+    "Konflikt: %@ gehört nicht zu Tag Explosion und wurde unverändert gelassen.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conflict: %@ does not belong to Tag Explosion and was left untouched."
+          }
+        }
+      }
+    },
+    "Installieren": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install"
+          }
+        }
+      }
+    },
+    "Erneut prüfen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check again"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

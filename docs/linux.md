@@ -3,8 +3,9 @@
 Die Linux-Oberfläche verwendet Tauri 2 und Rust. Dieselben Swift-Module wie
 unter macOS lesen und schreiben die Dateien: `TagExplosionApplication`,
 `TagExplosionCore`, `EInvoiceCore` und der dynamisch gelinkte TagLib-Shim.
-Der lokale Prozess `tagx-engine` gehört zum Paket; Swift muss auf dem Zielsystem
-nicht installiert sein. Die Oberfläche lädt keine entfernten Webseiten.
+Die lokalen Programme `tagx-engine` (Desktop-Worker) und `tagx` (CLI) gehören
+zum Paket; Swift muss auf dem Zielsystem nicht installiert sein. Die Oberfläche
+lädt keine entfernten Webseiten.
 
 ## Voraussetzungen und Installation
 
@@ -46,9 +47,36 @@ Herausgebersignatur mit OpenSSL, bevor es Dateien ersetzt:
 python3 install.py TagExplosion-VERSION-x86_64.AppImage
 ```
 
-Installation und Desktop-Eintrag liegen im Benutzerkonto. Es ist kein Root-Zugriff
-für Installation oder Updates erforderlich. Originaldateien werden über dieselben
-abgesicherten Schreibwege wie in der Mac-App bearbeitet.
+Installation, CLI-Link (`~/.local/bin/tagx`) und Desktop-Eintrag liegen im
+Benutzerkonto. Mit `--no-cli` lässt sich die Einrichtung des CLI-Links
+abschalten; `--no-desktop` verzichtet auf den Desktop-Eintrag (nützlich auf
+Headless-Systemen). Fremde `tagx`-Dateien oder -Symlinks bleiben stets
+unberührt. Es ist kein Root-Zugriff für Installation oder Updates erforderlich.
+Originaldateien werden über dieselben abgesicherten Schreibwege wie in der
+Mac-App bearbeitet.
+
+## CLI (`tagx`) im AppImage
+
+Das AppImage startet `usr/bin/tagx` ohne grafische Oberfläche, wenn es über den
+Symlink `tagx` (ausgewertet über `ARGV0`) oder explizit mit `--tagx` aufgerufen
+wird:
+
+```sh
+tagx capabilities --json
+./TagExplosion-VERSION-x86_64.AppImage --tagx capabilities --json
+# Ohne FUSE (Container, Headless-Server):
+./TagExplosion-VERSION-x86_64.AppImage --appimage-extract-and-run --tagx --version
+APPIMAGE_EXTRACT_AND_RUN=1 tagx --version
+```
+
+Nach einem In-App-Update einer älteren Installation legt die Linux-App beim
+ersten Start der neuen Version einmalig `~/.local/bin/tagx` an, sofern sie als
+reguläre Benutzerinstallation (`~/.local/opt/tag-explosion/TagExplosion.AppImage`)
+läuft und dort kein fremdes `tagx` liegt. Da Updates das AppImage atomar am
+selben Pfad ersetzen, bleibt der Link bei künftigen Updates gültig. Bei einer
+Rückkehr auf `TagExplosion.previous.AppImage` vor `0.55.0` enthält die vorige
+Datei noch keinen CLI-Dispatch. Vollständige CLI-Referenz für Skripte und
+KI-Agenten: [docs/cli-agents.md](cli-agents.md).
 
 ## Updates und Rückkehr zur vorigen Version
 

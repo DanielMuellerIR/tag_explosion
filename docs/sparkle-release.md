@@ -123,7 +123,11 @@ projekteigene Schlüssel existiert bereits — es gibt also auch nichts zu spare
    installierte und bereits Sparkle-fähige Testversion das neue Release finden,
    installieren und neu starten. Für den Bootstrap-Test einen signierten
    Test-Build mit kleinerer `CFBundleVersion` und demselben Schlüssel verwenden;
-   Versionen ohne Updater eignen sich nicht.
+   Versionen ohne Updater eignen sich nicht. Nach dem Neustart zusätzlich in
+   einer frischen Shell prüfen, dass `tagx --version`, `tagx capabilities --json`
+   und die gebündelten Rechnungsprüfer ohne manuelle Nachinstallation
+   funktionieren (`scripts/verify-validation-distribution.py` prüft `Contents/MacOS/tagx`
+   bereits im gemounteten DMG).
 
 Für einen Upgrade-Test gegen einen lokalen Feed kann `SPARKLE_FEED_URL` beim
 Build gesetzt werden (siehe `build.sh`); normale Builds verwenden immer den

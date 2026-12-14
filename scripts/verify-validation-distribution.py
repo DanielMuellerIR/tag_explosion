@@ -2,6 +2,7 @@
 """Prüft die tatsächlich verteilten Quellen-ZIPs gegen App oder DMG."""
 import argparse
 import json
+import os
 from pathlib import Path, PurePosixPath
 import plistlib
 import re
@@ -52,7 +53,10 @@ def verify_app(app, artifacts, version):
         target = app / "Contents/Resources" / name
         if not target.is_file() or target.is_symlink() or core.digest(target) != core.digest(source):
             raise core.ComplianceError("Vollständiger App-Lizenzhinweis fehlt oder wurde verändert: " + name)
-    result = {"version": version, "status": "passed", "sources": {}}
+    cli = app / "Contents/MacOS/tagx"
+    if not cli.is_file() or cli.is_symlink() or not os.access(cli, os.X_OK):
+        raise core.ComplianceError("Ausführbare CLI Contents/MacOS/tagx fehlt im App-Bundle")
+    result = {"version": version, "status": "passed", "cli": {"file": "Contents/MacOS/tagx", "sha256": core.digest(cli)}, "sources": {}}
     with tempfile.TemporaryDirectory(prefix="tagx-release-sources-") as temporary:
         for label, verifier, bundle, suffix in [
             ("xml", core, "XRechnungValidator", "validation-sources"),
@@ -91,6 +95,22 @@ def verify_dmg(image, artifacts, version):
             subprocess.run(["xcrun", "stapler", "validate", str(apps[0])], check=True, stdout=subprocess.DEVNULL)
             subprocess.run(["spctl", "--assess", "--type", "execute", str(apps[0])], check=True)
             result = verify_app(apps[0], artifacts, version)
+            cli = apps[0] / "Contents/MacOS/tagx"
+            subprocess.run(["codesign", "--verify", "--strict", str(cli)], check=True)
+            clean_env = {k: v for k, v in os.environ.items()
+                         if not k.startswith("DYLD_") and not k.startswith("TAGX_")}
+            version_out = subprocess.run([str(cli), "--version"], check=True, capture_output=True, text=True,
+                                         env=clean_env).stdout.strip()
+            if version_out != version:
+                raise core.ComplianceError(f"DMG-CLI meldet Version '{version_out}' statt '{version}'")
+            caps_raw = subprocess.run([str(cli), "capabilities", "--json"], check=True, capture_output=True, text=True,
+                                      env=clean_env).stdout
+            caps = json.loads(caps_raw)
+            if (caps.get("version") != version
+                    or not caps.get("installation", {}).get("hasBundledResources")
+                    or not caps.get("validators", {}).get("kositAvailable")
+                    or not caps.get("validators", {}).get("pdfAvailable")):
+                raise core.ComplianceError("DMG-CLI erkennt gebündelte Ressourcen oder Validatoren nicht")
             result["dmg"] = {"file": image.name, "sha256": core.digest(image)}
             return result
         finally:

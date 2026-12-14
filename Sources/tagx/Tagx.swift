@@ -1,5 +1,7 @@
 // tagx — CLI von Tag Explosion. Headless-steuerbar, maschinenlesbare Ausgabe.
-// Exit-Codes: 0 = ok, 1 = Fehler (Beschreibung auf stderr).
+// Exit-Codes: 0 = ok, 1 = Verarbeitungsfehler, 2 = Konflikt/Muster, 3 = Validierung/strict,
+// 4 = Check/nicht unterstützt, 5 = Lookup leer/partial, 6 = Quelle geändert, 64 = Eingabe,
+// 124 = Timeout, 130 = Abbruch (vollständiger Vertrag: `tagx capabilities --json`).
 import ArgumentParser
 import Foundation
 import TagExplosionCore
@@ -12,7 +14,7 @@ struct Tagx: AsyncParsableCommand {
         commandName: "tagx",
         abstract: "Show and edit media metadata (Tag Explosion CLI).",
         version: tagxVersion,
-        subcommands: [Show.self, Inspect.self, Set.self, Cover.self, Chapters.self, Lyrics.self, Layers.self,
+        subcommands: [Capabilities.self, Show.self, Inspect.self, Set.self, Cover.self, Chapters.self, Lyrics.self, Layers.self,
                       Info.self, Exif.self, Ebook.self, Doc.self, Invoice.self, ValidateXRechnung.self, ValidateInvoice.self, Export.self,
                       Import.self, Rename.self, Parse.self, Apply.self, Playlist.self, Cue.self,
                       Nfo.self, Subtitle.self, Check.self, History.self, Lookup.self],
@@ -20,22 +22,8 @@ struct Tagx: AsyncParsableCommand {
     )
 }
 
-/// Bundle-Version oder VERSION-Datei oberhalb des Buildordners; Fallback "dev".
-let tagxVersion: String = {
-    // Ein eigenständig kopiertes CLI ohne Bundle-/VERSION-Angabe heißt "dev".
-    if let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String { return v }
-    let fm = FileManager.default
-    var dir = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
-    for _ in 0..<5 {
-        let candidate = dir.appendingPathComponent("VERSION")
-        if fm.fileExists(atPath: candidate.path),
-           let s = try? String(contentsOf: candidate, encoding: .utf8) {
-            return s.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        dir.deleteLastPathComponent()
-    }
-    return "dev"
-}()
+/// Eingebettete Release-Version aus `VERSION` (über `TagxVersionPlugin`).
+let tagxVersion: String = CLIRuntime.version
 
 // MARK: - Gemeinsame Helfer
 
@@ -199,6 +187,8 @@ struct Set: ParsableCommand {
     @Flag(name: .customLong("id3v23"),
           help: "Write ID3v2.3 instead of ID3v2.4 (for old players; MP3, WAV, AIFF, DSF)")
     var id3v23 = false
+    @Flag(name: .long, help: "Preview changes without writing") var dryRun = false
+    @Flag(name: .long, help: "Output as JSON") var json = false
     @OptionGroup var safeMode: SafeModeOptions
 
     func run() throws {
@@ -243,6 +233,7 @@ struct Set: ParsableCommand {
         }
         // Kopier-Zuweisungen NACH den direkten Zuweisungen: pro Datei werden
         // ALLE Werte der Quelle übernommen (mehrwertige Felder bleiben ganz).
+        var warnings: [String] = []
         for assignment in copy {
             guard let eq = assignment.firstIndex(of: "=") else {
                 throw ValidationError("Invalid copy assignment (expected TARGET=SOURCE): \(assignment)")
@@ -258,8 +249,11 @@ struct Set: ParsableCommand {
             let source = rawSource.uppercased()
             let values = properties.filter { $0.key == source }.map(\.value)
             guard !values.isEmpty else {
-                FileHandle.standardError.write(
-                    Data("Note: source \(source) is empty — \(target) unchanged\n".utf8))
+                let note = "source \(source) is empty — \(target) unchanged"
+                warnings.append(note)
+                if !json {
+                    FileHandle.standardError.write(Data("Note: \(note)\n".utf8))
+                }
                 continue
             }
             properties.removeAll { $0.key == target }
@@ -275,6 +269,7 @@ struct Set: ParsableCommand {
         // Swift.Set: "Set" ist in dieser Datei der Name des CLI-Befehls.
         let changedKeys = Swift.Set(before.keys).union(after.keys)
             .filter { (before[$0] ?? []) != (after[$0] ?? []) }
+            .sorted()
         // Eine ausdrücklich verlangte ID3-Version ist selbst eine Änderung,
         // auch wenn die Tagwerte schon passen. Andere Formate bleiben unberührt.
         let changesID3Version = id3v23 && existing.layers.contains {
@@ -287,15 +282,59 @@ struct Set: ParsableCommand {
             // gesetzt, wäre "0 field(s) changed" eine falsche Zusicherung —
             // der gewünschte Sollwert stünde gar nicht in der Datei.
             try snapshot.requireCurrent(at: url)
-            print("OK \(url.lastPathComponent): 0 field(s) changed")
+            if json {
+                try printJSON(CLIWriteReport(
+                    command: "set", dryRun: dryRun,
+                    results: [CLIWriteItem(
+                        file: url.path, status: "unchanged",
+                        changedKeys: [], backupCreated: false)],
+                    warnings: warnings))
+            } else {
+                print("OK \(url.lastPathComponent): 0 field(s) changed")
+            }
             return
         }
+        // Bekannte Formatbeschränkungen (z. B. Tracker-Module) bereits vor dem
+        // Dry-Run-Zweig prüfen, damit `--dry-run` keine später abgelehnten Felder zusichert.
+        if let allowedKeys = MediaFormats.writableTagKeys(for: url) {
+            let unsupported = changedKeys.filter { key in
+                !allowedKeys.contains(key) && !(after[key] ?? []).isEmpty
+            }
+            if !unsupported.isEmpty {
+                throw TagError.propertiesRejected(count: unsupported.count)
+            }
+        }
         try snapshot.requireCurrent(at: url)
+        let details: [String: String]? = changesID3Version ? ["id3Version": "2.3"] : nil
+        if dryRun {
+            if json {
+                try printJSON(CLIWriteReport(
+                    command: "set", dryRun: true,
+                    results: [CLIWriteItem(
+                        file: url.path, status: "would-change",
+                        changedKeys: changedKeys, backupCreated: false, details: details)],
+                    warnings: warnings))
+            } else {
+                let versionNote = changesID3Version ? "; would write ID3v2.3" : ""
+                print("DRY RUN \(url.lastPathComponent): \(changedKeys.count) field(s) would change\(versionNote)")
+            }
+            return
+        }
+        let backupTracker = CLIBackupTracker()
         try TrashBackup.shared.backUp(url, reason: BackupReason.tags)
         try TagFile.write(properties: properties, to: url, expecting: snapshot.stamp,
                           id3Version: id3v23 ? .v23 : .v24)
-        let versionNote = changesID3Version ? "; ID3v2.3 written" : ""
-        print("OK \(url.lastPathComponent): \(changedKeys.count) field(s) changed\(versionNote)")
+        if json {
+            try printJSON(CLIWriteReport(
+                command: "set", dryRun: false,
+                results: [CLIWriteItem(
+                    file: url.path, status: "changed",
+                    changedKeys: changedKeys, backupCreated: backupTracker.created, details: details)],
+                warnings: warnings))
+        } else {
+            let versionNote = changesID3Version ? "; ID3v2.3 written" : ""
+            print("OK \(url.lastPathComponent): \(changedKeys.count) field(s) changed\(versionNote)")
+        }
     }
 }
 
@@ -315,6 +354,7 @@ struct Cover: ParsableCommand {
 
         @Argument(help: "Media file") var file: String
         @Option(name: .shortAndLong, help: "Target directory (default: next to the file)") var output: String?
+        @Flag(name: .long, help: "Output as JSON") var json = false
 
         func run() throws {
             let url = try resolveFile(file)
@@ -344,6 +384,7 @@ struct Cover: ParsableCommand {
             for export in exports where FileManager.default.fileExists(atPath: export.target.path) {
                 throw ValidationError("Output file already exists: \(export.target.path)")
             }
+            var items: [CLIWriteItem] = []
             for export in exports {
                 do {
                     // Die exklusive Schreiboption schließt auch das Rennen
@@ -352,7 +393,17 @@ struct Cover: ParsableCommand {
                 } catch where FileManager.default.fileExists(atPath: export.target.path) {
                     throw ValidationError("Output file already exists: \(export.target.path)")
                 }
-                print(export.target.path)
+                if json {
+                    items.append(CLIWriteItem(
+                        file: url.path, target: export.target.path, status: "exported",
+                        backupCreated: false,
+                        details: ["bytes": String(export.art.data.count), "mimeType": export.art.resolvedMimeType]))
+                } else {
+                    print(export.target.path)
+                }
+            }
+            if json {
+                try printJSON(CLIWriteReport(command: "cover export", dryRun: false, results: items))
             }
         }
     }
@@ -363,6 +414,7 @@ struct Cover: ParsableCommand {
 
         @Argument(help: "Media file") var file: String
         @Argument(help: "Image file (jpg/png/…)") var image: String
+        @Flag(name: .long, help: "Output as JSON") var json = false
         @OptionGroup var safeMode: SafeModeOptions
 
         func run() throws {
@@ -378,14 +430,23 @@ struct Cover: ParsableCommand {
                 throw TagError.cannotOpen(path: url.path)
             }
             let imageData = try Data(contentsOf: imageURL)
-            guard Artwork.sniffMimeType(from: imageData) != nil else {
+            guard let mime = Artwork.sniffMimeType(from: imageData) else {
                 throw ValidationError("Unsupported cover image: \(imageURL.path)")
             }
             let artwork = Artwork(data: imageData, pictureType: "Front Cover")
             try FileStamp.requireUnchanged(stamp, at: url)
+            let backupTracker = CLIBackupTracker()
             try TrashBackup.shared.backUp(url, reason: BackupReason.cover)
             try TagFile.write(artworks: [artwork], to: url, expecting: stamp)
-            print("OK \(url.lastPathComponent): cover set (\(imageData.count) bytes)")
+            if json {
+                try printJSON(CLIWriteReport(
+                    command: "cover set", dryRun: false,
+                    results: [CLIWriteItem(
+                        file: url.path, status: "changed", backupCreated: backupTracker.created,
+                        details: ["bytes": String(imageData.count), "mimeType": mime])]))
+            } else {
+                print("OK \(url.lastPathComponent): cover set (\(imageData.count) bytes)")
+            }
         }
     }
 
@@ -394,6 +455,7 @@ struct Cover: ParsableCommand {
             commandName: "remove", abstract: "Remove all embedded images.")
 
         @Argument(help: "Media file") var file: String
+        @Flag(name: .long, help: "Output as JSON") var json = false
         @OptionGroup var safeMode: SafeModeOptions
 
         func run() throws {
@@ -404,9 +466,16 @@ struct Cover: ParsableCommand {
             guard let stamp = FileStamp.current(of: url) else {
                 throw TagError.cannotOpen(path: url.path)
             }
+            let backupTracker = CLIBackupTracker()
             try TrashBackup.shared.backUp(url, reason: BackupReason.cover)
             try TagFile.write(artworks: [], to: url, expecting: stamp)
-            print("OK \(url.lastPathComponent): images removed")
+            if json {
+                try printJSON(CLIWriteReport(
+                    command: "cover remove", dryRun: false,
+                    results: [CLIWriteItem(file: url.path, status: "removed", backupCreated: backupTracker.created)]))
+            } else {
+                print("OK \(url.lastPathComponent): images removed")
+            }
         }
     }
 }

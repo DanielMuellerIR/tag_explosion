@@ -60,6 +60,7 @@ struct LayersStrip: ParsableCommand {
     @Option(name: .long, parsing: .upToNextOption,
             help: "Layer(s) to remove: id3v1, id3v2, ape, info, vorbis")
     var layer: [String]
+    @Flag(name: .long, help: "Output as JSON") var json = false
     @OptionGroup var safeMode: SafeModeOptions
 
     func run() throws {
@@ -86,9 +87,18 @@ struct LayersStrip: ParsableCommand {
             }
         }
         try snapshot.requireCurrent(at: url)
+        let backupTracker = CLIBackupTracker()
         try TrashBackup.shared.backUp(url)
         try TagFile.stripLayers(kinds, from: url, expecting: snapshot.stamp)
-        let names = kinds.map(\.rawValue).sorted().joined(separator: ", ")
-        print("OK \(url.lastPathComponent): layer(s) removed: \(names)")
+        let removed = kinds.map(\.rawValue).sorted()
+        if json {
+            try printJSON(CLIWriteReport(
+                command: "layers strip", dryRun: false,
+                results: [CLIWriteItem(
+                    file: url.path, status: "removed", changedKeys: removed,
+                    backupCreated: backupTracker.created)]))
+        } else {
+            print("OK \(url.lastPathComponent): layer(s) removed: \(removed.joined(separator: ", "))")
+        }
     }
 }

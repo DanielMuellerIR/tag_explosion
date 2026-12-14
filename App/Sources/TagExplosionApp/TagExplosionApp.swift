@@ -32,6 +32,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         NSApp.servicesProvider = self
+        if !UserDefaults.standard.bool(forKey: CLIInstallation.autoInstallDisabledDefaultsKey) {
+            Task.detached(priority: .utility) {
+                _ = CLIInstallation.ensureInstalled()
+            }
+        }
         showWindowIfHidden()
     }
 
@@ -295,6 +300,7 @@ struct SettingsView: View {
             }
 
             MediaInfoSettingsSection()
+            CLISettingsSection()
         }
         .padding(20)
         .frame(width: 460)

@@ -139,6 +139,7 @@ struct LyricsSet: ParsableCommand {
     var language: String?
     @Flag(name: .long, help: "Write synchronized lyrics to the .lrc sidecar even if the file could hold SYLT")
     var sidecar = false
+    @Flag(name: .long, help: "Output as JSON") var json = false
     @OptionGroup var safeMode: SafeModeOptions
 
     func run() throws {
@@ -180,9 +181,13 @@ struct LyricsSet: ParsableCommand {
             throw ValidationError(
                 "\(url.lastPathComponent) already has embedded synchronized lyrics (SYLT); they take precedence over a sidecar. Run `lyrics clear` first or drop --sidecar.")
         }
+        var warnings: [String] = []
         if language != nil, !existing.supportsSyncedLyrics {
-            FileHandle.standardError.write(
-                Data("Note: \(url.lastPathComponent) — this format stores no lyrics language; ignored\n".utf8))
+            let note = "\(url.lastPathComponent) — this format stores no lyrics language; ignored"
+            warnings.append(note)
+            if !json {
+                FileHandle.standardError.write(Data("Note: \(note)\n".utf8))
+            }
             language = nil
         }
 
@@ -204,6 +209,7 @@ struct LyricsSet: ParsableCommand {
         let mediaChanged = propertiesChanged || languageChanged || embeddedChanged
         try snapshot.requireCurrent(at: url)
         var messages: [String] = []
+        let backupTracker = CLIBackupTracker()
         if mediaChanged {
             try TrashBackup.shared.backUp(url)
             try TagFile.write(properties: propertiesChanged ? properties : nil,
@@ -216,23 +222,41 @@ struct LyricsSet: ParsableCommand {
         } else if syncedLines == nil || !useSidecar {
             messages.append("unchanged")
         }
+        var writtenSidecarPath: String?
         if useSidecar, let syncedLines {
             let sidecarURL = LRC.sidecarURL(for: url)
             if let sidecarState {
                 try writeLyricsSidecar(syncedLines, for: url, expecting: sidecarState, mediaChanged: mediaChanged)
+                writtenSidecarPath = sidecarURL.path
                 messages.append("\(syncedLines.count) synchronized line(s) → \(sidecarURL.lastPathComponent)")
             } else {
                 messages.append("sidecar unchanged")
             }
         }
-        print("OK \(url.lastPathComponent): " + messages.joined(separator: ", "))
+        if json {
+            let changed = mediaChanged || writtenSidecarPath != nil
+            var details: [String: String] = [:]
+            if let syncedLines { details["syncedLines"] = String(syncedLines.count) }
+            if let language, languageChanged { details["language"] = language }
+            try printJSON(CLIWriteReport(
+                command: "lyrics set", dryRun: false,
+                results: [CLIWriteItem(
+                    file: url.path,
+                    target: writtenSidecarPath,
+                    status: changed ? "changed" : "unchanged",
+                    backupCreated: backupTracker.created,
+                    details: details.isEmpty ? nil : details)],
+                warnings: warnings))
+        } else {
+            print("OK \(url.lastPathComponent): " + messages.joined(separator: ", "))
+        }
     }
 
     /// Inhalt der Eingabe und ob sie als LRC gilt: Dateien nach Endung,
     /// stdin nach Inhalt (LRC, wenn Zeitstempel drinstehen).
     private func readInput(_ source: String) throws -> (content: String, isLRC: Bool) {
         if source == "-" {
-            let data = FileHandle.standardInput.readDataToEndOfFile()
+            let data = try CLIRuntime.readBoundedStdin()
             guard let content = String(data: data, encoding: .utf8) else {
                 throw ValidationError("stdin is not UTF-8 text")
             }
@@ -257,6 +281,7 @@ struct LyricsExport: ParsableCommand {
     var to: String?
     @Flag(name: .long, help: "Export the plain text even if synchronized lines exist")
     var txt = false
+    @Flag(name: .long, help: "Output as JSON") var json = false
 
     func run() throws {
         let url = try resolveFile(file)
@@ -281,7 +306,16 @@ struct LyricsExport: ParsableCommand {
         } catch where FileManager.default.fileExists(atPath: target.path) {
             throw ValidationError("Output file already exists: \(target.path)")
         }
-        print(target.path)
+        if json {
+            try printJSON(CLIWriteReport(
+                command: "lyrics export", dryRun: false,
+                results: [CLIWriteItem(
+                    file: url.path, target: target.path, status: "exported",
+                    backupCreated: false,
+                    details: ["format": synced != nil ? "lrc" : "txt"])]))
+        } else {
+            print(target.path)
+        }
     }
 }
 
@@ -290,6 +324,7 @@ struct LyricsClear: ParsableCommand {
         commandName: "clear", abstract: "Remove plain and synchronized lyrics (SYLT or .lrc sidecar).")
 
     @Argument(help: "Media file") var file: String
+    @Flag(name: .long, help: "Output as JSON") var json = false
     @OptionGroup var safeMode: SafeModeOptions
 
     func run() throws {
@@ -304,6 +339,7 @@ struct LyricsClear: ParsableCommand {
         let mediaChanged = propertiesChanged || syncedChanged
         try snapshot.requireCurrent(at: url)
         var messages: [String] = []
+        let backupTracker = CLIBackupTracker()
         if mediaChanged {
             try TrashBackup.shared.backUp(url)
             try TagFile.write(properties: propertiesChanged ? properties : nil,
@@ -313,10 +349,23 @@ struct LyricsClear: ParsableCommand {
         }
         // Eine Sidecar kann auch neben einem ID3v2-Träger liegen
         // (`lyrics set --sidecar`); clear räumt beide Speicherorte.
+        var removedSidecarPath: String?
         if let sidecarState {
             try writeLyricsSidecar([], for: url, expecting: sidecarState, mediaChanged: mediaChanged)
+            removedSidecarPath = LRC.sidecarURL(for: url).path
             messages.append("sidecar removed")
         }
-        print("OK \(url.lastPathComponent): " + (messages.isEmpty ? "no lyrics to remove" : messages.joined(separator: ", ")))
+        if json {
+            let changed = mediaChanged || removedSidecarPath != nil
+            try printJSON(CLIWriteReport(
+                command: "lyrics clear", dryRun: false,
+                results: [CLIWriteItem(
+                    file: url.path,
+                    target: removedSidecarPath,
+                    status: changed ? "removed" : "unchanged",
+                    backupCreated: backupTracker.created)]))
+        } else {
+            print("OK \(url.lastPathComponent): " + (messages.isEmpty ? "no lyrics to remove" : messages.joined(separator: ", ")))
+        }
     }
 }

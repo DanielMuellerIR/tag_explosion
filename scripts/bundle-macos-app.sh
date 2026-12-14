@@ -17,6 +17,7 @@ sparkle_feed_url="${SPARKLE_FEED_URL:-https://danielmuellerir.github.io/tag_expl
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$dist"
 cp "$here/App/.build/$config/TagExplosionApp" "$app/Contents/MacOS/TagExplosion"
+install -m 0755 "$here/.build/$config/tagx" "$app/Contents/MacOS/tagx"
 printf 'APPL????' > "$app/Contents/PkgInfo"
 
 # Moderne Quick-Look-Erweiterung: SwiftPM baut das Executable mit dem

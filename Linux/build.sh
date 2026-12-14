@@ -53,10 +53,12 @@ mkdir -p "$HOME" .build
 jobs="${TAGX_BUILD_JOBS:-3}"
 if [[ "$config" == debug ]]; then
     swift build -j "$jobs" --product tagx-engine
+    swift build -j "$jobs" --product tagx
     cargo build --manifest-path Linux/Cargo.toml --locked -j "$jobs"
     exit
 fi
 swift build -c release --static-swift-stdlib -j "$jobs" --product tagx-engine
+swift build -c release --static-swift-stdlib -j "$jobs" --product tagx
 mkdir -p Linux/binaries
 install -m 755 .build/release/tagx-engine Linux/binaries/tagx-engine-x86_64-unknown-linux-gnu
 if [[ "$package" == 0 ]]; then

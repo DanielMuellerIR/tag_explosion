@@ -133,7 +133,20 @@ struct History: ParsableCommand {
         var version: Int = 1
         @Flag(name: .long, help: "Really write the version back (default: dry run)")
         var apply = false
+        @Flag(name: .long, help: "Output as JSON") var json = false
         @OptionGroup var safeMode: SafeModeOptions
+
+        struct RestoreJSONReport: Codable {
+            var schemaVersion: Int = 1
+            var command: String = "history restore"
+            var file: String
+            var version: Int
+            var backupDate: String
+            var dryRun: Bool
+            var applied: Bool
+            var backupCreated: Bool
+            var changes: [BackupFieldChange]
+        }
 
         func run() throws {
             safeMode.apply()
@@ -144,16 +157,32 @@ struct History: ParsableCommand {
             let destination = URL(fileURLWithPath: chosen.entry.originalPath)
             let state = FileState.current(of: destination)
             let changes = try BackupHistory.diff(current: url, against: chosen)
-            History.printDiff(changes)
             guard apply else {
-                print("Dry run: add --apply to restore version \(chosen.number) "
-                      + "(\(History.isoString(chosen.entry.date)))")
+                if json {
+                    try printJSON(RestoreJSONReport(
+                        file: destination.path, version: chosen.number,
+                        backupDate: History.isoString(chosen.entry.date),
+                        dryRun: true, applied: false, backupCreated: false, changes: changes))
+                } else {
+                    History.printDiff(changes)
+                    print("Dry run: add --apply to restore version \(chosen.number) "
+                          + "(\(History.isoString(chosen.entry.date)))")
+                }
                 return
             }
+            let backupTracker = CLIBackupTracker()
             try BackupHistory.restore(chosen, expecting: state)
-            print("OK \(url.lastPathComponent): version \(chosen.number) restored"
-                  + (TrashBackup.shared.isEnabled
-                     ? " (previous state backed up to the trash)" : ""))
+            if json {
+                try printJSON(RestoreJSONReport(
+                    file: destination.path, version: chosen.number,
+                    backupDate: History.isoString(chosen.entry.date),
+                    dryRun: false, applied: true, backupCreated: backupTracker.created, changes: changes))
+            } else {
+                History.printDiff(changes)
+                print("OK \(url.lastPathComponent): version \(chosen.number) restored"
+                      + (TrashBackup.shared.isEnabled
+                         ? " (previous state backed up to the trash)" : ""))
+            }
         }
     }
 
@@ -166,13 +195,23 @@ struct History: ParsableCommand {
 
         @Option(name: .long, help: "Also drop entries older than this many days")
         var olderThan: Int?
+        @Flag(name: .long, help: "Output as JSON") var json = false
 
         func run() throws {
             if let olderThan, olderThan < 0 {
                 throw ValidationError("--older-than must not be negative")
             }
             let removed = try BackupHistory.prune(olderThanDays: olderThan)
-            print("OK: \(removed) journal entr\(removed == 1 ? "y" : "ies") removed")
+            if json {
+                try printJSON(CLIWriteReport(
+                    command: "history prune", dryRun: false,
+                    results: [CLIWriteItem(
+                        file: BackupJournal.standard.url.path, status: "pruned",
+                        backupCreated: false,
+                        details: ["removedEntries": String(removed)])]))
+            } else {
+                print("OK: \(removed) journal entr\(removed == 1 ? "y" : "ies") removed")
+            }
         }
     }
 }

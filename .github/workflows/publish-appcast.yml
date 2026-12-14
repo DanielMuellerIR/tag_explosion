@@ -20,16 +20,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  appcast:
+  verify:
     if: ${{ github.event_name == 'workflow_dispatch' || contains(join(github.event.release.assets.*.name, ','), '.dmg') }}
     runs-on: macos-15
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      dmg_name: ${{ steps.verify.outputs.dmg_name }}
+      dmg_sha256: ${{ steps.verify.outputs.dmg_sha256 }}
     env:
       GH_TOKEN: ${{ github.token }}
       RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
-      SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
 
     steps:
       - name: Quelltext auschecken
@@ -37,14 +36,12 @@ jobs:
         with:
           ref: ${{ github.event.release.tag_name || inputs.tag }}
 
-      - name: GitHub Pages vorbereiten
-        uses: actions/configure-pages@v6
-
-      - name: Release-DMG und Release Notes laden
+      - name: Release-DMG, Quellen und gebündelte CLI isoliert prüfen
+        id: verify
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p update site
+          mkdir -p update
           gh release download "$RELEASE_TAG" --pattern '*.dmg' --dir update
 
           shopt -s nullglob
@@ -65,11 +62,50 @@ jobs:
           python3 scripts/verify-validation-distribution.py "${dmgs[0]}" \
             --artifacts update --version "$version"
 
+          dmg_sha="$(shasum -a 256 "${dmgs[0]}" | awk '{print $1}')"
+          printf 'dmg_name=%s\n' "$(basename "${dmgs[0]}")" >> "$GITHUB_OUTPUT"
+          printf 'dmg_sha256=%s\n' "$dmg_sha" >> "$GITHUB_OUTPUT"
+
+  appcast:
+    needs: verify
+    runs-on: macos-15
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+
+    steps:
+      - name: Quelltext auschecken
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
+
+      - name: GitHub Pages vorbereiten
+        uses: actions/configure-pages@v6
+
+      - name: Geprüftes Release-DMG anhand SHA-256 laden
+        shell: bash
+        env:
+          EXPECTED_DMG_NAME: ${{ needs.verify.outputs.dmg_name }}
+          EXPECTED_DMG_SHA256: ${{ needs.verify.outputs.dmg_sha256 }}
+        run: |
+          set -euo pipefail
+          mkdir -p update site
+          gh release download "$RELEASE_TAG" --pattern "$EXPECTED_DMG_NAME" --dir update
+          actual_sha="$(shasum -a 256 "update/$EXPECTED_DMG_NAME" | awk '{print $1}')"
+          if [[ "$actual_sha" != "$EXPECTED_DMG_SHA256" ]]; then
+            echo "FEHLER: DMG-Prüfsumme weicht vom vorab geprüften Artefakt ab." >&2
+            exit 1
+          fi
           # Gleicher Basisname: generate_appcast ordnet die Markdown-Datei dem DMG zu.
-          gh release view "$RELEASE_TAG" --json body --jq .body > "${dmgs[0]%.dmg}.md"
+          gh release view "$RELEASE_TAG" --json body --jq .body > "update/${EXPECTED_DMG_NAME%.dmg}.md"
 
       - name: Signierten Appcast erzeugen
         shell: bash
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
         run: |
           set -euo pipefail
           if [[ -z "$SPARKLE_PRIVATE_KEY" ]]; then

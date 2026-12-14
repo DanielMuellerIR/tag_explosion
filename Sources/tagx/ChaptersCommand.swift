@@ -57,6 +57,7 @@ struct ChaptersSet: ParsableCommand {
     @Argument(help: "Media file (MP3, MP4/M4A/M4B, Matroska)") var file: String
     @Option(name: .long, help: "Chapter list: JSON ([{title, start, end}] in ms) or text; '-' reads stdin")
     var from: String
+    @Flag(name: .long, help: "Output as JSON") var json = false
     @OptionGroup var safeMode: SafeModeOptions
 
     func run() throws {
@@ -73,7 +74,7 @@ struct ChaptersSet: ParsableCommand {
         let chapters: [Chapter]
         do {
             if from == "-" {
-                let data = FileHandle.standardInput.readDataToEndOfFile()
+                let data = try CLIRuntime.readBoundedStdin()
                 guard let text = String(data: data, encoding: .utf8) else {
                     throw TagError.invalidChapters(reason: "stdin is not UTF-8 text")
                 }
@@ -91,13 +92,30 @@ struct ChaptersSet: ParsableCommand {
         // Gleiche Liste wie in der Datei: nichts anfassen, keine Sicherung.
         guard chapters != existing.chapters else {
             try snapshot.requireCurrent(at: url)
-            print("OK \(url.lastPathComponent): chapters unchanged (\(chapters.count))")
+            if json {
+                try printJSON(CLIWriteReport(
+                    command: "chapters set", dryRun: false,
+                    results: [CLIWriteItem(
+                        file: url.path, status: "unchanged", backupCreated: false,
+                        details: ["chapters": String(chapters.count)])]))
+            } else {
+                print("OK \(url.lastPathComponent): chapters unchanged (\(chapters.count))")
+            }
             return
         }
         try snapshot.requireCurrent(at: url)
+        let backupTracker = CLIBackupTracker()
         try TrashBackup.shared.backUp(url, reason: BackupReason.chapters)
         try TagFile.write(chapters: chapters, to: url, expecting: snapshot.stamp)
-        print("OK \(url.lastPathComponent): \(chapters.count) chapter(s) written")
+        if json {
+            try printJSON(CLIWriteReport(
+                command: "chapters set", dryRun: false,
+                results: [CLIWriteItem(
+                    file: url.path, status: "changed", backupCreated: backupTracker.created,
+                    details: ["chapters": String(chapters.count)])]))
+        } else {
+            print("OK \(url.lastPathComponent): \(chapters.count) chapter(s) written")
+        }
     }
 }
 
@@ -106,6 +124,7 @@ struct ChaptersClear: ParsableCommand {
         commandName: "clear", abstract: "Remove all chapters.")
 
     @Argument(help: "Media file") var file: String
+    @Flag(name: .long, help: "Output as JSON") var json = false
     @OptionGroup var safeMode: SafeModeOptions
 
     func run() throws {
@@ -117,12 +136,25 @@ struct ChaptersClear: ParsableCommand {
         }
         guard !snapshot.value.chapters.isEmpty else {
             try snapshot.requireCurrent(at: url)
-            print("OK \(url.lastPathComponent): no chapters to remove")
+            if json {
+                try printJSON(CLIWriteReport(
+                    command: "chapters clear", dryRun: false,
+                    results: [CLIWriteItem(file: url.path, status: "unchanged", backupCreated: false)]))
+            } else {
+                print("OK \(url.lastPathComponent): no chapters to remove")
+            }
             return
         }
         try snapshot.requireCurrent(at: url)
+        let backupTracker = CLIBackupTracker()
         try TrashBackup.shared.backUp(url, reason: BackupReason.chapters)
         try TagFile.write(chapters: [], to: url, expecting: snapshot.stamp)
-        print("OK \(url.lastPathComponent): chapters removed")
+        if json {
+            try printJSON(CLIWriteReport(
+                command: "chapters clear", dryRun: false,
+                results: [CLIWriteItem(file: url.path, status: "removed", backupCreated: backupTracker.created)]))
+        } else {
+            print("OK \(url.lastPathComponent): chapters removed")
+        }
     }
 }

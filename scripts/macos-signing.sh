@@ -7,6 +7,7 @@
 tagx_strip_app_binaries() {
     local app=$1
     strip -S "$app/Contents/MacOS/TagExplosion"
+    strip -S "$app/Contents/MacOS/tagx"
     strip -S "$app/Contents/PlugIns/TagExplosionPreview.appex/Contents/MacOS/TagExplosionPreview"
 }
 
@@ -19,6 +20,7 @@ tagx_sign_local_app() {
         tagx_strip_app_binaries "$app"
     fi
     codesign --force --sign - --entitlements "$here/App/Extensions/Preview.entitlements" "$preview"
+    codesign --force --sign - "$app/Contents/MacOS/tagx"
     codesign --force --sign - "$app/Contents/MacOS/TagExplosion"
     codesign --force --sign - "$app"
 }
@@ -34,7 +36,7 @@ tagx_developer_id() {
 
 tagx_sign_release_app() {
     local here=$1 app=$2 portable_taglib_root=$3 identity=$4
-    local bin="$app/Contents/MacOS/TagExplosion" fw="$app/Contents/Frameworks"
+    local bin="$app/Contents/MacOS/TagExplosion" cli="$app/Contents/MacOS/tagx" fw="$app/Contents/Frameworks"
     local preview="$app/Contents/PlugIns/TagExplosionPreview.appex" preview_fw preview_bin base lib
 
     # 1) Die beiden gepinnten TagLib-dylibs ausdrücklich einsammeln. Dadurch hängt
@@ -51,6 +53,7 @@ tagx_sign_release_app() {
     . "$here/scripts/taglib-refs.sh"
 
     rewrite_taglib_refs "$bin"
+    rewrite_taglib_refs "$cli"
     for lib in "$fw"/*.dylib; do
         rewrite_taglib_refs "$lib"
     done
@@ -69,9 +72,10 @@ tagx_sign_release_app() {
         verify_taglib_refs "$lib" 0
     done
 
-    # Die App lädt TagLib über den C-Shim, libtag_c wiederum libtag: Beide Verweise
-    # müssen existieren und ins Bundle zeigen.
+    # App und CLI laden TagLib über den C-Shim, libtag_c wiederum libtag: Alle
+    # Verweise müssen existieren und ins Bundle zeigen.
     verify_taglib_refs "$bin" 1
+    verify_taglib_refs "$cli" 1
     verify_taglib_refs "$fw/libtag_c.2.dylib" 1
     for lib in "$fw"/*.dylib; do
         verify_taglib_refs "$lib" 0
@@ -105,8 +109,18 @@ tagx_sign_release_app() {
     done
     codesign --force --options runtime --timestamp --sign "$identity" \
         --entitlements "$here/App/Extensions/Preview.entitlements" "$preview"
+    codesign --force --options runtime --timestamp --sign "$identity" "$cli"
     codesign --force --options runtime --timestamp --sign "$identity" "$app"
     codesign --verify --strict --verbose=2 "$app"
+    codesign --verify --strict --verbose=2 "$cli"
+    # Bereinigte Umgebung: beweist, dass tagx die gebündelte TagLib ohne Build-Hilfen lädt.
+    local expected_version actual_version
+    expected_version="$(plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist")"
+    actual_version="$(env -u DYLD_LIBRARY_PATH -u DYLD_FALLBACK_LIBRARY_PATH "$cli" --version)"
+    [ "$actual_version" = "$expected_version" ] || {
+        echo "FEHLER: Gebündeltes tagx meldet '$actual_version' statt '$expected_version'." >&2
+        return 1
+    }
 }
 
 # notarytool liest das Keychain-Profil gelegentlich falsch-negativ ("No

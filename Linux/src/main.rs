@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod cli_link;
 mod engine;
 mod file_args;
 mod localization;
@@ -303,6 +304,7 @@ fn main() {
                 .build(),
         )
         .setup(|app| {
+            cli_link::ensure_standard_cli_link();
             menus::install(app)?;
             app.manage(updates::Updates::default());
             app.manage(Desktop {

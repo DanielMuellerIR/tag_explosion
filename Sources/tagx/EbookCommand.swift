@@ -83,6 +83,7 @@ struct EbookSet: ParsableCommand {
     @Option(help: "Publication date (ISO 8601)") var date: String?
     @Option(help: "Tags/subjects, comma-separated") var subjects: String?
     @Option(help: "Set cover from an image format supported by the target e-book") var cover: String?
+    @Flag(name: .long, help: "Output as JSON") var json = false
     @OptionGroup var safeMode: SafeModeOptions
 
     func run() throws {
@@ -157,14 +158,29 @@ struct EbookSet: ParsableCommand {
         let changed = fields != original || coverChanged
         guard changed else {
             try snapshot.requireCurrent(at: url)
-            print("No changes")
+            if json {
+                try printJSON(CLIWriteReport(
+                    command: "ebook set", dryRun: false,
+                    results: [CLIWriteItem(file: url.path, status: "unchanged", backupCreated: false)]))
+            } else {
+                print("No changes")
+            }
             return
         }
         try snapshot.requireCurrent(at: url)
+        let backupTracker = CLIBackupTracker()
         try TrashBackup.shared.backUp(url)
         try EbookTool.write(
             url: url, fields: fields, original: original,
             coverUpdate: coverUpdate, expecting: snapshot.stamp)
-        print("OK \(url.lastPathComponent)")
+        if json {
+            try printJSON(CLIWriteReport(
+                command: "ebook set", dryRun: false,
+                results: [CLIWriteItem(
+                    file: url.path, status: "changed", backupCreated: backupTracker.created,
+                    details: coverChanged ? ["coverUpdated": "true"] : nil)]))
+        } else {
+            print("OK \(url.lastPathComponent)")
+        }
     }
 }

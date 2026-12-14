@@ -89,5 +89,13 @@ echo "== Installiere nach /Applications =="
 # eine alte Fassung, falls ihr Zurückholen selbst fehlschlägt.
 "$here/scripts/install-verified-app.sh" "$app" "$dest"
 
+installed_cli="$dest/Contents/MacOS/tagx"
+actual_cli_version="$(env -u DYLD_LIBRARY_PATH -u DYLD_FALLBACK_LIBRARY_PATH "$installed_cli" --version)"
+if [ "$actual_cli_version" != "$version" ]; then
+    echo "FEHLER: Installierte CLI meldet '$actual_cli_version' statt '$version'." >&2
+    exit 1
+fi
+
 echo
 echo "INSTALL OK: $dest ($version)"
+echo "CLI: $installed_cli (wird beim ersten Start der App sicher im PATH verlinkt)"

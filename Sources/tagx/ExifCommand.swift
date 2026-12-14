@@ -129,6 +129,7 @@ struct ExifSet: ParsableCommand {
           cannot write (bmp, svg) and whenever a sidecar already exists.
           """)
     var sidecar = false
+    @Flag(name: .long, help: "Output as JSON") var json = false
     @OptionGroup var safeMode: SafeModeOptions
 
     /// Textuelle Kernfelder, in die kopiert werden darf (Typkompatibilität:
@@ -177,6 +178,7 @@ struct ExifSet: ParsableCommand {
         // Kopier-Zuweisungen NACH den direkten Optionen: Quellwert aus den
         // rohen Gruppen (EXIF/IPTC/XMP …) in ein Text-Kernfeld übernehmen —
         // geschrieben wird anschließend MWG-harmonisiert.
+        var warnings: [String] = []
         if !copy.isEmpty {
             let raw = try ExifTool.readRawStringTags(urls: [url])[url.path] ?? [:]
             // Kernfelder und Roh-Tags müssen weiterhin dieselbe Dateifassung
@@ -195,8 +197,11 @@ struct ExifSet: ParsableCommand {
                         "Target \(target) is not a text field — allowed: \(Self.copyTargets.joined(separator: ", "))")
                 }
                 guard let value = raw[source], !value.isEmpty else {
-                    FileHandle.standardError.write(
-                        Data("Note: source \(source) is empty or not a text tag — \(target) unchanged\n".utf8))
+                    let note = "source \(source) is empty or not a text tag — \(target) unchanged"
+                    warnings.append(note)
+                    if !json {
+                        FileHandle.standardError.write(Data("Note: \(note)\n".utf8))
+                    }
                     continue
                 }
                 switch target {
@@ -217,7 +222,14 @@ struct ExifSet: ParsableCommand {
         guard fields != original else {
             try snapshot.requireCurrent(at: url)
             try snapshot.value.requireUnchangedSidecar(for: url)
-            print("No changes")
+            if json {
+                try printJSON(CLIWriteReport(
+                    command: "exif set", dryRun: false,
+                    results: [CLIWriteItem(file: url.path, status: "unchanged", backupCreated: false)],
+                    warnings: warnings))
+            } else {
+                print("No changes")
+            }
             return
         }
         try snapshot.requireCurrent(at: url)
@@ -227,11 +239,22 @@ struct ExifSet: ParsableCommand {
         // Sicherung — es gibt nichts zu sichern), sonst das Bild.
         let destination = ExifTool.writeDestination(for: url, preferSidecar: sidecar)
         if destination.url != url { try MediaFormats.requireUnprotectedDestination(destination.url) }
+        let backupTracker = CLIBackupTracker()
         try TrashBackup.shared.backUp(destination.url)
         try ExifTool.writeCoreFields(
             url: url, fields: fields, original: original, expecting: snapshot.stamp,
             to: destination, sidecar: snapshot.value.sidecar)
-        if destination.isSidecar {
+        if json {
+            try printJSON(CLIWriteReport(
+                command: "exif set", dryRun: false,
+                results: [CLIWriteItem(
+                    file: url.path,
+                    target: destination.isSidecar ? destination.url.path : nil,
+                    status: "changed",
+                    backupCreated: backupTracker.created,
+                    details: destination.isSidecar ? ["sidecarReason": destination.reason.rawValue] : nil)],
+                warnings: warnings))
+        } else if destination.isSidecar {
             print("OK \(url.lastPathComponent) -> \(destination.url.lastPathComponent) (\(destination.reason.rawValue))")
         } else {
             print("OK \(url.lastPathComponent)")

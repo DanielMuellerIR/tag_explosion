@@ -22,15 +22,17 @@ struct ValidateXRechnung: ParsableCommand {
     )
 
     @Argument(help: "XRechnung XML file(s); PDF attachments with --format common") var files: [String]
-    @Option(name: .long, help: "Prepared KoSIT bundle (scripts/prepare-xrechnung-validator.py)")
-    var bundle: String
+    @Option(name: .long, help: "Prepared KoSIT bundle (defaults to TAGX_VALIDATOR_BUNDLE or bundled XRechnungValidator)")
+    var bundle: String?
     @Flag(name: .long, help: "Output reports as JSON") var json = false
     enum Format: String, ExpressibleByArgument { case legacy, common }
     @Option(name: .long, help: "Result format: legacy (compatible XML output) or common (XML/PDF)")
     var format: Format = .legacy
 
     func run() throws {
-        try InvoiceValidationCLI(files: files, bundle: URL(fileURLWithPath: bundle), json: json,
+        let resolved = try CLIRuntime.resolveValidatorBundles(
+            bundleOption: bundle, pdfBundleOption: nil, includePDF: false)
+        try InvoiceValidationCLI(files: files, bundle: resolved.kosit, json: json,
                                  mode: format == .legacy ? .legacy : .common(pdfBundle: nil)).run()
     }
 }
@@ -39,17 +41,17 @@ struct ValidateInvoice: ParsableCommand {
     static let configuration = CommandConfiguration(commandName: "validate-invoice",
         abstract: "Validate XRechnung and current ZUGFeRD/Factur-X XML or PDF locally.")
     @Argument(help: "Invoice XML or PDF file(s)") var files: [String]
-    @Option(name: .long, help: "Prepared KoSIT bundle") var bundle: String
-    @Option(name: .long, help: "Prepared PDF validator bundle (defaults to PDFValidator beside --bundle)")
+    @Option(name: .long, help: "Prepared KoSIT bundle (defaults to TAGX_VALIDATOR_BUNDLE or bundled XRechnungValidator)")
+    var bundle: String?
+    @Option(name: .long, help: "Prepared PDF validator bundle (defaults to TAGX_PDF_VALIDATOR_BUNDLE or PDFValidator beside KoSIT bundle)")
     var pdfBundle: String?
     @Flag(name: .long, help: "Output reports as JSON") var json = false
 
     func run() throws {
-        let bundleURL = URL(fileURLWithPath: bundle)
-        let pdfBundleURL = pdfBundle.map { URL(fileURLWithPath: $0) }
-            ?? bundleURL.deletingLastPathComponent().appendingPathComponent("PDFValidator")
-        try InvoiceValidationCLI(files: files, bundle: bundleURL, json: json,
-                                 mode: .common(pdfBundle: pdfBundleURL)).run()
+        let resolved = try CLIRuntime.resolveValidatorBundles(
+            bundleOption: bundle, pdfBundleOption: pdfBundle, includePDF: true)
+        try InvoiceValidationCLI(files: files, bundle: resolved.kosit, json: json,
+                                 mode: .common(pdfBundle: resolved.pdf)).run()
     }
 }
 

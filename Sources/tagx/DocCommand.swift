@@ -97,6 +97,7 @@ struct DocSet: ParsableCommand {
     @Option(name: .customLong("custom"), parsing: .upToNextOption,
             help: "Custom field KEY=VALUE (e.g. Series=Foo for cbz, any key for Markdown); an empty value deletes it")
     var custom: [String] = []
+    @Flag(name: .long, help: "Output as JSON") var json = false
     @OptionGroup var safeMode: SafeModeOptions
 
     func run() throws {
@@ -139,13 +140,26 @@ struct DocSet: ParsableCommand {
         }
         guard fields != original else {
             try snapshot.requireCurrent(at: url)
-            print("No changes")
+            if json {
+                try printJSON(CLIWriteReport(
+                    command: "doc set", dryRun: false,
+                    results: [CLIWriteItem(file: url.path, status: "unchanged", backupCreated: false)]))
+            } else {
+                print("No changes")
+            }
             return
         }
         try snapshot.requireCurrent(at: url)
+        let backupTracker = CLIBackupTracker()
         try TrashBackup.shared.backUp(url)
         try DocumentTool.write(url: url, fields: fields, original: original,
                                expecting: snapshot.stamp)
-        print("OK \(url.lastPathComponent)")
+        if json {
+            try printJSON(CLIWriteReport(
+                command: "doc set", dryRun: false,
+                results: [CLIWriteItem(file: url.path, status: "changed", backupCreated: backupTracker.created)]))
+        } else {
+            print("OK \(url.lastPathComponent)")
+        }
     }
 }

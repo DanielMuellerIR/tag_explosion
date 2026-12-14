@@ -56,7 +56,9 @@ fi
 
 # 1) CLI + Core
 swift build -c "$config" --package-path "$here"
-echo "tagx: $here/.build/$config/tagx"
+cli="$here/.build/$config/tagx"
+[ -x "$cli" ] && [ ! -L "$cli" ] || { echo "FEHLER: tagx-Binary fehlt oder ist nicht ausführbar: $cli" >&2; exit 1; }
+echo "tagx: $cli"
 
 [ "$cli_only" = "1" ] && exit 0
 

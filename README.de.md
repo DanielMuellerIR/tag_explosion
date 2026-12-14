@@ -6,13 +6,13 @@
 
 **🌐 Sprache / Language:** [English](README.md) · [Deutsch](README.de.md)
 
-[Installation](#installation) · [Formate](#unterstützte-formate) · [Dateisicherheit](#wie-die-dateien-geschützt-werden) · [CLI](#cli)
+[Installation](#installation) · [Formate](#unterstützte-formate) · [Dateisicherheit](#wie-die-dateien-geschützt-werden) · [CLI & KI-Agenten](#cli) · [Agenten-CLI-Referenz (EN)](docs/cli-agents.md)
 
 <p align="center">
-  <strong>Desktop-App für macOS und Linux zum Anzeigen und Bearbeiten von Medien-Metadaten —
-  Audio-Tags, Bild-Metadaten (EXIF/IPTC/XMP), Video-Tags und E-Book-Metadaten in
-  einem schnellen Editor im Apple-Stil, mit skriptfähiger CLI. Zeigt außerdem
-  E-Rechnungen an (ZUGFeRD/Factur-X, XRechnung, Peppol), rein lesend.</strong>
+  <strong>Desktop-App und skriptfähige CLI (<code>tagx</code>) für macOS und Linux zum Anzeigen und Bearbeiten von Medien-Metadaten —
+  Audio-Tags, Bild-Metadaten (EXIF/IPTC/XMP), Video-Tags, Dokumenten und E-Book-Metadaten sowie schreibgeschützte Anzeige von
+  E-Rechnungen (ZUGFeRD/Factur-X, XRechnung, Peppol) und lokale Offline-Prüfung von XRechnung und ZUGFeRD/Factur-X.
+  Mit deterministischer JSON-Ausgabe gezielt auch für Skripte und KI-Agenten.</strong>
 </p>
 
 <p align="center">
@@ -25,12 +25,13 @@
 *Der Audio-Editor: Cover, alle Tag-Felder und Kopier-Menüs an den allgemeinen Textfeldern.*
 
 Unter Linux verwendet die App Rust/Tauri und dieselbe Swift-Dateiverarbeitung
-wie unter macOS. Installation als AppImage, Voraussetzungen und Updates:
-[Linux-Anleitung](docs/linux.md). Die gezeigten Bilder stammen von macOS.
+sowie die mitgelieferte CLI `tagx` wie unter macOS. Installation als AppImage,
+Voraussetzungen, CLI-Aufruf und Updates: [Linux-Anleitung](docs/linux.md). Die
+gezeigten Bilder stammen von macOS.
 
-Die Funktionsbeschreibung folgt dem Quellstand. Das veröffentlichte macOS-DMG
-stammt aus der Zeit vor der vollständigen Rechnungsprüfung. Das veröffentlichte
-Linux-AppImage enthält die Prüfpakete. Downloads stehen unter [Installation](#installation).
+Sowohl das notarisierte macOS-DMG als auch das Linux-AppImage enthalten die CLI
+`tagx` und die lokalen E-Rechnungsprüfer (KoSIT + veraPDF). Downloads stehen
+unter [Installation](#installation).
 
 ## Funktionen
 
@@ -358,10 +359,23 @@ der Erweiterung vor der Systemvorschau.
 
 ## Installation
 
-Das notarisierte [macOS-DMG 0.54.30](https://github.com/DanielMuellerIR/tag_explosion/releases/tag/v0.54.30) laden, öffnen
-und `TagExplosion.app` auf den Ordner `Programme` ziehen. Benötigt macOS 14
-oder neuer und Apple Silicon (`arm64`). Es gibt keinen Intel/x86_64- oder
-Universal-Build.
+Das notarisierte macOS-DMG oder das Linux-x86_64-AppImage aus dem
+[aktuellen GitHub-Release](https://github.com/DanielMuellerIR/tag_explosion/releases/latest) laden.
+
+**macOS:** DMG öffnen und `TagExplosion.app` auf den Ordner `Programme` ziehen.
+Benötigt macOS 14 oder neuer und Apple Silicon (`arm64`). Es gibt keinen
+Intel/x86_64- oder Universal-Build. Beim ersten Start aus `/Applications` (auch
+nach einem Sparkle-Update) verlinkt Tag Explosion die mitgelieferte CLI `tagx`
+automatisch im ersten sicher beschreibbaren Standard-PATH-Ordner
+(`/usr/local/bin`, `/opt/homebrew/bin` oder `~/.local/bin`), ohne fremde Dateien
+zu überschreiben oder Shell-Profile zu ändern. Status, Neuinstallation und
+Entfernung stehen unter **Einstellungen → Kommandozeile (tagx)**; alternativ
+funktioniert immer der direkte Aufruf `/Applications/TagExplosion.app/Contents/MacOS/tagx`.
+
+**Linux:** Siehe [Linux-Anleitung](docs/linux.md). `install.py` installiert das
+signierte AppImage nach `~/.local/opt/tag-explosion/` und richtet
+`~/.local/bin/tagx` ein; alternativ startet `./TagExplosion.AppImage --tagx …`
+die CLI direkt.
 
 TagLib steckt im App-Bundle. Für den vollen Funktionsumfang die beiden
 externen Werkzeuge installieren, die die App aufruft:
@@ -384,6 +398,23 @@ Spätere Updates kommen über den eingebauten Updater
 Update-Feed auf GitHub Pages ab; weitere Daten sendet sie nicht.
 
 ## CLI
+
+Tag Explosion liefert `tagx` unter macOS und Linux direkt mit. Alle 52
+ausführbaren Befehlspfade bieten deterministisches `--json`, feste Exit-Codes,
+atomare Schreibwege mit Papierkorb-Sicherung und automatische Erkennung der
+gebündelten E-Rechnungsprüfer.
+
+Den vollständigen maschinenlesbaren Vertrag, Exit-Codes, sichere
+Bearbeitungsabläufe und Rezepte für KI-Agenten und Skripte beschreibt die
+englische **[CLI-Referenz für KI-Agenten und Skripte](docs/cli-agents.md)**.
+
+```sh
+tagx --version                 # eingebettete Release-Version
+tagx capabilities --json       # maschinenlesbarer Katalog aller Befehle, Werkzeuge, Formate & Exit-Codes
+tagx inspect recording.flac --json
+tagx set song.mp3 -t 'ARTIST=Miles Davis' --dry-run --json
+tagx validate-invoice invoice.pdf --json   # nutzt gebündeltes KoSIT + veraPDF automatisch
+```
 
 `tagx inspect` liest Medien, Dokumente, E-Rechnungen, Playlists und Sidecars
 über einen gemeinsamen schreibgeschützten Einstieg. Beide Desktop-Apps

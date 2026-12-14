@@ -90,6 +90,7 @@ public final class TrashBackup: @unchecked Sendable {
     /// Kanonischer Dateipfad → Stand, der bereits gesichert ist.
     private var savedStates: [String: SavedState] = [:]
     private var bytesWritten: Int64 = 0
+    private var createdCount: Int = 0
 
     /// Ist der abgesicherte Modus aktiv? In App und CLI standardmäßig ja.
     public var isEnabled: Bool {
@@ -108,6 +109,11 @@ public final class TrashBackup: @unchecked Sendable {
     /// Einstellungen).
     public var backedUpBytes: Int64 {
         lock.withLock { bytesWritten }
+    }
+
+    /// Anzahl der in dieser Sitzung tatsächlich angelegten Sicherungskopien.
+    public var backupCount: Int {
+        lock.withLock { createdCount }
     }
 
     /// Der Sicherungsordner dieser Sitzung, falls schon einer angelegt wurde.
@@ -184,6 +190,7 @@ public final class TrashBackup: @unchecked Sendable {
                 lock.withLock {
                     savedStates[url.path] = SavedState(stamp: state, backupCopy: target)
                     bytesWritten += state.size
+                    createdCount += 1
                 }
                 // Journal-Eintrag für die Undo-Historie. Bewusst NICHT
                 // fehlerhart: Die Kopie liegt sicher im Papierkorb, ein
@@ -209,6 +216,7 @@ public final class TrashBackup: @unchecked Sendable {
                 subfolderNames = [:]
                 savedStates = [:]
                 bytesWritten = 0
+                createdCount = 0
             }
         }
     }

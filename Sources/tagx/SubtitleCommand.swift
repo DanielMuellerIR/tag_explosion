@@ -66,6 +66,7 @@ struct SubtitleSet: ParsableCommand {
     @Argument(help: "Subtitle file (vtt)") var file: String
     @Option(help: "Title after WEBVTT") var title: String?
     @Option(help: "Language header, e.g. de") var language: String?
+    @Flag(name: .long, help: "Output as JSON") var json = false
     @OptionGroup var safeMode: SafeModeOptions
 
     func run() throws {
@@ -87,13 +88,26 @@ struct SubtitleSet: ParsableCommand {
         }
         guard fields != original else {
             try snapshot.requireCurrent(at: url)
-            print("No changes")
+            if json {
+                try printJSON(CLIWriteReport(
+                    command: "subtitle set", dryRun: false,
+                    results: [CLIWriteItem(file: url.path, status: "unchanged", backupCreated: false)]))
+            } else {
+                print("No changes")
+            }
             return
         }
         try snapshot.requireCurrent(at: url)
+        let backupTracker = CLIBackupTracker()
         try TrashBackup.shared.backUp(url)
         try SubtitleFile.write(url: url, fields: fields, original: original, expecting: snapshot.stamp)
-        print("OK \(url.lastPathComponent)")
+        if json {
+            try printJSON(CLIWriteReport(
+                command: "subtitle set", dryRun: false,
+                results: [CLIWriteItem(file: url.path, status: "changed", backupCreated: backupTracker.created)]))
+        } else {
+            print("OK \(url.lastPathComponent)")
+        }
     }
 }
 
@@ -104,6 +118,7 @@ struct SubtitleShift: ParsableCommand {
 
     @Argument(help: "Subtitle file (srt, vtt)") var file: String
     @Option(help: "Offset in seconds (decimal, may be negative)") var seconds: Double
+    @Flag(name: .long, help: "Output as JSON") var json = false
     @OptionGroup var safeMode: SafeModeOptions
 
     func run() throws {
@@ -121,18 +136,35 @@ struct SubtitleShift: ParsableCommand {
             throw ValidationError(TagError.invalidSubtitleShift(reason: reason).localizedDescription)
         }
         guard milliseconds != 0 else {
-            print("No changes")
+            if json {
+                try printJSON(CLIWriteReport(
+                    command: "subtitle shift", dryRun: false,
+                    results: [CLIWriteItem(
+                        file: url.path, status: "unchanged", backupCreated: false,
+                        details: ["shiftedMilliseconds": "0"])]))
+            } else {
+                print("No changes")
+            }
             return
         }
         guard let stamp = FileStamp.current(of: url) else {
             throw TagError.cannotOpen(path: url.path)
         }
+        let backupTracker = CLIBackupTracker()
         do {
             try TrashBackup.shared.backUp(url)
             try SubtitleFile.shift(url: url, milliseconds: milliseconds, expecting: stamp)
         } catch TagError.invalidSubtitleShift(let reason) {
             throw ValidationError(TagError.invalidSubtitleShift(reason: reason).localizedDescription)
         }
-        print("OK \(url.lastPathComponent): shifted by \(milliseconds) ms")
+        if json {
+            try printJSON(CLIWriteReport(
+                command: "subtitle shift", dryRun: false,
+                results: [CLIWriteItem(
+                    file: url.path, status: "changed", backupCreated: backupTracker.created,
+                    details: ["shiftedMilliseconds": String(milliseconds)])]))
+        } else {
+            print("OK \(url.lastPathComponent): shifted by \(milliseconds) ms")
+        }
     }
 }

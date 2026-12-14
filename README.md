@@ -6,13 +6,13 @@
 
 **🌐 Sprache / Language:** [English](README.md) · [Deutsch](README.de.md)
 
-[Installation](#installation) · [Formats](#supported-formats) · [File safety](#keeping-your-files-safe) · [CLI](#cli)
+[Installation](#installation) · [Formats](#supported-formats) · [File safety](#keeping-your-files-safe) · [CLI & AI agents](#cli) · [Agent CLI reference](docs/cli-agents.md)
 
 <p align="center">
-  <strong>Desktop app for macOS and Linux for viewing and editing media metadata — audio tags,
-  image metadata (EXIF/IPTC/XMP), video tags, and e-book metadata in one fast,
-  Apple-style editor, with a scriptable CLI companion. Also inspects
-  e-invoices (ZUGFeRD/Factur-X, XRechnung, Peppol), read-only.</strong>
+  <strong>Desktop app and scriptable CLI (<code>tagx</code>) for macOS and Linux for viewing and editing media metadata — audio tags,
+  image metadata (EXIF/IPTC/XMP), video tags, documents, and e-book metadata, plus read-only inspection of
+  e-invoices (ZUGFeRD/Factur-X, XRechnung, Peppol) and local offline validation of XRechnung and ZUGFeRD/Factur-X.
+  Designed for both desktop workflows and automated AI agent or script pipelines with deterministic JSON output.</strong>
 </p>
 
 <p align="center">
@@ -25,12 +25,13 @@
 *The audio editor: cover art, all tag fields, and copy menus on the general text fields.*
 
 The Linux desktop client uses Rust/Tauri and shares its Swift file processing
-with macOS. AppImage installation, requirements and updates are described in
-[the Linux guide](docs/linux.md). Screenshots below show the macOS client.
+and bundled `tagx` CLI with macOS. AppImage installation, requirements, CLI usage,
+and updates are described in [the Linux guide](docs/linux.md). Screenshots below
+show the macOS client.
 
-The feature descriptions follow the source code. The published macOS DMG predates
-full invoice validation. The published Linux AppImage includes the validators.
-Download links are listed under [Installation](#installation).
+Both the notarized macOS DMG and the Linux AppImage include the `tagx` CLI and
+the bundled offline e-invoice validators (KoSIT + veraPDF). Download links are
+listed under [Installation](#installation).
 
 ## Features
 
@@ -346,10 +347,22 @@ does not guarantee that Quick Look will choose it over a system preview.
 
 ## Installation
 
-Download the notarized DMG from the
-[macOS 0.54.30 release](https://github.com/DanielMuellerIR/tag_explosion/releases/tag/v0.54.30), open it, and drag `TagExplosion.app` onto the
-`Applications` folder. `TagExplosion.app` is Apple-Silicon-only (`arm64`) and
-requires macOS 14 or later. There is no Intel/x86_64 or universal build.
+Download the notarized macOS DMG or the Linux x86_64 AppImage from the
+[latest GitHub release](https://github.com/DanielMuellerIR/tag_explosion/releases/latest).
+
+**macOS:** Open the DMG and drag `TagExplosion.app` onto `Applications`.
+`TagExplosion.app` is Apple-Silicon-only (`arm64`) and requires macOS 14 or
+later. There is no Intel/x86_64 or universal build. On first launch from
+`/Applications` (including after Sparkle updates), Tag Explosion automatically
+links the bundled `tagx` CLI into the first safely writable standard PATH
+directory (`/usr/local/bin`, `/opt/homebrew/bin`, or `~/.local/bin`) without
+overwriting foreign files or modifying shell profiles. You can inspect,
+reinstall, or remove the link under **Settings → Command line (tagx)**, or run
+`/Applications/TagExplosion.app/Contents/MacOS/tagx` directly.
+
+**Linux:** See [the Linux guide](docs/linux.md). `install.py` installs the
+signed AppImage into `~/.local/opt/tag-explosion/` and links `~/.local/bin/tagx`
+to it; you can also invoke `./TagExplosion.AppImage --tagx …` directly.
 
 TagLib ships inside the app bundle. For the full feature set install the two
 external tools the app calls:
@@ -371,6 +384,23 @@ Later updates arrive through the built-in updater
 GitHub Pages; the app sends no other data.
 
 ## CLI
+
+Tag Explosion ships with `tagx` on both macOS and Linux. Every one of the 52
+executable command paths supports deterministic `--json` output, explicit exit
+codes, safe atomic writes with trash backups by default, and automatic discovery
+of the bundled offline e-invoice validators.
+
+For the full machine-readable contract, exit-code table, safe editing protocol,
+input formats, and recipes tailored to AI agents and scripts, see the
+**[CLI Reference for AI Agents and Scripts](docs/cli-agents.md)**.
+
+```sh
+tagx --version                 # embedded release version
+tagx capabilities --json       # complete machine-readable catalog of commands, tools, formats & exit codes
+tagx inspect recording.flac --json
+tagx set song.mp3 -t 'ARTIST=Miles Davis' --dry-run --json
+tagx validate-invoice invoice.pdf --json   # uses bundled KoSIT + veraPDF automatically
+```
 
 `tagx inspect` reads media, documents, e-invoices, playlists and sidecars
 through one read-only interface. The desktop apps expose the same inspection

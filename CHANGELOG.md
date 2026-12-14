@@ -11,6 +11,39 @@ jeder Entscheidung steht im jeweiligen Commit.
 Die Versionsabschnitte dokumentieren Quellstände. Veröffentlichte Builds und
 ihre Plattformen stehen unter [Releases](https://github.com/DanielMuellerIR/tag_explosion/releases).
 
+## 0.55.0 — 2026-12-14
+
+- Offizielle CLI-Auslieferung (`tagx`) auf macOS und Linux:
+  - macOS bündelt `tagx` signiert und notarisiert in `TagExplosion.app/Contents/MacOS/tagx`
+    gegen dieselben gebündelten TagLib-Bibliotheken; beim regulären Start aus
+    `/Applications` (auch nach Sparkle-Updates) richtet die App automatisch und
+    sicher ohne Rechteerhöhung einen Symlink im ersten beschreibbaren
+    Standard-PATH-Ordner (`/usr/local/bin`, `/opt/homebrew/bin` oder `~/.local/bin`)
+    ein, ohne fremde Dateien zu überschreiben. Status, Neuinstallation und
+    Entfernung sind unter „Einstellungen → Kommandozeile (tagx)“ einsehbar.
+  - Linux bündelt `usr/bin/tagx` neben `tagx-engine` im AppImage (Multi-Call
+    über den Symlink `tagx` via `ARGV0` oder explizit `--tagx`, inklusive
+    FUSE-freiem Betrieb). `Linux/install.py` verlinkt `~/.local/bin/tagx`
+    (abschaltbar mit `--no-cli`) und verifiziert die gestagte Kopie vor dem
+    atomaren Wechsel erneut; bestehende Installationen erhalten den Link nach
+    dem Update beim nächsten App-Start.
+- Verbesserungen gezielt für KI-Agenten und Skripte:
+  - Neuer Befehl `tagx capabilities --json` beschreibt Version, Plattform,
+    gebündelte Validatoren, externe Werkzeuge, Umgebungsvariablen, Exit-Codes,
+    Formate und alle 52 ausführbaren Befehlspfade maschinenlesbar.
+  - Durchgängige `--json`-Unterstützung auf allen 52 Befehlspfaden mit
+    einheitlichem Ergebnismodell (`schemaVersion: 1`, `backupCreated` aus
+    tatsächlicher Sicherung), `--dry-run` für `tagx set`, strukturiertes
+    `lookup --privacy --json`, eingebettete Release-Version aus `VERSION` und
+    begrenztes `stdin` ohne TTY-Blockade für `chapters set` / `lyrics set`.
+  - Automatische Erkennung des gebündelten KoSIT-Prüfers in `validate-xrechnung`
+    sowie von KoSIT und veraPDF in `validate-invoice` (optional überschreibbar
+    über `--bundle`/`--pdf-bundle` bzw. `TAGX_VALIDATOR_BUNDLE`/`TAGX_PDF_VALIDATOR_BUNDLE`)
+    sowie `TAGX_MEDIAINFO` als expliziter MediaInfo-Override.
+- Neue agentenorientierte CLI-Referenz in [docs/cli-agents.md](docs/cli-agents.md)
+  sowie aktualisierte Installations- und CLI-Hinweise in `README.md`,
+  `README.de.md` und `docs/linux.md`.
+
 ## 0.54.34 — 2026-12-13
 
 - Schreibgeschützte Container-Formate (`avi`, `mov`, `au`, `ogv`, `aac`) öffnen
