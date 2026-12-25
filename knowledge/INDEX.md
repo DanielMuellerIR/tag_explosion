@@ -5,9 +5,14 @@ Technische Hintergründe zu Dateiformaten, Schreibpfaden, Oberfläche und Auslie
 - [dmg-finder-layout.md](dmg-finder-layout.md) — Beim DMG-Bau: Finder-Ordner
   statt rohem AppleScript-Alias, echte GUI-Sitzung und notwendiger Laufzeittest.
 
+- [quick-look-auswahl.md](quick-look-auswahl.md) — Welche Audioformate die
+  Finder-Leertaste an die Erweiterung übergibt und wie sich ein lokaler
+  Helfer für die normale Leertaste im Versuch verhielt.
+
 - [finder-integration.md](finder-integration.md) — Bei Quick Look, Finder-Dienst
-  und Erweiterungsbuild: SwiftPM-Einstieg, native Vorschau, eingebettete
-  Stammansicht, eigene TagLib-Ladepfade und Prüfgrenzen.
+  und Erweiterungsbuild: SwiftPM-Einstieg, native Vorschau, Wiedergabe,
+  Tastenwiederholung, Ogg-Zeitbasis, Wellenform, EPUB-Leseprobe, lokales
+  Streaming mit FFmpeg, Spurauswahl, TagLib-Ladepfade und Prüfgrenzen.
 
 - [ebook-performance.md](ebook-performance.md) — Bei gemeinsamen EPUB-/Calibre-
   Zugriffen: geteilte OPF, einmaliger Metadatenersatz, komprimierte ZIP-Kopie,

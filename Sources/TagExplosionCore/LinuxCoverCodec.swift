@@ -5,7 +5,9 @@ import Foundation
 /// und alle Dateischreibwege werden weiterhin vom gemeinsamen Core ausgeführt.
 enum LinuxCoverCodec {
     static var executable: String? {
-        try? ExternalToolRunner.locateTool(candidates: ["magick", "convert", "/usr/bin/convert"], name: "ImageMagick")
+        try? ExternalToolRunner.locateTool(
+            candidates: ["magick", "convert", "/usr/bin/magick", "/usr/bin/convert"],
+            name: "ImageMagick")
     }
 
     static func convert(_ data: Data, maxPixelSize: Int?, format: CoverTools.OutputFormat, quality: Double, cancellation: ExternalToolRunner.Cancellation? = nil) throws -> Data {

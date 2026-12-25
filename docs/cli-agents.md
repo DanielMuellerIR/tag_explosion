@@ -123,7 +123,7 @@ Use `tagx capabilities --json` as the authoritative runtime catalog. Summary of 
 | `tagx invoice <file...> --json` | Read-only e-invoice fields (EN 16931 BT/BG terms) + basic checks | `--strict` exits `3` on warnings |
 | `tagx validate-invoice <file...> --json` | Full local offline validation: KoSIT (XML) + veraPDF (PDF/A & embedding) | Auto-discovers bundled validators; optional `--bundle`, `--pdf-bundle` |
 | `tagx validate-xrechnung <file...> --json` | Local KoSIT XML validation (preserves XML-only contract even for PDFs in `--format common`) | Auto-discovers bundled KoSIT validator; optional `--bundle`, `--format legacy\|common` |
-| `tagx check <path...> --json` | Album/folder consistency audit (covers, track gaps, artist/year mismatches) | `--fail-on error\|warning\|info` (exit `4`), `--only <codes>` |
+| `tagx check <path...> --json` | Album/folder consistency audit (covers, track gaps, artist/year mismatches) | `--fail-on warning\|hint` (exit `4`), `--only <codes>` |
 | `tagx history list <file> --json` | Recorded trash backup versions (1 = newest) | Works even if original file was deleted |
 | `tagx history diff <file> --json` | Metadata differences against a recorded backup version | `--version N` (default `1`) |
 

@@ -39,6 +39,59 @@ def unpack_sources(archive, destination):
     return roots[0]
 
 
+# FFmpeg ist ausschließlich ein separat installiertes CLI-Werkzeug. Auch
+# indirekte Links aus mitgelieferten Frameworks oder Helfern zurückweisen.
+DECODER_NAME = re.compile(
+    r"^(?:ffmpeg|ffprobe|ffplay|lib(?:avcodec|avdevice|avfilter|avformat|avutil|postproc|swresample|swscale))"
+    r"(?:[.\-_0-9].*)?$", re.IGNORECASE)
+
+
+def verify_preview_dependencies(app):
+    root = app.resolve(strict=True)
+    binaries = []
+    for path in app.rglob("*"):
+        if DECODER_NAME.fullmatch(path.name):
+            raise core.ComplianceError("FFmpeg-Bestandteil im App-Bundle: " + str(path.relative_to(app)))
+        if path.is_symlink():
+            # Frameworks enthalten reguläre Aliasse. Ihr Ziel muss selbst
+            # Teil der Prüfung sein, auch bei mehrstufigen Verweisen.
+            try:
+                target = Path(os.readlink(path))
+                path.resolve(strict=True).relative_to(root)
+            except (OSError, RuntimeError, ValueError) as error:
+                raise core.ComplianceError("Ungültiger Bundle-Verweis: " + str(path.relative_to(app))) from error
+            if any(DECODER_NAME.fullmatch(part) for part in target.parts):
+                raise core.ComplianceError("FFmpeg-Verweis im App-Bundle: " + str(path.relative_to(app)))
+            continue
+        if not path.is_file():
+            continue
+        with path.open("rb") as stream:
+            header = stream.read(8)
+        # Mach-O (beide Bytefolgen) und Universal Binaries. Java-Klassen
+        # beginnen ebenfalls mit CAFEBABE, tragen danach aber die JVM-Version.
+        if len(header) < 8:
+            continue
+        magic = header[:4].hex()
+        if magic in ("cafebabe", "cafebabf", "bebafeca", "bfbafeca"):
+            order = "big" if magic.startswith("ca") else "little"
+            if not 0 < int.from_bytes(header[4:], order) <= 32:
+                continue
+        elif magic not in ("feedface", "feedfacf", "cefaedfe", "cffaedfe"):
+            continue
+        binaries.append(path)
+    if not binaries:
+        raise core.ComplianceError("Keine Mach-O-Dateien für die FFmpeg-Prüfung gefunden")
+    for start in range(0, len(binaries), 48):
+        output = subprocess.check_output(
+            ["/usr/bin/otool", "-arch", "all", "-L", *binaries[start:start + 48]], text=True)
+        for line in output.splitlines():
+            if line.startswith("\t"):
+                dependency = line.strip().split(" (compatibility version", 1)[0]
+                if any(DECODER_NAME.fullmatch(part) for part in PurePosixPath(dependency).parts):
+                    raise core.ComplianceError("FFmpeg-Verknüpfung im App-Bundle: " + dependency)
+    return len(binaries)
+
+
 def verify_app(app, artifacts, version):
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?", version):
         raise core.ComplianceError("Ungültige Releaseversion")
@@ -57,6 +110,7 @@ def verify_app(app, artifacts, version):
     if not cli.is_file() or cli.is_symlink() or not os.access(cli, os.X_OK):
         raise core.ComplianceError("Ausführbare CLI Contents/MacOS/tagx fehlt im App-Bundle")
     result = {"version": version, "status": "passed", "cli": {"file": "Contents/MacOS/tagx", "sha256": core.digest(cli)}, "sources": {}}
+    result["preview_checked_mach_o"] = verify_preview_dependencies(app)
     with tempfile.TemporaryDirectory(prefix="tagx-release-sources-") as temporary:
         for label, verifier, bundle, suffix in [
             ("xml", core, "XRechnungValidator", "validation-sources"),

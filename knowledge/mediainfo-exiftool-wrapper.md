@@ -73,6 +73,12 @@
   Normale produktive Aufrufe haben weiterhin kein pauschales Zeitlimit.
 - Byte-Dekodierung liegt in `ExternalToolText`; Prozessrunner und andere
   Backends benötigen dadurch keine MediaInfo-Parserlogik.
+- **Linux-Engine: Pfadänderungen über einen Prozessneustart prüfen.** Unter
+  Swift 6.2.1 konnte ein direkt nach `UserDefaults.set` beendeter Prozess den
+  MediaInfo-Pfad verlieren. `AppPreferences` prüft deshalb den Rückgabewert
+  von `synchronize()`. Zum Nachweis den Pfad setzen beziehungsweise
+  zurücksetzen und das Ergebnis jeweils aus einer neu gestarteten IPC-Engine
+  lesen.
 
 ### Messung 2026-09-05
 

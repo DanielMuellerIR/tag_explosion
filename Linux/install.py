@@ -3,10 +3,13 @@
 import argparse
 import base64
 import errno
+import grp
 import hashlib
 import json
 import os
 from pathlib import Path
+import pwd
+import shlex
 import shutil
 import stat
 import subprocess
@@ -58,44 +61,213 @@ def atomic_copy(source, destination):
             path.unlink(missing_ok=True)
 
 
-def open_trusted_dir_chain(path, create_missing_under=None):
+def _nss_uses_only_local_accounts():
+    """Prüft, ob /etc/nsswitch.conf für passwd/group nur lokale Quellen zulässt."""
+    nsswitch = Path('/etc/nsswitch.conf')
+    if not nsswitch.exists():
+        return True
+    try:
+        content = nsswitch.read_text(encoding='utf-8', errors='replace')
+    except OSError:
+        return False
+    allowed = {'files', 'systemd'}
+    for raw_line in content.splitlines():
+        line = raw_line.split('#', 1)[0].strip()
+        if ':' not in line:
+            continue
+        database, rest = line.split(':', 1)
+        if database.strip() not in ('passwd', 'group'):
+            continue
+        cleaned = []
+        in_bracket = False
+        for ch in rest:
+            if ch == '[':
+                in_bracket = True
+            elif ch == ']':
+                in_bracket = False
+            elif not in_bracket:
+                cleaned.append(ch)
+        services = ''.join(cleaned).split()
+        if not services or any(service not in allowed for service in services):
+            return False
+    return True
+
+
+def _has_posix_access_acl(fd):
+    """Liefert True, wenn eine erweiterte POSIX-Access-ACL vorliegt oder der Status unklar ist."""
+    if not hasattr(os, 'getxattr'):
+        return True
+    try:
+        os.getxattr(fd, 'system.posix_acl_access')
+        return True
+    except OSError as exc:
+        if exc.errno in (errno.ENODATA, errno.EOPNOTSUPP):
+            return False
+        return True
+
+
+def is_local_private_user_group(fd, gid, euid):
+    """Erlaubt 0775 nur für nachweislich lokale Einzelbenutzer-Privatgruppen ohne Access-ACL (Linux)."""
+    if not sys.platform.startswith('linux'):
+        return False
+    if gid != os.getegid():
+        return False
+    if not _nss_uses_only_local_accounts():
+        return False
+    try:
+        user = pwd.getpwuid(euid)
+        group = grp.getgrgid(gid)
+    except KeyError:
+        return False
+    if user.pw_gid != gid or group.gr_name != user.pw_name:
+        return False
+    # Alle Gruppeneinträge mit derselben GID prüfen (nicht nur den ersten Treffer von getgrgid).
+    matching_groups = [entry for entry in grp.getgrall() if entry.gr_gid == gid]
+    if not matching_groups:
+        return False
+    for entry in matching_groups:
+        if entry.gr_name != user.pw_name:
+            return False
+        if any(member != user.pw_name for member in entry.gr_mem):
+            return False
+    if any(entry.pw_gid == gid and entry.pw_uid != euid for entry in pwd.getpwall()):
+        return False
+    return not _has_posix_access_acl(fd)
+
+
+def _raw_home_path():
+    raw = os.environ.get('HOME')
+    if raw:
+        return Path(raw)
+    return Path.home()
+
+
+def _trusted_system_symlink_prefixes():
+    """Akzeptiert ausschließlich bekannte, root-kontrollierte System-Symlinks als Präfix."""
+    if sys.platform == 'darwin':
+        candidates = (('/var', '/private/var'), ('/tmp', '/private/tmp'), ('/etc', '/private/etc'))
+    else:
+        candidates = (('/home', '/var/home'), ('/var/run', '/run'))
+    verified = []
+    for link_prefix, expected_target in candidates:
+        try:
+            link_st = os.lstat(link_prefix)
+            if not stat.S_ISLNK(link_st.st_mode) or link_st.st_uid != 0:
+                continue
+            parent_st = os.lstat(os.path.dirname(link_prefix))
+            if parent_st.st_uid != 0 or (parent_st.st_mode & 0o022):
+                continue
+            if os.path.realpath(link_prefix) == expected_target:
+                verified.append((Path(link_prefix), Path(expected_target)))
+        except OSError:
+            continue
+    return verified
+
+
+def normalize_trusted_path(raw_path):
+    """Lehnt relative Pfade und `..` ab und löst nur HOME oder bekannte Systempräfixe auf."""
+    raw_text = os.fspath(raw_path)
+    if not raw_text.startswith('/'):
+        raise ValueError('Pfad muss absolut sein: ' + raw_text)
+    raw_parts = Path(raw_text).parts
+    if '..' in raw_parts:
+        raise ValueError('Pfad darf keine `..`-Komponenten enthalten: ' + raw_text)
+    clean = Path(*[p for p in raw_parts if p != '.'])
+
+    raw_home = _raw_home_path()
+    if raw_home.is_absolute() and '..' not in raw_home.parts:
+        clean_home = Path(*[p for p in raw_home.parts if p != '.'])
+        if clean == clean_home or clean_home in clean.parents:
+            canonical_home = Path(os.path.realpath(clean_home))
+            return canonical_home / clean.relative_to(clean_home)
+
+    for prefix, target in _trusted_system_symlink_prefixes():
+        if clean == prefix or prefix in clean.parents:
+            return target / clean.relative_to(prefix)
+    return clean
+
+
+def resolve_xdg_config_root():
+    """Verwendet XDG_CONFIG_HOME laut XDG-Spezifikation nur, wenn nicht leer und absolut."""
+    raw_xdg = os.environ.get('XDG_CONFIG_HOME', '')
+    if raw_xdg and raw_xdg.startswith('/'):
+        # Absoluter XDG-Pfad mit `..` wird explizit abgelehnt statt still auf ~/.config auszuweichen.
+        return normalize_trusted_path(raw_xdg)
+    return normalize_trusted_path(_raw_home_path() / '.config')
+
+
+def check_trusted_dir_stat(fd, st, current, euid, *, is_leaf):
+    """Prüft Eigentümer und Schreibrechte einer mit O_NOFOLLOW geöffneten Verzeichniskomponente."""
+    if is_leaf:
+        if st.st_uid != euid:
+            raise ValueError('Verzeichnis gehört einem anderen Benutzer: ' + str(current))
+    elif st.st_uid not in (euid, 0):
+        raise ValueError('Verzeichnis gehört fremdem Benutzer: ' + str(current))
+
+    is_sticky_root = (not is_leaf) and st.st_uid == 0 and bool(st.st_mode & 0o1000)
+    if st.st_mode & 0o002:
+        if not is_sticky_root:
+            raise ValueError(
+                f'Verzeichnis ist unsicher weltbeschreibbar: {current} '
+                f'(Berechtigungen einschränken mit: chmod go-w -- {shlex.quote(str(current))})'
+            )
+    if st.st_mode & 0o020:
+        if is_sticky_root:
+            return
+        if st.st_uid == euid and is_local_private_user_group(fd, st.st_gid, euid):
+            return
+        raise ValueError(
+            f'Verzeichnis ist unsicher gruppenbeschreibbar: {current} '
+            f'(Berechtigungen einschränken mit: chmod go-w -- {shlex.quote(str(current))})'
+        )
+
+
+def open_trusted_dir_chain(path, *, create_under_owned_parent=False):
     """Öffnet eine Verzeichniskette ab `/` komponentenweise ohne Symlink-Verfolgung."""
-    resolved_base = None
-    if create_missing_under is not None:
-        resolved_base = Path(os.path.realpath(create_missing_under))
-    target = Path(os.path.normpath(str(path)))
-    if not target.is_absolute():
-        raise ValueError('Pfad muss absolut sein: ' + str(path))
+    target = Path(path)
+    if not target.is_absolute() or '..' in target.parts:
+        raise ValueError('Pfad muss absolut und ohne `..` sein: ' + str(path))
+    parts = [p for p in target.parts[1:] if p and p != '.']
+    if not parts:
+        raise ValueError('Zielpfad darf nicht das Wurzelverzeichnis sein: ' + str(path))
     euid = os.geteuid()
     fd = os.open('/', os.O_RDONLY | os.O_DIRECTORY)
     current = Path('/')
     try:
-        for part in target.parts[1:]:
+        parent_st = os.fstat(fd)
+        for index, part in enumerate(parts):
             current = current / part
-            can_create = (
-                resolved_base is not None
-                and (current == resolved_base or resolved_base in current.parents)
-            )
+            is_leaf = (index == len(parts) - 1)
             try:
                 next_fd = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
             except FileNotFoundError:
-                if not can_create:
+                if not (create_under_owned_parent and parent_st.st_uid == euid):
                     raise
                 os.mkdir(part, 0o755, dir_fd=fd)
                 next_fd = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
             except NotADirectoryError:
+                try:
+                    entry_st = os.lstat(part, dir_fd=fd)
+                    if stat.S_ISLNK(entry_st.st_mode):
+                        raise ValueError(
+                            f'Pfadkomponente darf kein Symlink sein: {current} '
+                            '(bitte den direkten Zielpfad ohne Symlinks angeben)'
+                        )
+                except OSError:
+                    pass
                 raise ValueError('Pfadkomponente ist kein Verzeichnis: ' + str(current))
             except OSError as exc:
                 if exc.errno == errno.ELOOP:
-                    raise ValueError('Pfadkomponente darf kein Symlink sein: ' + str(current))
+                    raise ValueError(
+                        f'Pfadkomponente darf kein Symlink sein: {current} '
+                        '(bitte den direkten Zielpfad ohne Symlinks angeben)'
+                    )
                 raise
             os.close(fd)
             fd = next_fd
             st = os.fstat(fd)
-            if st.st_uid not in (euid, 0):
-                raise ValueError('Verzeichnis gehört fremdem Benutzer: ' + str(current))
-            if (st.st_mode & 0o002) and not (st.st_mode & 0o1000):
-                raise ValueError('Verzeichnis ist unsicher weltbeschreibbar: ' + str(current))
+            check_trusted_dir_stat(fd, st, current, euid, is_leaf=is_leaf)
+            parent_st = st
         return fd
     except BaseException:
         os.close(fd)
@@ -104,13 +276,9 @@ def open_trusted_dir_chain(path, create_missing_under=None):
 
 def save_cli_link_preference(mode):
     """Speichert die CLI-Link-Entscheidung persistent für künftige GUI-Starts."""
-    config_root = Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home() / '.config'))).expanduser().absolute()
-    config_dir = config_root / 'tag-explosion'
-    dirfd = open_trusted_dir_chain(config_dir, create_missing_under=config_root.parent)
+    config_dir = resolve_xdg_config_root() / 'tag-explosion'
+    dirfd = open_trusted_dir_chain(config_dir, create_under_owned_parent=True)
     try:
-        st = os.fstat(dirfd)
-        if st.st_uid != os.geteuid():
-            return
         temp_name = f'.cli-link-{os.getpid()}.json'
         fd = os.open(temp_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dirfd)
         try:
@@ -125,13 +293,9 @@ def save_cli_link_preference(mode):
 
 def install_cli_link(appimage_path):
     """Legt ~/.local/bin/tagx exklusiv an, ohne abweichende Einträge zu überschreiben."""
-    home = Path(os.path.realpath(Path.home()))
-    bin_dir = home / '.local/bin'
-    dirfd = open_trusted_dir_chain(bin_dir, create_missing_under=home)
+    bin_dir = normalize_trusted_path(_raw_home_path() / '.local/bin')
+    dirfd = open_trusted_dir_chain(bin_dir, create_under_owned_parent=True)
     try:
-        st = os.fstat(dirfd)
-        if st.st_uid != os.geteuid() or (st.st_mode & 0o022):
-            raise ValueError('CLI-Zielverzeichnis hat unsichere Berechtigungen: ' + str(bin_dir))
         target = str(appimage_path)
         link_path = bin_dir / 'tagx'
         try:
@@ -162,40 +326,35 @@ def main():
         header = source.read(11)
     if header[:4] != b'\x7fELF' or header[8:11] != b'AI\x02':
         raise ValueError('Kein AppImage vom Typ 2')
-    raw_dest = args.destination.expanduser().absolute()
-    if raw_dest.is_symlink():
-        raise ValueError('Installationsverzeichnis darf kein Dateiverweis sein')
-    # Elternkette des Zielordners prüfen und sichere Benutzerrechte sicherstellen.
-    dest_parent = Path(os.path.realpath(raw_dest.parent)) if raw_dest.parent.exists() else Path(os.path.realpath(Path.home()))
-    dest_dir = Path(os.path.realpath(raw_dest.parent)) / raw_dest.name if raw_dest.parent.exists() else raw_dest
-    dest_fd = open_trusted_dir_chain(dest_dir, create_missing_under=dest_parent)
+    raw_arg = os.path.expanduser(os.fspath(args.destination))
+    if '..' in Path(raw_arg).parts:
+        raise ValueError('Installationsverzeichnis darf keine `..`-Komponenten enthalten')
+    raw_dest = Path(raw_arg) if Path(raw_arg).is_absolute() else (Path.cwd() / raw_arg)
+    # Elternkette des Zielordners komponentenweise prüfen und sichere Benutzerrechte sicherstellen.
+    dest_dir = normalize_trusted_path(raw_dest)
+    dest_fd = open_trusted_dir_chain(dest_dir, create_under_owned_parent=True)
     try:
         dest_st = os.fstat(dest_fd)
-        if dest_st.st_uid != os.geteuid():
-            raise ValueError('Installationsverzeichnis gehört einem anderen Benutzer')
-        if dest_st.st_mode & 0o022:
-            raise ValueError('Installationsverzeichnis darf nicht für Gruppe oder andere beschreibbar sein')
+        directory = dest_dir
+        current = directory / 'TagExplosion.AppImage'
+        own_file(current)
+        previous = directory / 'TagExplosion.previous.AppImage'
+        own_file(previous)
+        # Erst die geprüfte neue Datei vollständig vorbereiten und die Kopie vor dem
+        # atomaren Wechsel nochmals verifizieren (schließt TOCTOU-Fenster).
+        with tempfile.TemporaryDirectory(prefix='.tagx-install-', dir=directory) as temporary:
+            candidate = Path(temporary) / 'TagExplosion.AppImage'
+            atomic_copy(image, candidate)
+            verify(candidate, signature)
+            if current.exists():
+                atomic_copy(current, previous)
+            check_st = os.lstat(directory)
+            if (check_st.st_dev, check_st.st_ino) != (dest_st.st_dev, dest_st.st_ino):
+                raise ValueError('Installationsverzeichnis wurde während der Installation verändert')
+            os.replace(candidate, current)
+        os.fsync(dest_fd)
     finally:
         os.close(dest_fd)
-    directory = dest_dir
-    current = directory / 'TagExplosion.AppImage'
-    own_file(current)
-    previous = directory / 'TagExplosion.previous.AppImage'
-    own_file(previous)
-    # Erst die geprüfte neue Datei vollständig vorbereiten und die Kopie vor dem
-    # atomaren Wechsel nochmals verifizieren (schließt TOCTOU-Fenster).
-    with tempfile.TemporaryDirectory(prefix='.tagx-install-', dir=directory) as temporary:
-        candidate = Path(temporary) / 'TagExplosion.AppImage'
-        atomic_copy(image, candidate)
-        verify(candidate, signature)
-        if current.exists():
-            atomic_copy(current, previous)
-        os.replace(candidate, current)
-    descriptor = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
-        os.fsync(descriptor)
-    finally:
-        os.close(descriptor)
     if not args.no_desktop:
         data = Path(os.environ.get('XDG_DATA_HOME', str(Path.home() / '.local/share')))
         applications = data / 'applications'
@@ -218,11 +377,11 @@ def main():
     if args.no_cli:
         save_cli_link_preference('disabled')
     else:
-        save_cli_link_preference('enabled')
         link_path, link_state = install_cli_link(current)
         if link_state == 'conflict':
             print(f'Hinweis: {link_path} gehört nicht zu Tag Explosion und blieb unverändert.', file=sys.stderr)
         else:
+            save_cli_link_preference('enabled')
             print('CLI-Link: ' + str(link_path) + ' -> ' + str(current))
     print('Installiert: ' + str(current))
     print('Vorige Version, falls vorhanden: ' + str(previous))

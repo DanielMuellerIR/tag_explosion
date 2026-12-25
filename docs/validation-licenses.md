@@ -196,6 +196,16 @@ Der Build führt dies vor Signierung aus; `release.sh` wiederholt es gegen das
 schreibgeschützt eingehängte, notariserte DMG einschließlich App-Signatur,
 Gatekeeper und Stapler-Tickets. Nur eigene Mounts werden gelöst.
 
+Seit 0.61.0 kontrolliert derselbe Prüfer auch die
+[Grenze zur optionalen FFmpeg-Installation](../THIRD-PARTY-NOTICES.md#optionale-medienvorschau-und-ffmpeg).
+Er weist FFmpeg-Programme, zugehörige Bibliotheksnamen und entsprechende
+dynamische Verknüpfungen im App-Bundle zurück. Symbolische Links dürfen
+nur auf vorhandene Ziele innerhalb des Bundles verweisen. Die Prüfung
+erfasst auch FFmpeg-Namen im Verweisziel. Der Bericht enthält die Zahl
+der geprüften Mach-O-Dateien in `preview_checked_mach_o`. Für das Prüfen
+ist `otool` erforderlich. Die Auslieferung benötigt weiterhin genau ein
+DMG und die beiden versionsgleichen Quellen-ZIPs für die Validatoren.
+
 Der Appcast-Workflow prüft am tatsächlichen Release-Tag dieselben DMG-/Quellen-
 Artefakte, bevor er einen Feed erzeugt. Diese lokale Implementierung bestätigt
 noch keinen tatsächlich veröffentlichten Feed oder durchgeführten Sparkle-

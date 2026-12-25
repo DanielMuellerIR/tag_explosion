@@ -21,7 +21,12 @@ with tempfile.TemporaryDirectory(prefix='tagx-installer-') as temporary:
     fake_home.mkdir()
     destination = work / 'installation with spaces'
     data = work / 'data'
-    environment = dict(os.environ, HOME=str(fake_home), XDG_DATA_HOME=str(data))
+    environment = dict(
+        os.environ,
+        HOME=str(fake_home),
+        XDG_DATA_HOME=str(data),
+        XDG_CONFIG_HOME=str(fake_home / '.config'),
+    )
     def install(source=image, target=destination, success=True, extra_args=()):
         result = subprocess.run(['python3', str(root / 'Linux/install.py'), str(source), '--signature', str(signature), '--destination', str(target), *extra_args], env=environment, capture_output=True, text=True)
         assert (result.returncode == 0) == success, result.stdout + result.stderr

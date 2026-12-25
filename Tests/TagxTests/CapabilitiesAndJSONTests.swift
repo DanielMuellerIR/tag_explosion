@@ -1,9 +1,11 @@
 // CLI-Regressionen für Selbstbeschreibung (`capabilities`), eingebettete Version,
 // durchgängiges `--json`, `set --dry-run`, MediaInfo-/Validator-Overrides und stdin-Grenzen.
+import ArgumentParser
 import Foundation
 import TagExplosionCore
 import TagExplosionTestSupport
 import Testing
+@testable import tagx
 
 @Suite("tagx capabilities und JSON-Vertrag", .serialized)
 struct CapabilitiesAndJSONTests {
@@ -72,14 +74,41 @@ struct CapabilitiesAndJSONTests {
         #expect(result.stdout.trimmingCharacters(in: .whitespacesAndNewlines) == Self.repoVersion)
     }
 
-    @Test("capabilities --json listet alle 52 Befehlspfade und jeder kennt --json")
+    private static func executableCommandPaths(
+        from subcommands: [ParsableCommand.Type],
+        prefix: [String] = []
+    ) -> [[String]] {
+        var paths: [[String]] = []
+        for command in subcommands {
+            let name = command._commandName
+            let path = prefix + [name]
+            let children = command.configuration.subcommands
+            if children.isEmpty {
+                paths.append(path)
+            } else {
+                paths.append(contentsOf: executableCommandPaths(from: children, prefix: path))
+            }
+        }
+        return paths
+    }
+
+    @Test("capabilities --json deckt dynamisch alle registrierten Tagx-Befehlspfade ab und jeder kennt --json")
     func capabilitiesCoversEveryCommandWithJSON() throws {
+        let registeredPaths = Self.executableCommandPaths(from: Tagx.configuration.subcommands)
+        let catalogPaths = Capabilities.commandCatalog().map(\.path)
+        // Duplikate und vergessene/umbenannte Unterbefehle direkt gegen Tagx.configuration prüfen.
+        #expect(Swift.Set(registeredPaths).count == registeredPaths.count)
+        #expect(Swift.Set(catalogPaths).count == catalogPaths.count)
+        #expect(Swift.Set(catalogPaths) == Swift.Set(registeredPaths))
+
         let result = try runTagx(arguments: ["capabilities", "--json"])
         #expect(result.status == 0, Comment(rawValue: result.stderr))
         let payload = try JSONDecoder().decode(CapabilitiesPayload.self, from: Data(result.stdout.utf8))
         #expect(payload.schemaVersion == 1)
         #expect(payload.version == Self.repoVersion)
-        #expect(payload.commands.count == 52)
+        let payloadPaths = payload.commands.map(\.path)
+        #expect(payloadPaths.count == registeredPaths.count)
+        #expect(Swift.Set(payloadPaths) == Swift.Set(registeredPaths))
 
         for command in payload.commands {
             #expect(command.json == true, Comment(rawValue: "\(command.path.joined(separator: " ")) muss json=true tragen"))
@@ -232,6 +261,9 @@ struct CapabilitiesAndJSONTests {
             try JSONSerialization.jsonObject(with: Data(caps.stdout.utf8)) as? [String: Any])
         let validators = try #require(capsObj["validators"] as? [String: Any])
         #expect(validators["kositAvailable"] as? Bool == false)
+        // Ohne vorhandenes Geschwisterverzeichnis PDFValidator muss pdfSource "unavailable" sein.
+        #expect(validators["pdfAvailable"] as? Bool == false)
+        #expect(validators["pdfSource"] as? String == "unavailable")
     }
 
     @Test("set --dry-run lehnt nicht speicherbare Tracker-Felder bereits in der Vorschau ab",

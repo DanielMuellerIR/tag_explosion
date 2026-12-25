@@ -57,6 +57,13 @@ final class WindowSessions {
     /// Legt ein neues Fenster an. `false` = der Start ist fehlgeschlagen.
     /// Für Tests ersetzbar.
     var makeWindow: @MainActor () -> Bool = WindowSessions.reopenApplication
+    func installEditorOpener(_ open: @escaping @MainActor () -> Void) {
+        makeWindow = {
+            open()
+            return true
+        }
+    }
+
     /// Frist, nach der ein angefordertes, aber nie angemeldetes Fenster als
     /// ausgeblieben gilt. Für Tests verkürzbar.
     var windowRequestTimeout: Duration = .seconds(5)
@@ -218,11 +225,7 @@ final class WindowSessions {
         openInModel(model, urls)
     }
 
-    /// Der AppKit-Weg zu einem neuen Fenster: Ein Reopen auf das eigene Bundle
-    /// wirkt wie ein Klick aufs Dock-Symbol, und SwiftUI legt daraufhin ein
-    /// Fenster der `WindowGroup` an. Einen direkten Aufruf gibt es hier nicht —
-    /// SwiftUIs `openWindow` lebt in der View-Umgebung, und genau die fehlt,
-    /// wenn kein Fenster mehr offen ist.
+    /// Starthilfe bis SwiftUI den Fensteröffner aus dem Ablage-Menü liefert.
     static func reopenApplication() -> Bool {
         NSWorkspace.shared.open(Bundle.main.bundleURL)
     }

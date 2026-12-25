@@ -601,6 +601,16 @@
         }
       }
     },
+    "Alle Tags": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All tags"
+          }
+        }
+      }
+    },
     "Alle Tags (inkl. Cover) der Auswahl in eine JSON-Datei schreiben": {
       "localizations": {
         "en": {
@@ -1101,6 +1111,16 @@
         }
       }
     },
+    "Bilder: %lld · %@ · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Images: %lld · %@ · %@"
+          }
+        }
+      }
+    },
     "Bildformat nicht lesbar": {
       "localizations": {
         "en": {
@@ -1147,6 +1167,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Current"
+          }
+        }
+      }
+    },
+    "Bitrate": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bit rate"
           }
         }
       }
@@ -1647,6 +1677,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Search files"
+          }
+        }
+      }
+    },
+    "Dateigröße": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File size"
           }
         }
       }
@@ -3091,6 +3131,16 @@
         }
       }
     },
+    "Gelesen von %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Narrated by %@"
+          }
+        }
+      }
+    },
     "Gespeicherten Stand neu einlesen (⌘S)": {
       "localizations": {
         "en": {
@@ -4141,6 +4191,16 @@
         }
       }
     },
+    "Mitwirkende: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contributors: %@"
+          }
+        }
+      }
+    },
     "Konflikt": {
       "localizations": {
         "en": {
@@ -4501,12 +4561,42 @@
         }
       }
     },
+    "MediaInfo wird geladen …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading MediaInfo…"
+          }
+        }
+      }
+    },
     "MediaInfo-Spuren": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "MediaInfo streams"
+          }
+        }
+      }
+    },
+    "Metadaten werden gelesen …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reading metadata…"
+          }
+        }
+      }
+    },
+    "Metadatenvorschau": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Metadata Preview"
           }
         }
       }
@@ -6451,6 +6541,16 @@
         }
       }
     },
+    "Titelnummer": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Track"
+          }
+        }
+      }
+    },
     "Token erstellen": {
       "localizations": {
         "en": {
@@ -6981,6 +7081,16 @@
         }
       }
     },
+    "Vorschau nicht verfügbar": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preview unavailable"
+          }
+        }
+      }
+    },
     "Vorschau wird berechnet …": {
       "localizations": {
         "en": {
@@ -6997,6 +7107,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "WebVTT header"
+          }
+        }
+      }
+    },
+    "Weiter": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next"
           }
         }
       }
@@ -7247,6 +7367,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Assignment"
+          }
+        }
+      }
+    },
+    "Zurück": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Previous"
           }
         }
       }
@@ -10757,6 +10887,396 @@
           "stringUnit": {
             "state": "translated",
             "value": "Check again"
+          }
+        }
+      }
+    },
+    "Anmeldeobjekte öffnen …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Login Items…"
+          }
+        }
+      }
+    },
+    "Bedienungshilfen öffnen …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Accessibility…"
+          }
+        }
+      }
+    },
+    "Der Helfer startet bei der Anmeldung und benötigt Zugriff auf die Bedienungshilfen. Er prüft die Auswahl im Finder und speichert keine Tasteneingaben.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The helper starts at login and needs Accessibility access. It checks the Finder selection and does not store keystrokes."
+          }
+        }
+      }
+    },
+    "Erlauben Sie „Tag Explosion Finder“ den Zugriff unter Datenschutz & Sicherheit → Bedienungshilfen.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow Tag Explosion Finder under Privacy & Security → Accessibility."
+          }
+        }
+      }
+    },
+    "Finder": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finder"
+          }
+        }
+      }
+    },
+    "Finder-Vorschau aktiv": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finder preview is active"
+          }
+        }
+      }
+    },
+    "Leertaste für Audio und Video übernehmen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use Space for audio and video"
+          }
+        }
+      }
+    },
+    "Pause": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pause"
+          }
+        }
+      }
+    },
+    "Video nicht abspielbar": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to play video"
+          }
+        }
+      }
+    },
+    "Warte auf den Finder-Helfer …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for the Finder helper…"
+          }
+        }
+      }
+    },
+    "Wiedergabe": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Play"
+          }
+        }
+      }
+    },
+    "Weniger": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Less"
+          }
+        }
+      }
+    },
+    "Details": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Details"
+          }
+        }
+      }
+    },
+    "Informationen schließen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close information"
+          }
+        }
+      }
+    },
+    "Auflösung": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resolution"
+          }
+        }
+      }
+    },
+    "Audiobitrate": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio bit rate"
+          }
+        }
+      }
+    },
+    "Abtastrate": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sample rate"
+          }
+        }
+      }
+    },
+    "Wiedergabe oder Pause": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Play or pause"
+          }
+        }
+      }
+    },
+    "Wiedergabeposition": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Playback position"
+          }
+        }
+      }
+    },
+    "Lautstärke": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volume"
+          }
+        }
+      }
+    },
+    "Ausgeklappt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expanded"
+          }
+        }
+      }
+    },
+    "Eingeklappt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collapsed"
+          }
+        }
+      }
+    },
+    "Standardgröße": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default size"
+          }
+        }
+      }
+    },
+    "Standardgröße (⌘0)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default size (⌘0)"
+          }
+        }
+      }
+    },
+    "Audio nicht abspielbar": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to play audio"
+          }
+        }
+      }
+    },
+    "10 Sekunden zurück": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back 10 seconds"
+          }
+        }
+      }
+    },
+    "10 Sekunden vor": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forward 10 seconds"
+          }
+        }
+      }
+    },
+    "Leseprobe": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reading sample"
+          }
+        }
+      }
+    },
+    "Inhaltsverzeichnis": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Table of contents"
+          }
+        }
+      }
+    },
+    "Buchanfang": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beginning of book"
+          }
+        }
+      }
+    },
+    "Keine Textprobe verfügbar": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No text sample available"
+          }
+        }
+      }
+    },
+    "Tempo": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speed"
+          }
+        }
+      }
+    },
+    "Vorheriges Kapitel": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Previous chapter"
+          }
+        }
+      }
+    },
+    "Nächstes Kapitel": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next chapter"
+          }
+        }
+      }
+    },
+    "Restzeit": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Time remaining"
+          }
+        }
+      }
+    },
+    "Tonspur": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio Track"
+          }
+        }
+      }
+    },
+    "Tonspur und Untertitel": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio Track and Subtitles"
+          }
+        }
+      }
+    },
+    "Aus": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Off"
+          }
+        }
+      }
+    },
+    "Für diese Vorschau werden ffmpeg und ffprobe benötigt.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This preview requires ffmpeg and ffprobe."
           }
         }
       }

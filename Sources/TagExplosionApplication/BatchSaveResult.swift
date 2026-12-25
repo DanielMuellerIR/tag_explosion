@@ -19,8 +19,8 @@ public struct BatchSaveResult: Identifiable {
     public var reason = ""
 }
 
-/// Erfolgreicher Container-Austausch lässt sich bei einem Sidecar-Fehler
-/// nicht zurückrollen. Die Meldung nennt deshalb die bereits geschriebenen Ziele.
+/// Bei einem Sidecar-Fehler bleiben vorherige Änderungen bestehen.
+/// `completed` nennt die Dateinamen in Schreibreihenfolge.
 public struct PartialSaveError: LocalizedError {
     public init(completed: [String], underlying: Error) {
         self.completed = completed; self.underlying = underlying

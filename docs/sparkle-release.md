@@ -96,6 +96,10 @@ projekteigene Schlüssel existiert bereits — es gibt also auch nichts zu spare
 3. Ein GitHub Release als Entwurf anlegen, genau ein DMG **und beide** passenden
    Quellenpakete `TagExplosion-<version>-validation-sources.zip` und
    `TagExplosion-<version>-pdf-validation-sources.zip` aus `dist/` anhängen.
+   Zusätzlich das zur portablen TagLib passende Originalarchiv
+   aus [den Lizenzhinweisen](../THIRD-PARTY-NOTICES.md) herunterladen,
+   seine SHA-256 gegen die Formel der gepinnten Homebrew-Flasche prüfen und
+   neben dem DMG hochladen. Bei einem Versionswechsel die Angaben erneuern.
    Die Quellen müssen für Empfänger dieses Binärstands zugänglich bleiben. Release Notes eintragen
    und erst danach veröffentlichen. `release.sh` prüft zuvor das tatsächliche
    DMG-Bundle gegen die portabel entpackten ZIPs; Erfolg erfordert passende

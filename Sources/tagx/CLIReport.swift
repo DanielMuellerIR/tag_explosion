@@ -1,5 +1,6 @@
 // Einheitliches JSON-Ergebnismodell für Schreib- und Exportbefehle der CLI.
 // Bestehende Lese-/Plan-JSON-Formate bleiben unverändert kompatibel.
+import ArgumentParser
 import Foundation
 import TagExplosionCore
 
@@ -33,4 +34,11 @@ struct CLIBackupTracker {
     var created: Bool {
         TrashBackup.shared.backupCount > before
     }
+}
+
+/// ArgumentParsers `ValidationError` trägt seinen Text in `message`;
+/// `localizedDescription` wäre dort nur ein generischer NSError-Text.
+func describeCLIError(_ error: Error) -> String {
+    if let validation = error as? ValidationError { return validation.message }
+    return error.localizedDescription
 }

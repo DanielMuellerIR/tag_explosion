@@ -134,7 +134,10 @@ public enum AppFileIO {
             }
         } catch {
             guard !completed.isEmpty else { throw error }
-            throw PartialSaveError(completed: completed, underlying: error)
+            // Nur die Teilfehlermeldung nennt Dateinamen. Für das spätere
+            // Rücklesen bleiben die vollständigen Zielpfade erhalten.
+            let names = completed.map { ($0 as NSString).lastPathComponent }
+            throw PartialSaveError(completed: names, underlying: error)
         }
         return completed
     }

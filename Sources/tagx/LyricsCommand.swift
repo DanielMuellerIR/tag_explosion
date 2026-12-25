@@ -205,11 +205,11 @@ struct LyricsSet: ParsableCommand {
         let languageChanged = language.map { $0 != existing.lyricsLanguage } ?? false
         let embeddedChanged = embeddedLines.map { $0 != existing.syncedLyrics } ?? false
 
+        let backupTracker = CLIBackupTracker()
         let sidecarState = useSidecar ? try prepareLyricsSidecar(syncedLines ?? [], for: url) : nil
         let mediaChanged = propertiesChanged || languageChanged || embeddedChanged
         try snapshot.requireCurrent(at: url)
         var messages: [String] = []
-        let backupTracker = CLIBackupTracker()
         if mediaChanged {
             try TrashBackup.shared.backUp(url)
             try TagFile.write(properties: propertiesChanged ? properties : nil,
@@ -335,11 +335,11 @@ struct LyricsClear: ParsableCommand {
         let properties = FixedFields.settingLyrics("", in: existing.properties)
         let propertiesChanged = properties != existing.properties
         let syncedChanged = existing.supportsSyncedLyrics && !existing.syncedLyrics.isEmpty
+        let backupTracker = CLIBackupTracker()
         let sidecarState = try prepareLyricsSidecar([], for: url)
         let mediaChanged = propertiesChanged || syncedChanged
         try snapshot.requireCurrent(at: url)
         var messages: [String] = []
-        let backupTracker = CLIBackupTracker()
         if mediaChanged {
             try TrashBackup.shared.backUp(url)
             try TagFile.write(properties: propertiesChanged ? properties : nil,

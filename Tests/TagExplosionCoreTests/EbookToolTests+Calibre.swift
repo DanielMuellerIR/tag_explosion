@@ -293,6 +293,41 @@ extension EbookToolTests {
         #expect(readBack.seriesIndex == "1")
     }
 
+    @Test("Calibre: readCover(format: nil) nutzt bei falscher Dateiendung oder Symlink-Endung das erkannte Subformat",
+          .enabled(if: EbookTool.calibreAvailable, "Calibre fehlt"))
+    func calibreReadCoverWithoutFormatUsesDetectedExtension() throws {
+        let fb2 = try makeFB2WorkingCopy()
+        let dir = fb2.deletingLastPathComponent()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        // 1x1-PNG als gültiges Cover in das FB2 schreiben.
+        let pngBytes = Data([
+            0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+            0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+            0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+            0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53,
+            0xDE, 0x00, 0x00, 0x00, 0x0C, 0x49, 0x44, 0x41,
+            0x54, 0x08, 0xD7, 0x63, 0xF8, 0xCF, 0xC0, 0x00,
+            0x00, 0x03, 0x01, 0x01, 0x00, 0x18, 0xDD, 0x8D,
+            0xB0, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E,
+            0x44, 0xAE, 0x42, 0x60, 0x82,
+        ])
+        let original = try EbookTool.readCoreFields(url: fb2)
+        try EbookTool.write(url: fb2, fields: original, original: original, coverUpdate: .set(pngBytes))
+
+        // Fall 1: Datei mit abweichender Endung (.bin) ohne übergebenes DetectedFormat.
+        let misnamed = dir.appendingPathComponent("renamed.bin")
+        try FileManager.default.copyItem(at: fb2, to: misnamed)
+        let sniffedCover = try EbookTool.readCover(url: misnamed, format: nil)
+        #expect(sniffedCover != nil)
+
+        // Fall 2: Symlink mit abweichender Endung (.bin -> book.fb2) ohne übergebenes DetectedFormat.
+        let symlinked = dir.appendingPathComponent("linked.bin")
+        try FileManager.default.createSymbolicLink(at: symlinked, withDestinationURL: fb2)
+        let symlinkCover = try EbookTool.readCover(url: symlinked, format: nil)
+        #expect(symlinkCover != nil)
+    }
+
     /// Führt ebook-meta direkt aus. Der Test kontrolliert damit den externen
     /// Dateizustand und nicht nur die eigene Parser-Interpretation.
     private func directCalibreOutput(url: URL) throws -> String {

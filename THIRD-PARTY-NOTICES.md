@@ -5,7 +5,7 @@ Tag Explosion selbst steht unter der MIT-Lizenz, © 2026 Daniel Müller (siehe
 mitgeliefert, gelinkt oder aufgerufen werden, und gibt die Lizenztexte
 vollständig wieder, wo die jeweilige Lizenz das verlangt.
 
-Stand: 2026-12-02. Portabler macOS-Release: TagLib 2.3.2;
+Stand: 2026-12-25. Portabler macOS-Release: TagLib 2.3.2;
 Entwicklungsbuilds verwenden die installierte System-TagLib.
 
 ## Übersicht
@@ -13,10 +13,14 @@ Entwicklungsbuilds verwenden die installierte System-TagLib.
 | Komponente | Verwendung | Lizenz |
 |---|---|---|
 | [TagLib](https://taglib.org) | Audio-/Video-Tags lesen und schreiben; `libtag`/`libtag_c` ins App-Bundle kopiert und dynamisch gelinkt. Der Bibliothekscode bleibt unverändert; beim Bündeln werden nur die Install-Namen der `.dylib`-Dateien umgeschrieben und die Dateien neu signiert (siehe unten) | LGPL-2.1-only **oder** MPL-1.1 |
+| [UTF8-CPP](https://github.com/nemtrif/utfcpp) | C++-Header für die Zeichenkonvertierung in TagLib | Boost Software License 1.0 |
 | [Sparkle](https://sparkle-project.org) | Signierte App-Updates; `Sparkle.framework` im App-Bundle. Der Framework-Code bleibt unverändert; beim Bündeln wird der ungenutzte Ordner `XPCServices` entfernt (die App läuft ohne Sandbox) und das Framework neu signiert | MIT (mit weiteren Copyright-Vermerken) |
 | [ZIPFoundation](https://github.com/weichsel/ZIPFoundation) | ZIP-Container-Zugriff für EPUB, Office, OpenDocument und CBZ; statisch in Core, CLI und App | MIT |
 | [liblzma (XZ Utils)](https://tukaani.org/xz/#licensing) | Streaming-Dekoder für TAR+XZ. macOS verwendet die Systembibliothek, Linux bündelt die dynamisch gelinkte Ubuntu-Bibliothek mit Originalhinweis und Paketquellen | Bibliothekskern gemeinfrei bis 5.4.x, ab 5.5.2beta 0BSD. Weitere Hinweise im Linux-Quellenarchiv |
 | [swift-argument-parser](https://github.com/apple/swift-argument-parser) | Argumentparser der CLI `tagx`; statisch gelinkt | Apache-2.0 |
+| [FFmpeg](https://ffmpeg.org/) · `ffmpeg` und `ffprobe` | Optionale lokale Medienvorschau unter macOS und Erzeugen von Testdaten. Separate Programme, kein Linken, kein Download und keine Auslieferung | [Je nach Build LGPL-2.1-or-later oder GPL, ggf. Version 3 und weitere Einschränkungen](https://ffmpeg.org/legal.html) |
+| Apple AVFoundation, AVKit, AudioToolbox, Network | Wiedergabe, Medienauswahl, Wellenform und lokale Verbindung zum Player | Systemframeworks von macOS, keine Weitergabe im Paket |
+| [Chromaprint](https://github.com/acoustid/chromaprint) `fpcalc` | Optionaler Audio-Fingerabdruck für AcoustID, separat installiert und aufgerufen | [Lizenz abhängig von Build und FFT-Bibliothek](https://github.com/acoustid/chromaprint#readme), etwa GPL bei FFTW3 |
 | [MediaInfo](https://mediaarea.net/MediaInfo) | Technik-Ansicht; **nicht gebündelt**, nur als externes Programm aufgerufen | BSD-2-Clause |
 | [ExifTool](https://exiftool.org) | Bild- und PDF-Metadaten; **nicht gebündelt**, nur aufgerufen | Perl Artistic License / GPL-1.0-or-later |
 | [Calibre](https://calibre-ebook.com) `ebook-meta` | mobi/azw3/fb2; **nicht gebündelt**, nur aufgerufen, falls installiert | GPL-3.0 |
@@ -44,12 +48,21 @@ versionsgleichen Quellen im Bibliotheksinventar.
   dieses Projekts neu signiert. Beides ist technisch nötig, damit die Hardened
   Runtime die Bibliothek überhaupt lädt (Library Validation lehnt fremd
   signierte Bibliotheken ab). Das Bundle enthält die Bibliothek weiterhin als
-  eigenständige `.dylib`; sie lässt sich durch eine andere Fassung derselben
-  Bibliothek ersetzen (`Contents/Frameworks/libtag*.dylib`, danach neu
-  signieren), womit die LGPL-Bedingung zum Austausch erfüllt ist. Der
-  Quellcode liegt unter taglib.org bzw. in der Homebrew-Formel `taglib` vor.
-  Der eigene Shim bleibt eigenständiger MIT-Code, der die Bibliothek nur
-  benutzt.
+  eigenständige `.dylib`. Für den Austausch die kompatiblen Bibliotheken in
+  `Contents/Frameworks` sowie in den Frameworks-Ordnern der Vorschau und
+  des Finder-Helfers ersetzen und von innen nach außen neu signieren.
+  Die eigene Fassung darf zum persönlichen Gebrauch geändert und zur
+  Fehlersuche an diesen Änderungen rückentwickelt werden.
+
+  **Quellen für macOS.** Tag Explosion liefert TagLib unter LGPL 2.1 aus.
+  Ab 0.61.2 liegt [`taglib-2.3.2.tar.gz`](https://taglib.org/releases/taglib-2.3.2.tar.gz)
+  auch neben dem DMG im jeweiligen GitHub-Release. Das Originalarchiv enthält
+  CMake-Bauskripte, UTF8-CPP und die Lizenztexte. SHA-256 des Archivs:
+  `3ca2d8afaa7f1cf7f6ed10e511ebc368bfacd6dcaa3dbfa690b89e502e8963dc`.
+  [Vorbereitung](scripts/prepare-portable-taglib.sh) und
+  [Signierung](scripts/macos-signing.sh) dokumentieren das verwendete
+  Homebrew-Paket und die Änderungen an den Bibliothekspfaden.
+  Der eigene Shim bleibt eigenständiger MIT-Code.
 - **MediaInfo, ExifTool und Calibre** werden als eigenständige Programme
   aufgerufen (Prozessgrenze, Austausch über stdin/stdout). Sie werden weder
   gebündelt noch gelinkt; ihre Lizenzen — auch die GPL von `ebook-meta` —
@@ -61,6 +74,56 @@ versionsgleichen Quellen im Bibliotheksinventar.
   der ungenutzte Ordner `XPCServices` entfernt und das Framework anschließend
   neu signiert; der Framework-Code selbst bleibt unverändert. Die MIT-Lizenz
   erlaubt das ausdrücklich, der Copyright-Vermerk bleibt erhalten.
+
+## Optionale Medienvorschau und FFmpeg
+
+**Herkunft und Schnittstelle.** FFmpeg ist ein Projekt der
+[FFmpeg-Entwickler](https://ffmpeg.org/about.html). Der macOS-Dienst und der
+Finder-Helfer können ein vom Nutzer installiertes Paar aus
+[`ffprobe`](https://ffmpeg.org/ffprobe.html) und [`ffmpeg`](https://ffmpeg.org/ffmpeg.html)
+aufrufen. Beide Programme müssen im selben Verzeichnis liegen. Gesucht
+wird in `/opt/homebrew/bin`, `/usr/local/bin` und `/opt/local/bin`.
+Die sandboxierte Quick-Look-Erweiterung verwendet diese Programme nicht.
+
+`PreviewDecoder.swift` startet die separaten Prozesse mit Argumenten
+für eine lokale Eingabedatei. Der Austausch erfolgt über Standardausgabe
+in JSON, MPEG-TS, WebVTT oder als Messwerte für die Wellenform.
+Die Anwendung stellt dem eigenen AVPlayer die Vorschau über eine
+kurzlebige HTTP-Verbindung auf dem Loopback-Interface bereit.
+Die Videovorschau verwendet den VideoToolbox-Encoder des installierten
+FFmpeg, Audio den AAC-Encoder. Die EPUB-Leseprobe verwendet das bereits
+aufgeführte ZIPFoundation und macOS-XML-Funktionen. Es werden keine
+Beispielbücher, Medien oder Codec-Quellen mitgeliefert.
+
+**Lizenz der lokalen Installation.** Nach den
+[Lizenzhinweisen des FFmpeg-Projekts](https://ffmpeg.org/legal.html)
+gilt für die Grundkonfiguration LGPL ab Version 2.1. Aktivierte
+GPL-Komponenten können den gesamten FFmpeg-Build unter die GPL stellen.
+Die Option `--enable-version3` kann die maßgebliche Lizenzversion erhöhen.
+Mit `--enable-nonfree` gebaute Ausgaben dürfen laut
+[FFmpeg-Lizenzdokumentation](https://ffmpeg.org/doxygen/trunk/md_LICENSE.html)
+nicht weiterverteilt werden. Für die eigene Installation zeigen `ffmpeg -L`,
+`ffmpeg -buildconf` und `ffprobe -L` die geltenden Hinweise und Konfiguration.
+Informationen zu Quellen und Änderungen liefert der jeweilige Anbieter der
+Installation. Die Softwarelizenzen erteilen keine pauschale Freigabe für
+Codec-Patente oder die Rechte an den verarbeiteten Medien.
+
+**Grenze der Distribution.** Das MIT-Projekt übernimmt weder FFmpeg-Code
+noch Header oder Binärdateien. Es lädt keine Codec-Pakete nach und linkt
+keine FFmpeg-Bibliotheken. Die separaten Programme werden nicht Bestandteil
+der App, des DMG oder der GitHub-Release-Artefakte. Die Testwerkzeuge der CI
+bleiben auf dem Build-Rechner. Für diesen Lieferumfang gibt es daher kein
+FFmpeg-Quellenpaket im Release. Die bestehenden Quellenpakete für die
+Validierung bleiben Pflicht.
+
+`scripts/verify-validation-distribution.py` prüft die mitgelieferten
+Lizenzhinweise gegen diese Datei, sucht im App-Bundle nach FFmpeg-Programmen
+und Bibliotheksnamen und prüft mit `otool -arch all -L` die dynamischen
+Abhängigkeiten der Mach-O-Dateien. Die Prüfung läuft beim Paketbau und
+am DMG vor der Freigabe des Update-Feeds. Sie erkennt keine beliebig
+umbenannten Programme oder statisch eingebauten Fremdquellen. Vor Änderungen
+an Abhängigkeiten, Build-Rezept oder Lieferumfang sind Lizenzen, Quellzugang
+und gegebenenfalls Patentrechte für die konkrete Ausgabe erneut zu prüfen.
 
 ## Linux-Distribution
 
@@ -164,6 +227,36 @@ Das App-Icon wurde mit MiniMax `image-01` erzeugt. Die Rechte an generierten
 Inhalten liegen laut MiniMax-Platform-Nutzungsbedingungen beim Ersteller.
 
 ## Vollständige Lizenztexte
+
+### UTF8-CPP
+
+```
+Copyright 2006 Nemanja Trifunovic
+
+Boost Software License - Version 1.0 - August 17th, 2003
+
+Permission is hereby granted, free of charge, to any person or organization
+obtaining a copy of the software and accompanying documentation covered by
+this license (the "Software") to use, reproduce, display, distribute,
+execute, and transmit the Software, and to prepare derivative works of the
+Software, and to permit third-parties to whom the Software is furnished to
+do so, all subject to the following:
+
+The copyright notices in the Software and this entire statement, including
+the above license grant, this restriction and the following disclaimer,
+must be included in all copies of the Software, in whole or in part, and
+all derivative works of the Software, unless such copies or derivative
+works are solely in the form of machine-executable object code generated by
+a source language processor.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, TITLE AND NON-INFRINGEMENT. IN NO EVENT
+SHALL THE COPYRIGHT HOLDERS OR ANYONE DISTRIBUTING THE SOFTWARE BE LIABLE
+FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+```
 
 ### Sparkle
 

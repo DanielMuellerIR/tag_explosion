@@ -207,7 +207,7 @@ for (const confirmed of [false, true]) {
     setTimeout: callback => callbacks.push(callback),
     invoke: method => { assert.equal(method, 'check_update'); return check.promise; },
   });
-  for (const name of ['dismissDialog', 'modal', 'scheduleAutomaticUpdate', 'dialogPending', 'showPendingAutomaticUpdate'])
+  for (const name of ['errorMessage', 'dismissDialog', 'modal', 'scheduleAutomaticUpdate', 'dialogPending', 'showPendingAutomaticUpdate'])
     vm.runInContext(functionText(name), context);
   for (const name of ['updates', 'offerUpdate', 'decisions'])
     vm.runInContext('async ' + functionText(name), context);
@@ -579,7 +579,7 @@ for (const confirmed of [false, true]) {
       throw new Error(`unexpected invoke ${method}`);
     },
   });
-  for (const name of ['dismissDialog', 'modal', 'scheduleAutomaticUpdate', 'dialogPending', 'showPendingAutomaticUpdate'])
+  for (const name of ['errorMessage', 'dismissDialog', 'modal', 'scheduleAutomaticUpdate', 'dialogPending', 'showPendingAutomaticUpdate'])
     vm.runInContext(functionText(name), context);
   for (const name of ['updates', 'offerUpdate'])
     vm.runInContext('async ' + functionText(name), context);
@@ -655,7 +655,7 @@ for (const confirmed of [false, true]) {
       throw new Error(`unexpected request ${method}`);
     },
   });
-  for (const name of ['node', 'button']) vm.runInContext(functionText(name), context);
+  for (const name of ['errorMessage', 'node', 'button']) vm.runInContext(functionText(name), context);
   vm.runInContext('async ' + functionText('settings'), context);
   const settingsDone = context.settings();
   await new Promise(setImmediate);

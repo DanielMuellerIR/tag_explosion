@@ -20,6 +20,7 @@ let package = Package(
         .executableTarget(
             name: "TagExplosionApp",
             dependencies: [
+                "TagExplosionPreviewSupport",
                 .product(name: "TagExplosionCore", package: "TagExplosion"),
                 .product(name: "TagExplosionApplication", package: "TagExplosion"),
                 .product(name: "EInvoiceCore", package: "TagExplosion"),
@@ -36,11 +37,15 @@ let package = Package(
         .target(name: "TagExplosionPreviewSupport", dependencies: [
             .product(name: "TagExplosionCore", package: "TagExplosion"),
         ]),
+        .executableTarget(name: "TagExplosionFinder", dependencies: [
+            "TagExplosionPreviewSupport",
+            .product(name: "TagExplosionCore", package: "TagExplosion"),
+        ]),
         .executableTarget(name: "TagExplosionPreview", dependencies: ["TagExplosionPreviewSupport",
             .product(name: "TagExplosionCore", package: "TagExplosion")],
             swiftSettings: [.unsafeFlags(["-parse-as-library", "-application-extension"])],
             linkerSettings: [.unsafeFlags(["-Xlinker", "-e", "-Xlinker", "_NSExtensionMain"])]),
-        .testTarget(name: "TagExplosionPreviewTests", dependencies: ["TagExplosionPreviewSupport",
+        .testTarget(name: "TagExplosionPreviewTests", dependencies: ["TagExplosionPreviewSupport", "TagExplosionFinder",
             .product(name: "TagExplosionTestSupport", package: "TagExplosion")]),
         // Der Save-Zustand wird ohne SwiftUI-Fenster getestet. So bleiben
         // Nebenläufigkeitsfehler auch in der macOS-CI sichtbar.

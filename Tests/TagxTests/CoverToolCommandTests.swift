@@ -151,6 +151,66 @@ struct CoverToolCommandTests {
         #expect(try Data(contentsOf: target) == jpg)
     }
 
+    @Test("cover convert prüft Eingabepfade vorab (Exit 64) und behandelt Stapelfehler in Text und JSON identisch",
+          .enabled(if: TagxFixtures.isAvailable, "Audio-Fixture fehlt (ffmpeg?)"),
+          .enabled(if: CoverTools.isConversionAvailable, "Umwandlung braucht ImageIO"))
+    func convertConsistentPrevalidationAndBatchErrorHandling() throws {
+        let directory = try makeWorkDirectory("tagx-cover-batch")
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let good = directory.appendingPathComponent("good.flac")
+        try FileManager.default.copyItem(at: try TagxFixtures.url("sample.flac"), to: good)
+        let large = try Data(contentsOf: TagxFixtures.url("cover-large.jpg"))
+        try TagFile.write(artworks: [Artwork(data: large, pictureType: "Front Cover")], to: good)
+        let missing = directory.appendingPathComponent("does-not-exist.flac")
+        let goodBefore = try Data(contentsOf: good)
+
+        // Fehlende Datei liefert in Text- und --json-Modus einheitlich Exit 64 und ändert good nicht.
+        let missingText = try runTagx(arguments: [
+            "cover", "convert", "--max-size", "500", "--no-backup", good.path, missing.path,
+        ])
+        #expect(missingText.status == 64)
+        #expect(try Data(contentsOf: good) == goodBefore)
+
+        let missingJSON = try runTagx(arguments: [
+            "cover", "convert", "--max-size", "500", "--no-backup", "--json", good.path, missing.path,
+        ])
+        #expect(missingJSON.status == 64)
+        #expect(missingJSON.stdout.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        #expect(try Data(contentsOf: good) == goodBefore)
+
+        // Datei ohne Cover-Unterstützung (PDF) scheitert mit ValidationError; in Text- UND JSON-Modus
+        // wird danach das folgende gültige Bild verarbeitet und die echte Fehlermeldung ausgegeben.
+        let unsupported = directory.appendingPathComponent("doc.pdf")
+        try Data("%PDF-1.4\n%%EOF\n".utf8).write(to: unsupported)
+
+        let goodForText = directory.appendingPathComponent("good-text.flac")
+        try FileManager.default.copyItem(at: good, to: goodForText)
+        let batchText = try runTagx(arguments: [
+            "cover", "convert", "--max-size", "500", "--no-backup", unsupported.path, goodForText.path,
+        ])
+        #expect(batchText.status == 1)
+        #expect(batchText.stdout.contains("FAILED \(unsupported.path):"))
+        #expect(!batchText.stdout.contains("ArgumentParser.ValidationError"))
+        #expect(CoverTools.analyze(try TagFile.read(at: goodForText).artworks[0].data).pixelWidth == 500)
+
+        let goodForJSON = directory.appendingPathComponent("good-json.flac")
+        try FileManager.default.copyItem(at: good, to: goodForJSON)
+        let batchJSON = try runTagx(arguments: [
+            "cover", "convert", "--max-size", "500", "--no-backup", "--json", unsupported.path, goodForJSON.path,
+        ])
+        #expect(batchJSON.status == 1)
+        let jsonObject = try #require(
+            try JSONSerialization.jsonObject(with: Data(batchJSON.stdout.utf8)) as? [String: Any])
+        let results = try #require(jsonObject["results"] as? [[String: Any]])
+        #expect(results.count == 2)
+        let failedError = try #require(results[0]["error"] as? String)
+        #expect(failedError.contains("cannot carry a cover"))
+        #expect(!failedError.contains("ArgumentParser.ValidationError"))
+        #expect(results[1]["status"] as? String == "changed")
+        #expect(CoverTools.analyze(try TagFile.read(at: goodForJSON).artworks[0].data).pixelWidth == 500)
+    }
+
     // MARK: - Helfer
 
     private func makeWorkDirectory(_ prefix: String) throws -> URL {

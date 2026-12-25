@@ -15,6 +15,10 @@ die Serie nicht mit. Konsequenz im Code:
   Mutation ab. Die App bietet sie für AZW3 nicht an.
 - Der AZW3-Roundtrip verändert diese Felder nicht; ein zusätzlicher Test
   verlangt bei einem Serienwunsch einen Fehler und bytegleiches Original.
+- Der schnelle Ordnerscan kann KF8-Dateien mit der Endung `.mobi` zunächst
+  als MOBI einordnen. `AppFileIO.readDetected` erkennt beim Laden das
+  AZW3-Format, bevor die Oberfläche die Serienfelder freigibt. Für Calibres
+  Coverabfrage erhält auch die temporäre Kopie die erkannte Endung.
 
 ## Datum: reines Datum rutscht einen Tag zurück
 

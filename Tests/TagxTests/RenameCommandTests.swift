@@ -19,6 +19,58 @@ struct RenameCommandTests {
         #expect(count == 1)
     }
 
+    @Test("changedFieldCount vergleicht skalare Werte, Arrays und Custom-Felder ohne NSObject-Bridging")
+    func changedFieldCountWithoutNSObjectBridging() throws {
+        struct CustomEntry: Encodable {
+            var key: String
+            var value: String
+        }
+        struct SampleFields: Encodable {
+            var title: String
+            var rating: Int
+            var flagged: Bool
+            var keywords: [String]
+            var custom: [CustomEntry]
+        }
+        let before = SampleFields(
+            title: "Alt",
+            rating: 3,
+            flagged: false,
+            keywords: ["A", "B"],
+            custom: [CustomEntry(key: "k1", value: "v1"), CustomEntry(key: "k2", value: "v2")]
+        )
+        let after = SampleFields(
+            title: "Neu",
+            rating: 3,
+            flagged: true,
+            keywords: ["A", "C"],
+            custom: [CustomEntry(key: "k1", value: "v1"), CustomEntry(key: "k2", value: "geändert"), CustomEntry(key: "k3", value: "neu")]
+        )
+        // Geändert: title, flagged, keywords, custom:k2, custom:k3 -> 5 Felder.
+        #expect(try Parse.changedFieldCount(after, original: before) == 5)
+        #expect(try Parse.changedFieldCount(before, original: before) == 0)
+    }
+
+    @Test("parse --apply meldet bei ValidationError die echte Ursache statt generischem NSError-Text")
+    func parseApplyReportsValidationErrorMessage() throws {
+        let dir = try makeDirectory("parse-validation-msg")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        // Ungültige Bewertung im Dateinamen löst in KodiNFOFile.validate einen ValidationError aus.
+        let url = dir.appendingPathComponent("ungueltig.nfo")
+        try "<movie><title>Alt</title></movie>".write(to: url, atomically: true, encoding: .utf8)
+
+        let result = try runTagx(arguments: [
+            "parse", "-p", "%{rating}", "--apply", "--no-backup", "--json", url.path,
+        ])
+        #expect(result.status == 1)
+        let object = try #require(
+            try JSONSerialization.jsonObject(with: Data(result.stdout.utf8)) as? [String: Any])
+        let items = try #require(object["items"] as? [[String: Any]])
+        let errorText = try #require(items.first?["error"] as? String)
+        #expect(!errorText.contains("ArgumentParser.ValidationError"))
+        #expect(!errorText.isEmpty)
+    }
+
     @Test("NFO meldet nur geänderte Zielfelder und zählt Regie-Aliase einmal")
     func nfoChangedFieldCount() throws {
         let dir = try makeDirectory("nfo-count")

@@ -238,4 +238,49 @@ struct LyricsCommandTests {
         #expect(!FileManager.default.fileExists(atPath: sidecar.path))
         #expect(try TagFile.read(at: file).syncedLyrics.isEmpty)
     }
+
+    @Test("Reine Sidecar-Änderung und -Löschung melden backupCreated=true in --json",
+          .enabled(if: TagxFixtures.isAvailable, "Audio-Fixture fehlt (ffmpeg?)"))
+    func sidecarOnlyBackupTrackedInJSON() throws {
+        let directory = try makeWorkDirectory("tagx-lyrics-sidecar-backup")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let journal = directory.appendingPathComponent("journal.json")
+        defer {
+            for entry in BackupJournal(url: journal).rawEntries() {
+                let session = URL(fileURLWithPath: entry.backupPath)
+                    .deletingLastPathComponent().deletingLastPathComponent()
+                try? FileManager.default.removeItem(at: session)
+            }
+        }
+        let file = directory.appendingPathComponent("song.flac")
+        try FileManager.default.copyItem(at: try TagxFixtures.url("sample.flac"), to: file)
+        // Unsynchronisierten Text vorab setzen, damit lyrics set später nur die Sidecar ändert.
+        try TagFile.write(properties: [TagProperty(key: "LYRICS", value: "Bereits da")], to: file)
+        let sidecar = LRC.sidecarURL(for: file)
+        try Data("[00:01.00]Alt\n".utf8).write(to: sidecar)
+        let updatedLRC = directory.appendingPathComponent("updated.lrc")
+        try Data("[00:01.00]Neu\n".utf8).write(to: updatedLRC)
+
+        let setResult = try runTagx(
+            arguments: ["lyrics", "set", file.path, "--from", updatedLRC.path, "--json"],
+            environment: ["TAGX_BACKUP_JOURNAL": journal.path])
+        #expect(setResult.status == 0, Comment(rawValue: setResult.stderr))
+        let setJSON = try #require(
+            try JSONSerialization.jsonObject(with: Data(setResult.stdout.utf8)) as? [String: Any])
+        let setItems = try #require(setJSON["results"] as? [[String: Any]])
+        #expect(setItems.first?["status"] as? String == "changed")
+        #expect(setItems.first?["backupCreated"] as? Bool == true)
+
+        // Jetzt Medientext leeren, damit lyrics clear nur noch die Sidecar entfernt.
+        try TagFile.write(properties: [], to: file)
+        let clearResult = try runTagx(
+            arguments: ["lyrics", "clear", file.path, "--json"],
+            environment: ["TAGX_BACKUP_JOURNAL": journal.path])
+        #expect(clearResult.status == 0, Comment(rawValue: clearResult.stderr))
+        let clearJSON = try #require(
+            try JSONSerialization.jsonObject(with: Data(clearResult.stdout.utf8)) as? [String: Any])
+        let clearItems = try #require(clearJSON["results"] as? [[String: Any]])
+        #expect(clearItems.first?["status"] as? String == "removed")
+        #expect(clearItems.first?["backupCreated"] as? Bool == true)
+    }
 }

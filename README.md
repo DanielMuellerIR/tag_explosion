@@ -6,7 +6,7 @@
 
 **🌐 Sprache / Language:** [English](README.md) · [Deutsch](README.de.md)
 
-[Installation](#installation) · [Formats](#supported-formats) · [File safety](#keeping-your-files-safe) · [CLI & AI agents](#cli) · [Agent CLI reference](docs/cli-agents.md)
+[Installation](#installation) · [Finder & Quick Look](#finder-integration) · [Formats](#supported-formats) · [File safety](#keeping-your-files-safe) · [CLI & AI agents](#cli) · [Agent CLI reference](docs/cli-agents.md)
 
 <p align="center">
   <strong>Desktop app and scriptable CLI (<code>tagx</code>) for macOS and Linux for viewing and editing media metadata — audio tags,
@@ -333,22 +333,131 @@ the notice).
 
 ## Finder integration
 
-From 0.47.0, Tag Explosion provides a Quick Look metadata preview for MP3,
-M4A/M4B, AIFF, WAV, FLAC, Ogg/Opus, MP4/M4V, Matroska, and EPUB. It shows tags
-and cover art, plus technical audio data and chapters when macOS selects the
-extension. EPUB metadata previews have been verified in the installed app.
-macOS may prefer its built-in preview for common formats: in the MP3 Finder
-check, it retained the system audio player. The extension reads locally.
+The way you open a file determines which preview you get.
 
-Send files, multiple selections, or folders through **Services → Open in Tag
-Explosion** in Finder's context menu. If the service or preview extension does
-not appear, check its activation in macOS System Settings. Activation alone
-does not guarantee that Quick Look will choose it over a system preview.
+| How to open it on macOS | Audio | Video | EPUB |
+| --- | --- | --- | --- |
+| Quick Look when macOS selects Tag Explosion | Playback with waveform, speed and chapter controls | Metadata | Sample with table of contents |
+| Finder service “Preview Metadata in Tag Explosion” | Same as Quick Look, with optional extra codecs | Metadata and optional MediaInfo report | Same sample |
+| Optional Space helper | Same playback as the service | Playback with track selection and details | Space still opens Quick Look |
+
+Click the waveform to find a passage in an audiobook. In an EPUB, pick
+an entry in the table of contents to read up to four pages from that point.
+Both work with the editor closed.
+
+### Preview audio and video with Space
+
+In **Tag Explosion → Settings → Finder**, turn on **Use Space for audio and
+video**. This option is off by default. Allow **Tag Explosion Finder** in
+**System Settings → Privacy & Security → Accessibility**. If macOS asks you
+to approve the login item, go to **General → Login Items & Extensions**.
+The helper runs even when the editor is closed. Turning the option off
+stops it and removes the login item.
+
+Select one local file in a Finder window and press Space. Press Space again
+or Escape to close the preview.
+
+- **Audio** – Supported files start playing immediately, including audio-only
+  MP4 files. Below the artwork and metadata, pause or resume playback, skip
+  ten seconds, or click and drag on the waveform. Vertical lines mark
+  chapters. Jump to the previous or next chapter with the outer buttons,
+  choose from the menu or click an entry in the expanded list. Change speed
+  from 0.5× to 2×. Position and remaining media time appear below the
+  waveform. Seeking while
+  paused keeps playback paused. If the codec is unsupported, the preview
+  still shows available metadata.
+- **Audio and video shortcuts** – Press **K** to pause or resume.
+  **← / →** skip back or forward ten seconds and **⌘↓ / ⌘↑** skip back
+  or forward one minute. Hold the keys to keep skipping, even while paused.
+  **↑ / ↓** move through files in Finder order. The current file remains
+  selected when you close the preview.
+- **Video** – MP4, M4V and MOV files with supported codecs start playing
+  immediately. The strip below the picture shows duration, video format
+  and resolution. When space permits, it also shows audio format, audio
+  bit rate and file size. Click anywhere on the strip to show or hide
+  details on the right. For portrait videos the window widens if space
+  permits. Click anywhere on a section heading to expand **All tags**,
+  **MediaInfo** or an individual track.
+
+  Click the picture to pause or resume.
+  Move the pointer over the picture to reveal the timeline, volume and
+  AirPlay for native files. Use the speech bubble next to Details to
+  switch audio tracks or turn available subtitles on or off. **MKV and
+  WebM** require the optional tools described below.
+
+  The video preview remembers its window position and, once manually
+  resized, reuses your custom size regardless of the next video's aspect
+  ratio. After display changes the window is clamped fully inside a
+  visible screen so its title bar stays reachable and movable. Click the
+  reset button next to Details or press **⌘0** to restore the default size.
+- **Other files** – Finder handles Space in text fields, for multiple
+  selections and for unrecognized files. Moving to an unsupported file
+  closes the helper window. Press Space to open Quick Look.
+
+The helper checks keyboard events directed to Finder and does not store
+keystrokes. The Accessibility permission itself is broader. Double-clicking,
+default apps, the Finder preview pane and shortcuts such as Option-Space
+are unchanged.
+
+### Additional codecs on macOS
+
+The Space helper plays MKV and WebM using a separate installation of FFmpeg.
+The helper and Finder service can also use it for audio that macOS cannot
+decode, including WMA, WavPack, True Audio and MKA. To install it with
+Homebrew, run `brew install ffmpeg`. The preview looks for `ffmpeg` and
+`ffprobe` together in `/opt/homebrew/bin`, `/usr/local/bin` or
+`/opt/local/bin`. Video requires the `h264_videotoolbox` encoder and audio
+requires AAC encoding. The app does not download components.
+
+The preview converts requested segments locally and serves them to the
+player through the Mac's loopback interface. This can add a short startup
+delay. The source stays unchanged. Preview output is limited to 1920 × 1080
+and stereo. Embedded text subtitles are supported. Image subtitles such as
+PGS are unavailable. If playback fails, you can still open available
+details. See the [license and distribution notes](THIRD-PARTY-NOTICES.md#optionale-medienvorschau-und-ffmpeg).
+
+### Finder services and Quick Look
+
+In Finder, **Services → Preview Metadata in Tag Explosion** opens a
+separate window for audio, video, and EPUB. Use **↑ / ↓** to browse a
+selection and Escape to close the preview. Assign a shortcut under
+**System Settings → Keyboard → Keyboard Shortcuts → Services**.
+
+The preview shows cover art, title and, when available, duration, chapter
+count, file size, format, bit rate, sample rate, channels, and encoder.
+Expand tags and chapters for details. For audio and video, the service
+also shows the bit rate mode and a per-track report when MediaInfo is
+available. The reported mode does not establish the original encoder settings.
+
+The service and our Quick Look extension also start supported audio when
+the preview appears. Both include the timeline, chapter menu and playback
+controls. Press **K** to pause or resume and hold **← / →** or **⌘↓ / ⌘↑**
+to keep skipping. In Quick Look, shortcuts work when macOS forwards the
+keys to the extension. For movies, these two views show metadata only.
+Use the Space helper for video playback.
+
+For **EPUB**, the service and extension display up to four pages of text
+from the start of the book. Choose an entry in the table of contents to
+read a sample from that section. Pagination follows the extracted text.
+Scripts and external resources stay disabled.
+
+With the helper off, Space invokes Quick Look. The extension offers the same view using
+local readers for MP3, M4A/M4B, AIFF, WAV, FLAC, Ogg/Opus, WMA, True Audio,
+WavPack, MP4/M4V, Matroska, and EPUB. macOS chooses the preview based on the
+file type. On macOS 26.7.3, the built-in player takes precedence for MP3,
+M4A/M4B, FLAC, Ogg/Opus, WAV, and AIFF.
+The extension runs no external tools. The originating app provides the
+Quick Look preview for `.wwwoerter`.
+
+**Services → Open in Tag Explosion** opens files and folders in the editor.
+Check System Settings if a service or extension is disabled.
 
 ## Installation
 
-Download the notarized macOS DMG or the Linux x86_64 AppImage from the
-[latest GitHub release](https://github.com/DanielMuellerIR/tag_explosion/releases/latest).
+Find the signed and notarized macOS DMG and the signed Linux x86_64
+AppImage on [GitHub Releases](https://github.com/DanielMuellerIR/tag_explosion/releases).
+The newest packages may be in different releases. The “Latest” label
+tracks the Linux update channel.
 
 **macOS:** Open the DMG and drag `TagExplosion.app` onto `Applications`.
 `TagExplosion.app` is Apple-Silicon-only (`arm64`) and requires macOS 14 or
@@ -555,14 +664,15 @@ permitted by law. Mandatory statutory liability remains unaffected. E-invoice
 checks do not establish legal or tax validity or guarantee acceptance by a
 recipient. See [validation scope and limitations](docs/e-invoice-validation.md).
 
-TagLib (LGPL-2.1-only or MPL-1.1) is linked dynamically and shipped
-inside the app bundle, so it stays replaceable. The library code itself is
-untouched; bundling only rewrites the install names to point at the bundle's
-framework folder and re-signs the files. Sparkle (MIT),
-ZIPFoundation (MIT), and swift-argument-parser (Apache-2.0) are linked as
-well. mediainfo (BSD-2), exiftool (Artistic/GPL), and Calibre's `ebook-meta`
-(GPL) are neither bundled nor linked — they are only invoked as external
-programs. The e-invoice field labels follow the semantic model of EN 16931
+MIT covers this project's own code. Tag Explosion uses dynamically linked
+TagLib, ZIPFoundation, Swift Argument Parser and, on macOS, Sparkle.
+KoSIT and veraPDF run on a private Java runtime. Each release provides
+the corresponding sources alongside the binary. Look for two validation
+ZIPs and, from 0.61.2, the TagLib archive on macOS. Linux releases have
+two validation ZIPs and a library ZIP. MediaInfo, ExifTool, Calibre,
+Chromaprint and FFmpeg are separate, optional programs.
+
+The e-invoice field labels follow the semantic model of EN 16931
 and the UNTDID/UN/ECE code lists; no text from the standard documents is
 reproduced, the short labels are written in the project's own wording. Full
 licence texts and the reasoning:

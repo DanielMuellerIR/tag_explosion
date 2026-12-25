@@ -8,6 +8,7 @@ import stat
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -27,6 +28,45 @@ class DistributionTests(unittest.TestCase):
         result = distribution.verify_app(options.app, options.artifacts, options.version)
         self.assertEqual(result['sources']['xml']['classes'], 4954)
         self.assertEqual(result['sources']['pdf']['classes'], 6824)
+
+    def test_ffmpeg_cannot_enter_release(self):
+        for name in ("ffmpeg", "FFprobe", "libavcodec.62.dylib", "libswresample.a"):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as temporary:
+                app = Path(temporary)
+                (app / name).touch()
+                with self.assertRaisesRegex(distribution.core.ComplianceError, "FFmpeg-Bestandteil"):
+                    distribution.verify_preview_dependencies(app)
+
+    def test_bundle_symlinks(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            app = Path(temporary) / "App.app"
+            app.mkdir()
+            (app / "helper").write_bytes(bytes.fromhex("cffaedfe00000000"))
+            alias = app / "alias"
+            (app.parent / "outside").touch()
+            with mock.patch.object(distribution.subprocess, "check_output", return_value=""):
+                alias.symlink_to("helper")
+                self.assertEqual(distribution.verify_preview_dependencies(app), 1)
+                (app.parent / "ffmpeg").mkdir()
+                alias.unlink()
+                alias.symlink_to("../ffmpeg/../App.app/helper")
+                with self.assertRaisesRegex(distribution.core.ComplianceError, "FFmpeg-Verweis"):
+                    distribution.verify_preview_dependencies(app)
+                for target in ("../outside", "missing", "alias"):
+                    with self.subTest(target=target):
+                        alias.unlink()
+                        alias.symlink_to(target)
+                        with self.assertRaises(distribution.core.ComplianceError):
+                            distribution.verify_preview_dependencies(app)
+
+    def test_ffmpeg_link_blocks_release(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            app = Path(temporary)
+            (app / "helper").write_bytes(bytes.fromhex("cffaedfe00000000"))
+            linked = "helper:\n\t@rpath/libavformat.62.dylib (compatibility version 62.0.0, current version 62.0.0)\n"
+            with mock.patch.object(distribution.subprocess, "check_output", return_value=linked):
+                with self.assertRaisesRegex(distribution.core.ComplianceError, "FFmpeg-Verknüpfung"):
+                    distribution.verify_preview_dependencies(app)
 
     def test_missing_pdf_sources_blocks_distribution(self):
         with tempfile.TemporaryDirectory() as temporary:

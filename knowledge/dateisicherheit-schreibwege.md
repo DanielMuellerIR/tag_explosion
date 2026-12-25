@@ -173,7 +173,10 @@ seine eigene neue LRC als fremd. Die MP4-Regressionsprüfung deckt diesen
 Ablauf samt erfolgreicher Wiederholung nach Feldkorrektur ab. Ein weiterer
 Test verändert die NFO gezielt nach der gemeinsamen Vorbereitung: Der
 Schreibweg erhält den fremden Inhalt und meldet die schon fertige LRC über
-`PartialSaveError`. Mehrere Dateiaustausche bilden keine atomare Transaktion.
+`PartialSaveError`. Erst beim Erzeugen dieses Fehlers kürzt
+`writeAudioSidecars` die bereits geschriebenen Ziele auf ihre Dateinamen,
+etwa `video.lrc`. Für das spätere Rücklesen bleiben die vollständigen Pfade
+erhalten. Mehrere Dateiaustausche bilden keine atomare Transaktion.
 
 `FileEntry.init` und `acceptNew` teilen seit 0.46.11 die Übernahme gelesener
 Daten. Die Relokation auf einen neuen Pfad kopiert zusätzlich sämtliche

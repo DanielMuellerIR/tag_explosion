@@ -233,8 +233,11 @@ function modal(title, content, actions = [{ title: "Schließen" }]) {
     $('dialog-content').scrollTop = 0;
   });
 }
+function errorMessage(error) {
+  return typeof error?.message === "string" ? error.message : String(error);
+}
 function showError(error) {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = errorMessage(error);
   status(message);
   return modal("Hinweis", message);
 }
@@ -2188,8 +2191,7 @@ async function settings() {
     saveError.textContent = "";
   };
   const showSaveError = (error) => {
-    const message = typeof error?.message === "string" ? error.message : String(error);
-    saveError.textContent = t(message);
+    saveError.textContent = t(errorMessage(error));
     saveError.hidden = false;
     saveError.scrollIntoView?.({ block: "nearest" });
   };
@@ -2333,8 +2335,7 @@ async function settings() {
             value.value = "";
             status(t("Zugangsdaten gespeichert"));
           } catch (error) {
-            const message = typeof error?.message === "string" ? error.message : String(error);
-            credentialError.textContent = t(message);
+            credentialError.textContent = t(errorMessage(error));
             credentialError.hidden = false;
           }
         }),
@@ -2383,10 +2384,9 @@ async function settings() {
         status(message);
       }
     } catch (error) {
-      const message = typeof error?.message === "string" ? error.message : String(error);
       updateStatus.className = "error-message";
       updateStatus.setAttribute("role", "alert");
-      updateStatus.textContent = t(message);
+      updateStatus.textContent = t(errorMessage(error));
       updateStatus.hidden = false;
     } finally {
       checkUpdatesButton.disabled = false;
@@ -2462,7 +2462,7 @@ async function updates(automatic = false) {
     }
   } catch (error) {
     if (!automatic && dialogPending()) {
-      status(typeof error?.message === "string" ? error.message : String(error));
+      status(errorMessage(error));
       return;
     }
     throw error;

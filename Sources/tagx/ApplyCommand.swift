@@ -130,7 +130,7 @@ struct Apply: ParsableCommand {
                 stamps[url] = snapshot.stamp
                 inputs.append(TagRuleInput(url: url, kind: kind, values: snapshot.value))
             } catch {
-                readErrors[url.path] = Self.describe(error)
+                readErrors[url.path] = describeCLIError(error)
                 items.append(Item(file: url.path, kind: kind, changes: [], changed: nil,
                                   error: readErrors[url.path]))
             }
@@ -172,7 +172,7 @@ struct Apply: ParsableCommand {
                 let values = Dictionary(uniqueKeysWithValues: items[index].changes.map { ($0.field, $0.allNewValues) })
                 items[index].changed = try Parse.write(fields: newValues, to: url, ruleValues: values, expecting: stamps[url], imageReading: imageReadings[url])
             } catch {
-                items[index].error = Self.describe(error)
+                items[index].error = describeCLIError(error)
                 failed = true
             }
         }
@@ -207,12 +207,5 @@ struct Apply: ParsableCommand {
             let target = change.newDisplay.isEmpty ? "(remove)" : change.newDisplay
             print("  \(change.field): \(change.oldDisplay) -> \(target)")
         }
-    }
-
-    /// ArgumentParsers `ValidationError` trägt seinen Text in `message`;
-    /// `localizedDescription` wäre dort nur ein generischer Satz.
-    private static func describe(_ error: Error) -> String {
-        if let validation = error as? ValidationError { return validation.message }
-        return error.localizedDescription
     }
 }

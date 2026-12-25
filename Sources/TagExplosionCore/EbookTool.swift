@@ -371,17 +371,26 @@ public enum EbookTool {
     /// Einheitliche Subformat-Auflösung für alle E-Book-Fähigkeitsabfragen:
     /// Ein bereits erkanntes Format wird ohne erneuten Dateizugriff übernommen;
     /// ohne Format löst die Prüfung Symlinks auf und prüft den Inhalt.
-    private static func resolvedSubformat(for url: URL, format: DetectedFormat?) -> String? {
+    private static func resolvedSubformatInfo(for url: URL, format: DetectedFormat?) -> (subformat: String, needsExtensionOverride: Bool)? {
         if let format {
             guard format.kind == .ebook else { return nil }
-            return format.subformat
+            let override = format.detectionSource == .contentSniff
+                || format.subformat != url.pathExtension.lowercased()
+            return (format.subformat, override)
         }
         let target = MediaFormats.canonicalFileURL(url)
         if let detected = try? MediaFormats.detect(target) {
             guard detected.kind == .ebook else { return nil }
-            return detected.subformat
+            let override = detected.detectionSource == .contentSniff
+                || detected.subformat != url.pathExtension.lowercased()
+            return (detected.subformat, override)
         }
-        return target.pathExtension.lowercased()
+        let ext = target.pathExtension.lowercased()
+        return (ext, ext != url.pathExtension.lowercased())
+    }
+
+    private static func resolvedSubformat(for url: URL, format: DetectedFormat?) -> String? {
+        resolvedSubformatInfo(for: url, format: format)?.subformat
     }
 
     private static func supportsSeries(subformat: String) -> Bool {
@@ -393,12 +402,12 @@ public enum EbookTool {
     }
 
     public static func readCover(url: URL, format: DetectedFormat? = nil) throws -> Artwork? {
-        guard let subformat = resolvedSubformat(for: url, format: format) else { return nil }
-        switch backend(forExtension: subformat) {
+        guard let resolved = resolvedSubformatInfo(for: url, format: format) else { return nil }
+        switch backend(forExtension: resolved.subformat) {
         case .epub: return try EpubFile.readCover(url: url)
         case .pdf, nil: return nil
         case .calibre:
-            let detectedExtension = format?.detectionSource == .contentSniff ? subformat : nil
+            let detectedExtension = resolved.needsExtensionOverride ? resolved.subformat : nil
             return try readCalibreContents(url: url, includeCover: true, detectedExtension: detectedExtension).cover
         }
     }

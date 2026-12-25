@@ -1,10 +1,14 @@
 import AppKit
+import SwiftUI
 import TagExplosionCore
 
 @MainActor
 open class MetadataPreviewController: NSViewController {
     public typealias Reader = @Sendable (URL) async throws -> MetadataPreview
     private let reader: Reader
+    let playback = PreviewPlayback()
+    private var visible = false
+    private var preparedURL: URL?
     private var requestID = UUID()
     private var preparation: Task<Void, Never>?
     private(set) var preview: MetadataPreview?
@@ -31,7 +35,25 @@ open class MetadataPreviewController: NSViewController {
         preferredContentSize = NSSize(width: 680, height: 600)
     }
 
+    // Quick Look darf unsichtbare Vorschauen vorladen. Nur die angezeigte
+    // Datei darf Ton ausgeben, auch bei Wiederverwendung des Controllers.
+    open override func viewDidAppear() {
+        super.viewDidAppear()
+        visible = true
+        if let preparedURL, let stamp = preview?.stamp {
+            playback.startAudio(at: preparedURL, expecting: stamp)
+        }
+    }
+
+    open override func viewWillDisappear() {
+        visible = false
+        playback.stop()
+        super.viewWillDisappear()
+    }
+
     public func prepare(at url: URL, completionHandler handler: @escaping (Error?) -> Void) {
+        playback.stop()
+        preparedURL = nil
         preparation?.cancel()
         requestID = UUID()
         let request = requestID
@@ -46,7 +68,12 @@ open class MetadataPreviewController: NSViewController {
                     return
                 }
                 self.preview = preview
-                let content = preview.makeView()
+                preparedURL = url
+                let content = NSHostingView(rootView: VStack(spacing: 0) {
+                    MetadataPreviewView(preview: preview, playback: playback, url: url)
+                    AudioControls(playback: playback, chapters: preview.chapters)
+                })
+                content.sizingOptions = []
                 content.translatesAutoresizingMaskIntoConstraints = false
                 view.addSubview(content)
                 NSLayoutConstraint.activate([
@@ -55,6 +82,7 @@ open class MetadataPreviewController: NSViewController {
                     content.topAnchor.constraint(equalTo: view.topAnchor),
                     content.bottomAnchor.constraint(equalTo: view.bottomAnchor),
                 ])
+                if visible, let stamp = preview.stamp { playback.startAudio(at: url, expecting: stamp) }
                 handler(nil)
             } catch {
                 handler(requestID == request && !Task.isCancelled ? error : CocoaError(.userCancelled))

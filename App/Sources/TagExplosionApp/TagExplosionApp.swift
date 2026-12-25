@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         userDriverDelegate: nil
     )
     private var terminationReplyPending = false
+    private var metadataWindow: MetadataPreviewWindow?
 
     /// Finder, Dock und `open -a` liefern Dateien über diesen Weg — zuverlässig
     /// auch beim Kaltstart, anders als SwiftUIs `onOpenURL`. Wohin die Dateien
@@ -52,6 +53,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    @objc(previewMetadataInTagExplosion:userData:error:)
+    func previewMetadataInTagExplosion(_ pasteboard: NSPasteboard, userData: String?,
+                                       error: AutoreleasingUnsafeMutablePointer<NSString?>) {
+        let urls = FinderService.fileURLs(from: pasteboard)
+        guard !urls.isEmpty else {
+            error.pointee = String(localized: "Keine Dateien ausgewählt.") as NSString
+            return
+        }
+        let window = metadataWindow ?? MetadataPreviewWindow()
+        metadataWindow = window
+        window.show(urls)
+    }
+
     /// Startet man die App aus dem Finder mit einer Datei ("Öffnen mit …",
     /// Drag aufs Dock-Symbol), legt SwiftUI überhaupt kein Fenster der
     /// `WindowGroup` an — `NSApp.windows` bleibt leer. Die App läuft dann
@@ -65,7 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func showWindowIfHidden() {
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(500))
-            guard !NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain }) else { return }
+            guard metadataWindow == nil, !NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain }) else { return }
             WindowSessions.shared.requestWindow()
         }
     }
@@ -166,6 +180,12 @@ struct FileCommands: Commands {
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
+        // Das Menü bleibt auch ohne Editorfenster aktiv. So erreicht der
+        // Finder-Dienst die richtige Szene selbst bei sichtbarer Vorschau.
+        let open = openWindow
+        let _ = WindowSessions.shared.installEditorOpener {
+            open(id: TagExplosionApp.windowGroupID)
+        }
         CommandGroup(replacing: .newItem) {
             Button("Neues Fenster") {
                 openWindow(id: TagExplosionApp.windowGroupID)
@@ -233,6 +253,7 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            FinderSettings()
             Section {
                 Toggle("Originale vor jeder Änderung in den Papierkorb kopieren", isOn: $safeMode)
                     .onChange(of: safeMode) { AppModel.applySafeMode() }
@@ -302,8 +323,8 @@ struct SettingsView: View {
             MediaInfoSettingsSection()
             CLISettingsSection()
         }
-        .padding(20)
-        .frame(width: 460)
+        .formStyle(.grouped)
+        .frame(width: 540, height: 600)
         .onAppear { backedUpBytes = TrashBackup.shared.backedUpBytes }
     }
 

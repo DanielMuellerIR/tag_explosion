@@ -97,5 +97,5 @@ if [ "$actual_cli_version" != "$version" ]; then
 fi
 
 echo
-echo "INSTALL OK: $dest ($version)"
 echo "CLI: $installed_cli (wird beim ersten Start der App sicher im PATH verlinkt)"
+echo "INSTALL OK: $dest ($version)"

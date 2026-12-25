@@ -50,14 +50,15 @@ public enum CLIInstallation {
         case .ineligible(let reason, let cliPath):
             return .ineligible(reason: reason, cliPath: cliPath)
         case .eligible(let cliPath, let candidates):
-            switch scanCandidates(candidates, expectedTarget: cliPath) {
+            switch scanCandidates(candidates, expectedTarget: cliPath, home: configuration.homeDirectory) {
             case .alreadyInstalled(let linkPath):
                 return .installed(linkPath: linkPath, cliPath: cliPath)
             case .conflict(let existingPath):
                 return .conflict(existingPath: existingPath, cliPath: cliPath)
             case .absent:
                 let preferred = firstWritableDirectory(in: candidates, allowCreateUserDir: true,
-                                                       userDirectory: configuration.userCandidateDirectory)
+                                                       userDirectory: configuration.userCandidateDirectory,
+                                                       home: configuration.homeDirectory)
                     ?? configuration.userCandidateDirectory
                 return .notInstalled(cliPath: cliPath, preferredDirectory: preferred)
             }
@@ -72,7 +73,7 @@ public enum CLIInstallation {
         case .ineligible(let reason, let cliPath):
             return .ineligible(reason: reason, cliPath: cliPath)
         case .eligible(let cliPath, let candidates):
-            switch scanCandidates(candidates, expectedTarget: cliPath) {
+            switch scanCandidates(candidates, expectedTarget: cliPath, home: configuration.homeDirectory) {
             case .alreadyInstalled(let linkPath):
                 return .installed(linkPath: linkPath, cliPath: cliPath)
             case .conflict(let existingPath):
@@ -83,7 +84,7 @@ public enum CLIInstallation {
                     if isUserDir {
                         guard ensureSafeUserDirectory(directory, home: configuration.homeDirectory) else { continue }
                     }
-                    guard let dirfd = openTrustedWritableDirectory(directory) else { continue }
+                    guard let dirfd = openTrustedWritableDirectory(directory, home: configuration.homeDirectory) else { continue }
                     defer { close(dirfd) }
                     if symlinkat(cliPath, dirfd, "tagx") == 0 {
                         return .installed(linkPath: "\(directory)/tagx", cliPath: cliPath)
@@ -112,7 +113,7 @@ public enum CLIInstallation {
             return inspect(configuration: configuration)
         }
         for directory in candidates {
-            guard let dirfd = openTrustedWritableDirectory(directory) else { continue }
+            guard let dirfd = openTrustedWritableDirectory(directory, home: configuration.homeDirectory) else { continue }
             defer { close(dirfd) }
             guard let target = readLinkInDirectory(dirfd, name: "tagx"),
                   target == cliPath else { continue }
@@ -183,9 +184,9 @@ public enum CLIInstallation {
         return .eligible(cliPath: cliPath, candidates: candidates)
     }
 
-    private static func scanCandidates(_ candidates: [String], expectedTarget: String) -> CandidateScan {
+    private static func scanCandidates(_ candidates: [String], expectedTarget: String, home: URL) -> CandidateScan {
         for directory in candidates {
-            guard let dirfd = openTrustedDirectory(directory, requireWritable: false) else {
+            guard let dirfd = openTrustedDirectory(directory, home: home, requireWritable: false) else {
                 // Nicht existierendes Verzeichnis überspringen; unsicheres Verzeichnis beim Schreiben ablehnen.
                 continue
             }
@@ -230,10 +231,11 @@ public enum CLIInstallation {
     private static func firstWritableDirectory(
         in candidates: [String],
         allowCreateUserDir: Bool,
-        userDirectory: String
+        userDirectory: String,
+        home: URL
     ) -> String? {
         for directory in candidates {
-            if let fd = openTrustedWritableDirectory(directory) {
+            if let fd = openTrustedWritableDirectory(directory, home: home) {
                 close(fd)
                 return directory
             }
@@ -244,22 +246,56 @@ public enum CLIInstallation {
         return nil
     }
 
-    private static func openTrustedWritableDirectory(_ path: String) -> Int32? {
-        openTrustedDirectory(path, requireWritable: true)
+    private static func openTrustedWritableDirectory(_ path: String, home: URL) -> Int32? {
+        openTrustedDirectory(path, home: home, requireWritable: true)
+    }
+
+    private static func cleanAbsolutePathWithoutParentTraversal(_ rawPath: String) -> String? {
+        guard rawPath.hasPrefix("/") else { return nil }
+        let parts = rawPath.split(separator: "/").map(String.init)
+        guard !parts.contains("..") else { return nil }
+        let filtered = parts.filter { !$0.isEmpty && $0 != "." }
+        return "/" + filtered.joined(separator: "/")
+    }
+
+    /// Übersetzt ausschließlich das Benutzer-Home sowie bekannte, root-kontrollierte
+    /// macOS-Systempräfixe (`/var`, `/tmp`, `/etc` → `/private/...`), ohne Symlinks
+    /// in den eigentlichen Kandidaten- oder Benutzerkomponenten aufzulösen.
+    private static func normalizeCandidatePath(_ rawPath: String, home: URL) -> String? {
+        guard let clean = cleanAbsolutePathWithoutParentTraversal(rawPath) else { return nil }
+        if let cleanHome = cleanAbsolutePathWithoutParentTraversal(home.path),
+           clean == cleanHome || clean.hasPrefix(cleanHome + "/") {
+            let canonicalHome = canonicalPath(cleanHome)
+            return canonicalHome + clean.dropFirst(cleanHome.count)
+        }
+        for (prefix, target) in [("/var", "/private/var"), ("/tmp", "/private/tmp"), ("/etc", "/private/etc")] {
+            guard clean == prefix || clean.hasPrefix(prefix + "/") else { continue }
+            var st = stat()
+            if lstat(prefix, &st) == 0,
+               (st.st_mode & S_IFMT) == S_IFLNK,
+               st.st_uid == 0,
+               canonicalPath(prefix) == target {
+                return target + clean.dropFirst(prefix.count)
+            }
+        }
+        return clean
     }
 
     /// Öffnet die gesamte Pfadkette ab `/` komponentenweise über Deskriptoren (`openat`
-    /// mit `O_NOFOLLOW`), prüft Eigentümer und fehlende ungeschützte Welt-Schreibbarkeit
-    /// auf jeder Komponente und wertet Schreibrechte am geöffneten Deskriptor aus.
-    private static func openTrustedDirectory(_ rawPath: String, requireWritable: Bool) -> Int32? {
-        let canonical = canonicalPath(rawPath)
-        guard canonical.hasPrefix("/") else { return nil }
+    /// mit `O_NOFOLLOW`), prüft Eigentümer und fehlende Welt-Schreibbarkeit auf jeder
+    /// Komponente (Sticky-Bit gilt nur für root-eigene Zwischenverzeichnisse, niemals
+    /// am Zielordner) und wertet Schreibrechte am geöffneten Deskriptor aus.
+    private static func openTrustedDirectory(_ rawPath: String, home: URL, requireWritable: Bool) -> Int32? {
+        guard let normalized = normalizeCandidatePath(rawPath, home: home),
+              normalized.hasPrefix("/") else { return nil }
+        let components = normalized.split(separator: "/").map(String.init)
+        guard !components.isEmpty else { return nil }
         var fd = open("/", O_RDONLY | O_DIRECTORY)
         guard fd >= 0 else { return nil }
 
         let euid = geteuid()
-        let components = canonical.split(separator: "/").map(String.init)
-        for component in components {
+        for (index, component) in components.enumerated() {
+            let isLeaf = (index == components.count - 1)
             let next = openat(fd, component, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
             close(fd)
             guard next >= 0 else { return nil }
@@ -269,8 +305,9 @@ public enum CLIInstallation {
                 return nil
             }
             let ownerOK = (st.st_uid == euid || st.st_uid == 0)
-            let worldWritableWithoutSticky = ((st.st_mode & S_IWOTH) != 0) && ((st.st_mode & S_ISVTX) == 0)
-            guard ownerOK, !worldWritableWithoutSticky else {
+            let worldWritable = (st.st_mode & S_IWOTH) != 0
+            let stickyRootIntermediate = !isLeaf && st.st_uid == 0 && (st.st_mode & S_ISVTX) != 0
+            guard ownerOK, (!worldWritable || stickyRootIntermediate) else {
                 close(next)
                 return nil
             }
@@ -296,18 +333,12 @@ public enum CLIInstallation {
     /// Legt `~/.local/bin` innerhalb `home` komponentenweise descriptor-relativ an,
     /// ohne Symlinks zu folgen.
     private static func ensureSafeUserDirectory(_ directory: String, home: URL) -> Bool {
-        let homePath = canonicalPath(home.path)
-        let rawHome = home.standardizedFileURL.path
-        let rawTarget = URL(fileURLWithPath: directory).standardizedFileURL.path
-        let target: String
-        if rawTarget == rawHome || rawTarget.hasPrefix(rawHome + "/") {
-            target = homePath + rawTarget.dropFirst(rawHome.count)
-        } else {
-            target = rawTarget
-        }
+        guard let cleanHome = cleanAbsolutePathWithoutParentTraversal(home.path),
+              let target = normalizeCandidatePath(directory, home: home) else { return false }
+        let homePath = canonicalPath(cleanHome)
         guard target == homePath || target.hasPrefix(homePath + "/") else { return false }
 
-        guard var fd = openTrustedDirectory(homePath, requireWritable: false) else { return false }
+        guard var fd = openTrustedDirectory(homePath, home: home, requireWritable: false) else { return false }
         let euid = geteuid()
         let relative = String(target.dropFirst(homePath.count))
             .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
@@ -325,7 +356,7 @@ public enum CLIInstallation {
             var st = stat()
             guard fstat(next, &st) == 0,
                   st.st_uid == euid,
-                  ((st.st_mode & S_IWOTH) == 0 || (st.st_mode & S_ISVTX) != 0) else {
+                  (st.st_mode & S_IWOTH) == 0 else {
                 close(next)
                 return false
             }

@@ -6,7 +6,7 @@
 
 **🌐 Sprache / Language:** [English](README.md) · [Deutsch](README.de.md)
 
-[Installation](#installation) · [Formate](#unterstützte-formate) · [Dateisicherheit](#wie-die-dateien-geschützt-werden) · [CLI & KI-Agenten](#cli) · [Agenten-CLI-Referenz (EN)](docs/cli-agents.md)
+[Installation](#installation) · [Finder & Quick Look](#finder-integration) · [Formate](#unterstützte-formate) · [Dateisicherheit](#wie-die-dateien-geschützt-werden) · [CLI & KI-Agenten](#cli) · [Agenten-CLI-Referenz (EN)](docs/cli-agents.md)
 
 <p align="center">
   <strong>Desktop-App und skriptfähige CLI (<code>tagx</code>) für macOS und Linux zum Anzeigen und Bearbeiten von Medien-Metadaten —
@@ -343,24 +343,138 @@ mit `TAGX_ONLINE=1` (`tagx lookup --privacy` zeigt den Hinweis).
 
 ## Finder-Integration
 
-Ab 0.47.0 bietet Tag Explosion eine Quick-Look-Metadatenvorschau für MP3,
-M4A/M4B, AIFF, WAV, FLAC, Ogg/Opus, MP4/M4V, Matroska und EPUB. Sie zeigt Tags
-und Cover, bei Audio auch technische Daten und Kapitel, wenn macOS die
-Erweiterung auswählt. Die installierte EPUB-Metadatenvorschau ist geprüft.
-Bei verbreiteten Formaten kann macOS seine eingebaute Vorschau bevorzugen:
-Im MP3-Finder-Test blieb der System-Audioplayer erhalten. Die Erweiterung
-liest nur lokal.
+Welche Vorschau erscheint, hängt davon ab, wie du die Datei öffnest.
 
-Dateien, Mehrfachauswahlen und Ordner lassen sich im Finder-Kontextmenü unter
-**Dienste → In Tag Explosion öffnen** übergeben. Falls ein Dienst oder die
-Quick-Look-Erweiterung nicht erscheint, dessen Aktivierung in den macOS-
-Systemeinstellungen prüfen. Die Aktivierung allein garantiert keinen Vorrang
-der Erweiterung vor der Systemvorschau.
+| Aufruf unter macOS | Audio | Video | EPUB |
+| --- | --- | --- | --- |
+| Quick Look, wenn macOS Tag Explosion auswählt | Wiedergabe mit Wellenform, Tempo und Kapiteln | Metadaten | Leseprobe mit Inhaltsverzeichnis |
+| Finder-Dienst „Metadatenvorschau in Tag Explosion“ | Wie Quick Look, optional weitere Codecs | Metadaten, optional MediaInfo | Dieselbe Leseprobe |
+| Optionaler Leertastenhelfer | Wiedergabe wie im Dienst | Wiedergabe mit Spurwahl und Details | Leertaste bleibt bei Quick Look |
+
+Für eine bestimmte Hörbuchstelle klickst du in die Wellenform. Bei EPUB
+wählst du im Inhaltsverzeichnis, wo die Leseprobe mit bis zu vier Textseiten beginnt.
+Beides geht ohne geöffneten Editor.
+
+### Leertaste für Audio und Video
+
+Unter **Tag Explosion → Einstellungen → Finder** lässt sich die Vorschau
+für die normale Leertaste einschalten. Sie ist zunächst aus. Erlaube
+**Tag Explosion Finder** unter **Systemeinstellungen → Datenschutz & Sicherheit →
+Bedienungshilfen** den Zugriff. Falls macOS zusätzlich nach dem Anmeldeobjekt
+fragt, bestätige es unter **Allgemein → Anmeldeobjekte & Erweiterungen**.
+Der Helfer läuft auch bei geschlossenem Editor. Derselbe Schalter beendet
+ihn und entfernt das Anmeldeobjekt.
+
+Markiere eine einzelne lokale Datei in einem Finder-Fenster und drücke die
+Leertaste. Die Leertaste oder Escape schließt das Fenster wieder.
+
+- **Audio** – Abspielbare Dateien starten sofort, auch MP4 ohne Videospur.
+  Unter Cover und Metadaten kannst du pausieren, fortsetzen, zehn Sekunden
+  springen oder in die Wellenform klicken und ziehen. Senkrechte Linien
+  markieren Kapitel. Mit den äußeren Tasten wechselst du zum vorigen oder
+  nächsten Kapitel. Wähle ein Kapitel im Menü oder in der aufgeklappten
+  Liste. Das Tempomenü reicht von 0,5× bis 2×. Unter der Wellenform
+  stehen Position und Restzeit auf der Zeitachse. Ein Sprung während
+  der Pause lässt die Wiedergabe pausiert. Bei nicht unterstützten Codecs
+  bleiben die verfügbaren Metadaten sichtbar.
+- **Tasten für Audio und Video** – **K** pausiert oder setzt fort.
+  **← / →** springen zehn Sekunden zurück bzw. vor, **⌘↓ / ⌘↑** eine
+  Minute. Halte die Tasten zum wiederholten Springen gedrückt. Das geht
+  auch bei Pause. **↑ / ↓** wechseln die Datei in der Finder-Sortierung.
+  Beim Schließen bleibt diese Datei im Finder markiert.
+- **Video** – MP4, M4V und MOV starten bei unterstütztem Codec sofort.
+  Unter dem Bild stehen Laufzeit, Videoformat und Auflösung, bei
+  ausreichender Breite auch Tonformat, Audiobitrate und Dateigröße.
+  Ein Klick auf die Zeile öffnet oder schließt rechts die Details.
+  Bei Hochkantvideos wird das Fenster dafür nach Möglichkeit breiter.
+  Auch bei **Alle Tags**, **MediaInfo** und den einzelnen Spuren lässt
+  sich die ganze Überschriftszeile anklicken.
+
+  Ein Klick ins Bild pausiert den Film oder setzt ihn fort.
+  Bewegst du die Maus über das Bild, erscheinen Zeitachse,
+  Lautstärke und bei nativen Dateien AirPlay. Über die Sprechblase neben
+  den Details kannst du bei mehreren Tonspuren die Sprache wechseln oder
+  vorhandene Untertitel ein- und ausschalten. Für **MKV und WebM** benötigt
+  der Helfer die unten beschriebenen Zusatzprogramme.
+
+  Die Videovorschau merkt sich ihre Fensterposition und — nach manueller
+  Größenänderung — auch deine Wunschgröße unabhängig vom Seitenverhältnis
+  des nächsten Videos. Bei Änderungen an den Bildschirmen wird das Fenster
+  vollständig in den sichtbaren Bereich geklemmt, damit es stets erreichbar
+  und verschiebbar bleibt. Der Button rechts neben den Details oder **⌘0**
+  setzt die Größe wieder auf den Standardwert zurück.
+- **Andere Dateien** – Bei Textfeldern, Mehrfachauswahl und nicht erkannten
+  Dateien bleibt die Leertaste beim Finder. Wechselt die Auswahl auf einen
+  anderen Dateityp ohne eigene Vorschau, schließt sich das Fenster. Die
+  nächste Leertaste öffnet Quick Look.
+
+Der Helfer prüft nur Tastaturereignisse, die an den Finder gehen. Er speichert
+keine Tasteneingaben. Die Freigabe für Bedienungshilfen ist weiter gefasst.
+Öffnen mit Doppelklick, Standardprogramme, die rechte Vorschauspalte und
+Tastenkombinationen wie ⌥ Leertaste bleiben unverändert.
+
+### Zusätzliche Codecs unter macOS
+
+Der Leertastenhelfer kann MKV und WebM mit separat installiertem FFmpeg
+abspielen. Er und der Finder-Dienst nutzen es außerdem für Audio, das
+macOS nicht selbst decodiert, etwa WMA, WavPack, True Audio oder MKA.
+Bei Bedarf kannst du es über Homebrew mit `brew install ffmpeg` installieren.
+Die Vorschau sucht `ffmpeg` und `ffprobe` gemeinsam in `/opt/homebrew/bin`,
+`/usr/local/bin` oder `/opt/local/bin`. Video benötigt den Encoder
+`h264_videotoolbox`, Ton den AAC-Encoder. Die App lädt nichts nach.
+
+Die Vorschau berechnet die angeforderten Abschnitte lokal und reicht sie
+über die Loopback-Adresse des Mac an den Player weiter. Das Original bleibt
+unverändert. Der Start kann dadurch etwas länger dauern. Die Vorschau
+begrenzt das Bild auf 1920 × 1080 und den Ton auf Stereo. Sie unterstützt
+eingebettete Textuntertitel, keine Bilduntertitel wie PGS. Ist keine
+Wiedergabe möglich, lassen sich die verfügbaren Details weiterhin öffnen.
+Mehr zu [Lizenzen und Auslieferung](THIRD-PARTY-NOTICES.md#optionale-medienvorschau-und-ffmpeg).
+
+### Finder-Dienste und Quick Look
+
+Im Finder öffnet **Dienste → Metadatenvorschau in Tag Explosion** ein
+eigenes Fenster für Audio, Video und EPUB. Bei Mehrfachauswahl wechseln
+**↑ / ↓** zwischen den Dateien. Escape schließt die Vorschau. Ein
+Tastenkürzel lässt sich unter **Systemeinstellungen → Tastatur →
+Tastaturkurzbefehle → Dienste** zuweisen.
+
+Die Vorschau zeigt Cover, Titel und je nach Datei Laufzeit, Kapitelzahl,
+Dateigröße, Format, Bitrate, Abtastrate, Kanäle und Encoder. Tags und
+Kapitel lassen sich aufklappen. Für Audio und Video ergänzt der Dienst
+bei verfügbarem MediaInfo den Bitratenmodus und den Bericht nach Spuren.
+Der gemeldete Modus belegt keine bestimmte Encoder-Einstellung.
+
+Auch im Dienst und in unserer Quick-Look-Erweiterung startet unterstütztes
+Audio beim Anzeigen. Zeitachse, Kapitelwahl und Wiedergabetasten sind
+direkt im Fenster verfügbar. Auch hier pausiert **K** und du kannst mit
+**← / →** und **⌘↓ / ⌘↑** springen oder die Tasten gedrückt halten.
+In Quick Look gilt das für Tasten, die macOS an die Erweiterung weitergibt.
+Für Filme zeigen diese beiden Ansichten nur Metadaten. Den Videoplayer
+bietet der Leertastenhelfer.
+
+Bei **EPUB** kannst du im Dienst und in der Erweiterung bis zu vier
+Textseiten ab Buchanfang lesen. Über das Inhaltsverzeichnis öffnest du
+eine neue Leseprobe am gewählten Abschnitt. Die Seiten werden aus dem Text
+gebildet. Externe Inhalte und Skripte bleiben deaktiviert.
+
+Ohne Helfer öffnet die Leertaste Quick Look. Die Erweiterung bietet dieselbe
+Ansicht mit lokal gelesenen Daten für MP3, M4A/M4B, AIFF, WAV, FLAC,
+Ogg/Opus, WMA, True Audio, WavPack, MP4/M4V, Matroska und EPUB an.
+macOS wählt die Vorschau und
+kann den eigenen Player bevorzugen. Die Erweiterung startet keine externen
+Programme. Die Vorschau für `.wwwoerter` bleibt beim Anbieter des Formats.
+
+**Dienste → In Tag Explosion öffnen** öffnet Dateien und Ordner im Editor.
+Fehlende Dienste und Erweiterungen lassen sich in den Systemeinstellungen
+aktivieren.
 
 ## Installation
 
-Das notarisierte macOS-DMG oder das Linux-x86_64-AppImage aus dem
-[aktuellen GitHub-Release](https://github.com/DanielMuellerIR/tag_explosion/releases/latest) laden.
+Unter [GitHub Releases](https://github.com/DanielMuellerIR/tag_explosion/releases)
+findest du das signierte und notarisierte DMG für macOS und das signierte
+AppImage für Linux x86_64. Die neuesten Pakete können in unterschiedlichen
+Releases stehen. Die Markierung „Latest“ folgt dem Linux-Updatekanal.
 
 **macOS:** DMG öffnen und `TagExplosion.app` auf den Ordner `Programme` ziehen.
 Benötigt macOS 14 oder neuer und Apple Silicon (`arm64`). Es gibt keinen
@@ -575,14 +689,15 @@ E-Rechnungsprüfungen sichern weder rechtliche oder steuerliche Gültigkeit
 noch die Annahme durch einen Empfänger zu. Siehe
 [Prüfumfang und Grenzen](docs/e-invoice-validation.md).
 
-TagLib (LGPL-2.1-only oder MPL-1.1) wird dynamisch gelinkt und im
-App-Bundle mitgeliefert, bleibt dort also austauschbar. Der Bibliothekscode
-bleibt dabei unverändert; nur die Install-Namen werden auf den Ordner im
-Bundle umgebogen und die Dateien neu signiert. Ebenfalls gelinkt
-sind Sparkle (MIT), ZIPFoundation (MIT) und swift-argument-parser (Apache-2.0).
-mediainfo (BSD-2), exiftool (Artistic/GPL) und Calibres `ebook-meta` (GPL)
-werden weder gebündelt noch gelinkt, sondern nur als externe Programme
-aufgerufen. Die Feldbezeichnungen der E-Rechnungs-Anzeige folgen dem
+Die MIT-Lizenz gilt für den eigenen Code. Tag Explosion nutzt TagLib
+dynamisch, ZIPFoundation und Swift Argument Parser sowie auf dem Mac
+Sparkle. KoSIT und veraPDF laufen mit einer eigenen Java-Laufzeit.
+Die zugehörigen Quellen liegen beim jeweiligen Download. Für macOS sind
+das zwei Prüfer-ZIPs und ab 0.61.2 das TagLib-Archiv. Für Linux gibt es
+zwei Prüfer-ZIPs und ein Bibliotheks-ZIP. MediaInfo, ExifTool, Calibre,
+Chromaprint und FFmpeg sind separat installierbare Programme.
+
+Die Feldbezeichnungen der E-Rechnungs-Anzeige folgen dem
 semantischen Modell der EN 16931 und den UNTDID-/UN-ECE-Codelisten; es wird
 kein Text aus den Normdokumenten wiedergegeben, die Kurzbezeichnungen sind
 eigene Formulierungen. Vollständige Lizenztexte und die Begründung:

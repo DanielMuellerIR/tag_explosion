@@ -129,8 +129,9 @@ struct LyricsEntryTests {
         #expect(try Data(contentsOf: url) == bytes)
     }
 
-    @Test("Später NFO-Konflikt nennt die bereits geschriebene LRC")
-    func sidecarFailureReportsCompletedFile() throws {
+    @Test("Später NFO-Konflikt nennt die bereits geschriebenen Dateien in Reihenfolge",
+          arguments: [false, true])
+    func sidecarFailureReportsCompletedFile(mediaWritten: Bool) throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -149,10 +150,15 @@ struct LyricsEntryTests {
         let foreign = Data("<movie><title>Fremde neue Fassung</title></movie>".utf8)
         try foreign.write(to: nfoURL)
         do {
-            try AppFileIO.writeAudioSidecars(audio, for: media)
+            try AppFileIO.writeAudioSidecars(audio, for: media,
+                                              completed: mediaWritten ? [media.path] : [])
             Issue.record("NFO-Konflikt fehlt")
         } catch let error as PartialSaveError {
-            #expect(error.completed == ["video.lrc"])
+            if mediaWritten {
+                #expect(error.completed == ["video.mp4", "video.lrc"])
+            } else {
+                #expect(error.completed == ["video.lrc"])
+            }
             #expect(error.underlying as? TagError == .fileChangedOnDisk(path: nfoURL.path))
         }
         #expect(try LRC.loadSidecar(for: media) == lines)

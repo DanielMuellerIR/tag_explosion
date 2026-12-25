@@ -192,9 +192,18 @@ enum CLIRuntime {
             }
             return (kositURL, kositSource, URL(fileURLWithPath: trimmed), .environment)
         }
+        if kositSource == .bundled {
+            guard let bundledPDF = bundledPDFValidatorURL else {
+                return (kositURL, kositSource, nil, .unavailable)
+            }
+            return (kositURL, kositSource, bundledPDF, .bundled)
+        }
         let sibling = kositURL.deletingLastPathComponent().appendingPathComponent("PDFValidator")
-        let source: ValidatorSource = (kositSource == .bundled) ? .bundled : .sibling
-        return (kositURL, kositSource, sibling, source)
+        var siblingIsDir: ObjCBool = false
+        if FileManager.default.fileExists(atPath: sibling.path, isDirectory: &siblingIsDir), siblingIsDir.boolValue {
+            return (kositURL, kositSource, sibling, .sibling)
+        }
+        return (kositURL, kositSource, nil, .unavailable)
     }
 
     static func hasCompleteKoSITBundle(_ url: URL) -> Bool {

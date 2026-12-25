@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 import TagExplosionCore
-import TagExplosionPreviewSupport
+@testable import TagExplosionPreviewSupport
 import TagExplosionTestSupport
 
 @Suite("Quick-Look-Metadaten")
@@ -22,4 +22,38 @@ struct MetadataPreviewTests {
         #expect(try Data(contentsOf: url) == before)
     }
 
+    @Test("Codec, Größe und Laufzeit ohne externe Programme",
+          arguments: ["sample.m4a", "sample.m4b", "sample.mp3", "sample.flac", "chapters.m4b"])
+    func audioPreview(_ fixture: String) throws {
+        let url = try MediaTestFixtures.directory().appendingPathComponent(fixture)
+        let preview = try MetadataPreview.read(url: url)
+        #expect(preview.stamp?.size == Int64(try Data(contentsOf: url).count))
+        #expect((preview.audio?.lengthMilliseconds ?? 0) > 0)
+        switch url.pathExtension {
+        case "m4a", "m4b": #expect(preview.codec?.hasPrefix("AAC") == true)
+        case "mp3": #expect(preview.codec == "MP3")
+        case "flac": #expect(preview.codec == "FLAC")
+        default: break
+        }
+        if fixture == "chapters.m4b" { #expect(!preview.chapters.isEmpty) }
+    }
+
+    @Test("Lange Hörbücher, doppelte Autoren und getrennte Audio-/Containerbitraten")
+    func audiobook() {
+        let preview = MetadataPreview(fileName: "Buch.m4b", rows: [
+            ("TITLE", "Titel"), ("ALBUM", "Titel"), ("artist", "A"), ("ARTIST", "B"),
+            ("COMPOSER", "C"), ("DATE", "2026")
+        ])
+        #expect(preview.creator == "A, B")
+        #expect(preview.subtitle == "2026")
+        #expect(preview.tag("NARRATOR") == nil)
+        #expect(MetadataPreview.time(100_800_000) == "28:00:00")
+        let report = MediaInfoReport(tracks: [
+            MediaInfoTrack(type: "General", fields: [.init(key: "OverallBitRate", value: "84000")]),
+            MediaInfoTrack(type: "Audio", fields: [.init(key: "BitRate", value: "63985"),
+                                                   .init(key: "BitRate_Mode", value: "VBR")])
+        ], text: "")
+        let info = PreviewTechnicalInfo(preview: preview, report: report)
+        #expect(info.details.contains { $0.1 == "64 kbit/s · VBR" })
+    }
 }

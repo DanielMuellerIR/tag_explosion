@@ -11,6 +11,172 @@ jeder Entscheidung steht im jeweiligen Commit.
 Die Versionsabschnitte dokumentieren Quellstände. Veröffentlichte Builds und
 ihre Plattformen stehen unter [Releases](https://github.com/DanielMuellerIR/tag_explosion/releases).
 
+## 0.61.2 — 2026-12-25
+
+- Die Anleitung vergleicht Quick Look, Finder-Dienst und Leertastenhelfer.
+  Sie führt zu den Downloads für die jeweilige Plattform.
+- Das macOS-Release enthält zusätzlich den Quellcode von TagLib 2.3.2.
+  Die Lizenzhinweise nennen auch UTF8-CPP.
+
+## 0.61.1 — 2026-12-25
+
+- Die Finder-Vorschau erkennt Wechsel zwischen virtuellen Ansichten und
+  Ordnern zuverlässiger. Zeitsprünge warten auf die Wiedergabefreigabe.
+- Gleichzeitige Anfragen für dasselbe Filmsegment teilen sich einen
+  FFmpeg-Aufruf. Die Vorschau berücksichtigt kürzere Ton- und Videospuren
+  und aktualisiert das Spurmenü beim Filmwechsel.
+- Die Audiovorschau überspringt doppelte Kapitelzeiten beim Blättern.
+  Breite Wellenformen zeigen auch bei wenigen Messwerten durchgehend Pegel.
+- EPUB-Leseproben erhalten wörtlichen Text in CDATA-Abschnitten. Kapitel
+  und Cover verwenden dieselbe Prüfung für Verweise innerhalb des Buchs.
+- Die macOS-Paketprüfung kontrolliert auch die Ziele symbolischer Links.
+
+## 0.61.0 — 2026-12-24
+
+- Der macOS-Leertastenhelfer spielt MKV und WebM mit separat installiertem
+  FFmpeg. Im Film lassen sich Tonspur und Textuntertitel wählen. Helfer
+  und Finder-Dienst spielen damit auch zusätzliche Audioformate wie WMA,
+  WavPack, True Audio und Matroska-Audio.
+- Die EPUB-Leseprobe erkennt ältere Kapitelanker und benannte XHTML-Zeichen.
+  Fehlt das Sprungziel, beginnt die Probe am Anfang der Kapiteldatei.
+- Die Lizenzhinweise beschreiben die Trennung von FFmpeg und App. Die
+  Auslieferungsprüfung weist FFmpeg-Programme und Bibliotheken im App-Bundle
+  sowie dynamische Verknüpfungen mit diesen Bibliotheken zurück.
+
+## 0.60.0 — 2026-12-24
+
+- Hörbücher und Musik zeigen eine anklickbare Wellenform mit Kapitelmarken, Spiel- und Restzeit. Tempo von 0,5× bis 2× und Tasten für das vorige und nächste Kapitel ergänzen das Kapitelmenü.
+
+## 0.59.0 — 2026-12-24
+
+- Die EPUB-Vorschau in Quick Look und im Finder-Dienst zeigt bis zu vier
+  Textseiten ab Buchanfang oder ab einem Eintrag im Inhaltsverzeichnis.
+  Sie unterstützt EPUB-2-NCX, EPUB-3-Navigation und die Lesereihenfolge
+  aus dem Buchpaket. Skripte und externe Inhalte werden nicht geladen.
+
+## 0.58.0 — 2026-12-24
+
+- Die macOS-Audiovorschau spielt unterstützte Dateien beim Öffnen ab.
+  Im Leertastenhelfer, im Finder-Dienst und in der Quick-Look-Erweiterung
+  gibt es Pause, Zehn-Sekunden-Sprünge, eine Zeitachse und Kapitelwahl.
+  Bei nicht abspielbaren Dateien bleiben die verfügbaren Metadaten sichtbar.
+- Im Leertastenhelfer spulen gehaltene **← / →** und **⌘↓ / ⌘↑** bei
+  Audio und Video wiederholt, auch in Pause. **K** pausiert oder setzt fort.
+  **↑ / ↓** wechseln weiterhin die Datei im Finder.
+
+## 0.57.5 — 2026-12-21
+
+- Die Finder-Videovorschau merkt sich ihre Fensterposition und — nach manueller
+  Größenänderung — auch die gewählte Fenstergröße unabhängig vom Seitenverhältnis
+  des nächsten Videos. Bei Display-Wechseln wird der gesamte Fensterrahmen
+  vollständig in einen sichtbaren Bildschirm geklemmt, sodass die Titelleiste
+  stets erreichbar und verschiebbar bleibt.
+- Ein Button in der Unterleiste neben den Details sowie **⌘0** setzen die
+  Videofenstergröße wieder auf die videotypische Standardgröße zurück.
+- Laufende Videos werden nicht mehr unterbrochen oder geschlossen, wenn in einem
+  aktiven Ordner fortlaufend neue Dateien eintreffen, der Finder kurz blockiert
+  oder die markierte Zeile aus dem sichtbaren Ausschnitt geschoben wird.
+- Einfache **↑ / ↓**-Tasten wechseln auch bei offenem Video direkt zur
+  vorherigen bzw. nächsten Datei in der aktuellen Finder-Sortierung; die
+  gewählte Datei bleibt beim Schließen im Finder markiert. Minutensprünge
+  (±60 s) liegen auf **⌘↓ / ⌘↑**, **← / →** springen weiterhin ±10 s.
+
+## 0.57.4 — 2026-12-19
+
+- Die Finder-Vorschau startet die erste Auswahl-Nachführung ohne künstlichen
+  Start-Fehlversuch und gibt den Nachführungs-Slot frei, bevor die Antwort
+  zugestellt wird.
+- Die MediaInfo-Pfadwahl für den Finder-Helfer ist ausgelagert und über
+  Unit-Tests abgesichert.
+
+## 0.57.3 — 2026-12-17
+
+- Scheitert das Speichern einer Begleitdatei, nennt die Fehlermeldung wieder
+  die Dateinamen der bereits geschriebenen Ziele in Schreibreihenfolge.
+
+## 0.57.2 — 2026-12-17
+
+- Der Finder-Dienst öffnet den Editor auch bei allein sichtbarer Metadatenvorschau.
+- Die Finder-Vorschau reagiert auf Escape auch bei blockierter Auswahlprüfung
+  und schließt bei ausbleibender Antwort. Wird ein Film am selben Pfad ersetzt,
+  lädt die Vorschau die neue Fassung. Wiedergabefehler geben die Steuertasten frei.
+- Die Finder-Vorschau übernimmt den MediaInfo-Pfad aus den Einstellungen der App.
+
+## 0.57.1 — 2026-12-16
+
+- In der macOS-Findervorschau nutzt der Film die ganze Breite. Ein Klick
+  auf die Kurzinfo unter dem Bild öffnet rechts die technischen Daten und
+  Tags. Bei Hochformat wächst das Fenster nach Möglichkeit in die Breite.
+- Ein Klick ins Bild oder **K** pausiert den Film und setzt ihn fort.
+  Zeitachse und Lautstärke erscheinen bei Mausbewegung. Die Pfeiltasten
+  behalten ihre Sprungweiten.
+- In der Metadatenvorschau lassen sich Abschnitte über die ganze
+  Überschriftszeile öffnen und schließen.
+
+## 0.57.0 — 2026-12-16
+
+- In den macOS-Einstellungen von Tag Explosion lässt sich die Leertaste
+  im Finder für Audio und Video aktivieren. Der optionale Helfer zeigt
+  Metadaten und folgt bei Audio der Finder-Auswahl.
+- MP4, M4V und MOV mit unterstütztem Codec starten direkt neben den
+  Metadaten. Links und rechts springen zehn Sekunden, unten und oben
+  eine Minute zurück bzw. vor.
+
+## 0.56.1 — 2026-12-16
+
+- Quick Look kann für WMA, True Audio (TTA) und WavPack (WV) die
+  Metadatenvorschau anzeigen, wenn macOS die registrierten Typkennungen
+  verwendet. Die Zuordnung zum Öffnen der Dateien bleibt unverändert.
+
+## 0.56.0 — 2026-12-16
+
+- macOS importiert für `.wwwoerter` die ursprüngliche Typkennung. Damit
+  kann Quick Look die Vorschau der zugehörigen Anwendung auswählen.
+- Die Metadatenvorschau zeigt Cover, Tags, Kennzahlen und aufklappbare
+  Kapitel. Der Finder-Dienst „Metadatenvorschau in Tag Explosion“ öffnet
+  dieselbe Ansicht unabhängig vom Systemplayer, blättert durch eine Auswahl
+  und ergänzt Audio- und Videodaten bei verfügbarem MediaInfo.
+
+## 0.55.1 — 2026-12-15
+
+- Linux-Installer und CLI-Link-Migration (`Linux/install.py`, `Linux/src/cli_link.rs`):
+  - Erlauben `0775`-Benutzerverzeichnisse auf Linux-Systemen mit nachweislich
+    lokaler Einzelbenutzer-Privatgruppe (ohne fremde GID-Teilung, ohne fremde
+    NSS-Quellen und ohne erweiterte POSIX-Access-ACL) und prüfen dieselben
+    Schreibrechte durchgängig entlang der gesamten Verzeichniskette; bei
+    unsicheren Rechten nennt der Installer konkret `chmod go-w -- <pfad>`.
+  - Verarbeiten `XDG_CONFIG_HOME` nach XDG-Spezifikation (ignorieren leere
+    oder relative Werte), lösen nur `$HOME` sowie bekannte, root-kontrollierte
+    Systempräfixe statt beliebiger Symlinks auf, unterstützen mehrstufige
+    `--destination`-Pfade außerhalb von `$HOME` und schreiben `cli-link.json`
+    erst nach erfolgreichem Linkaufbau (bzw. `EEXIST` bei der Migration).
+- macOS-CLI-Verlinkung (`CLIInstallation`):
+  - Prüft Ziel- und Benutzerverzeichnisse durchgängig ohne vorab ausgeführtes
+    `realpath` auf Kandidatenkomponenten und lehnt weltbeschreibbare
+    Zielverzeichnisse auch mit gesetztem Sticky-Bit ab.
+- CLI (`tagx`) und Core:
+  - Plattformunabhängige Zählung geänderter Felder in `tagx parse --apply` /
+    `tagx apply --apply` ohne `NSObject`-Bridging (korrekte Feldzahlen auch
+    unter Linux).
+  - `EbookTool.readCover(url:format: nil)` reicht das erkannte Subformat an
+    Calibre weiter, auch bei abweichender Datei- oder Symlink-Endung.
+  - `tagx cover convert` prüft alle Eingabepfade vorab (einheitlich Exit `64`
+    bei fehlenden Dateien); `cover convert` und `cover from-folder` verhalten
+    sich bei Stapelfehlern in Text- und `--json`-Ausgabe identisch.
+  - Zentrale Fehlerformatierung (`describeCLIError`) liefert bei
+    `ValidationError` den eigentlichen Fehlergrund in `parse`, `apply`,
+    `cover convert` und `cover from-folder`.
+  - `tagx lyrics set` und `lyrics clear` erfassen reine `.lrc`-Sidecar-Backups
+    korrekt in `backupCreated`.
+  - `tagx capabilities` nutzt direkt `EbookTool.calibreAvailable` und
+    `CoverTools.isConversionAvailable` (inkl. `/usr/bin/magick` unter Linux)
+    und meldet fehlende `PDFValidator`-Ordner konsistent als `unavailable`.
+  - Dynamische Katalogprüfung gegen `Tagx.configuration.subcommands`,
+    korrigierte `--fail-on warning|hint`-Referenz in `docs/cli-agents.md`,
+    `INSTALL OK:` wieder als letzte Erfolgszeile in `install.sh`, enge
+    Job-Berechtigungen im Appcast-Workflow, isoliertes `XDG_CONFIG_HOME` im
+    Linux-Installer-Test sowie vereinheitlichte Fehlertexte im Linux-Frontend.
+
 ## 0.55.0 — 2026-12-14
 
 - Offizielle CLI-Auslieferung (`tagx`) auf macOS und Linux:

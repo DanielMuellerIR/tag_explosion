@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>de</string>
 	<key>CFBundleName</key>
 	<string>Tag Explosion Metadata</string>
 	<key>CFBundleExecutable</key>
@@ -32,11 +34,16 @@
 			<array>
 				<string>public.mp3</string>
 				<string>public.mpeg-4-audio</string>
+				<string>com.apple.m4a-audio</string>
+				<string>com.apple.protected-mpeg-4-audio-b</string>
 				<string>public.aiff-audio</string>
 				<string>com.microsoft.waveform-audio</string>
 				<string>org.xiph.flac</string>
 				<string>org.xiph.ogg-audio</string>
 				<string>org.xiph.opus</string>
+				<string>com.microsoft.windows-media-wma</string>
+				<string>org.videolan.tta</string>
+				<string>org.videolan.wv</string>
 				<string>org.matroska.mkv</string>
 				<string>org.matroska.mka</string>
 				<string>public.mpeg-4</string>

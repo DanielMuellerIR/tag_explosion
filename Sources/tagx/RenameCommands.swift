@@ -241,7 +241,7 @@ struct Parse: ParsableCommand {
                 items[index].changed = try Self.write(
                     fields: items[index].fields, to: url, expecting: stamps[index])
             } catch {
-                items[index].error = error.localizedDescription
+                items[index].error = describeCLIError(error)
                 failed = true
             }
         }
@@ -269,12 +269,51 @@ struct Parse: ParsableCommand {
         print("\(item.file): \(assignments)")
     }
 
-    private static func changedFieldCount<T: Encodable>(_ fields: T, original: T) throws -> Int {
-        func values(_ item: T) throws -> [String: NSObject] {
-            var object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(item)) as? [String: NSObject] ?? [:]
-            if let custom = object.removeValue(forKey: "custom") as? [[String: NSObject]] {
-                for field in custom {
-                    if let key = field["key"] as? String { object["custom:" + key] = field["value"] }
+    private enum JSONValue: Decodable, Equatable {
+        case null
+        case bool(Bool)
+        case int(Int64)
+        case double(Double)
+        case string(String)
+        case array([JSONValue])
+        case object([String: JSONValue])
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.singleValueContainer()
+            if container.decodeNil() {
+                self = .null
+            } else if let value = try? container.decode(Bool.self) {
+                self = .bool(value)
+            } else if let value = try? container.decode(Int64.self) {
+                self = .int(value)
+            } else if let value = try? container.decode(Double.self) {
+                self = .double(value)
+            } else if let value = try? container.decode(String.self) {
+                self = .string(value)
+            } else if let value = try? container.decode([JSONValue].self) {
+                self = .array(value)
+            } else if let value = try? container.decode([String: JSONValue].self) {
+                self = .object(value)
+            } else {
+                throw DecodingError.dataCorruptedError(
+                    in: container, debugDescription: "Unsupported JSON value")
+            }
+        }
+    }
+
+    /// Plattformunabhängiger Feldvergleich über codiertes JSON (ohne Obj-C-Bridging
+    /// wie `NSObject`, das unter Linux scheitert).
+    static func changedFieldCount<T: Encodable>(_ fields: T, original: T) throws -> Int {
+        let encoder = JSONEncoder()
+        let decoder = JSONDecoder()
+        func values(_ item: T) throws -> [String: JSONValue] {
+            var object = try decoder.decode([String: JSONValue].self, from: encoder.encode(item))
+            if case .array(let custom) = object.removeValue(forKey: "custom") {
+                for entry in custom {
+                    if case .object(let field) = entry,
+                       case .string(let key) = field["key"] {
+                        object["custom:" + key] = field["value"]
+                    }
                 }
             }
             return object

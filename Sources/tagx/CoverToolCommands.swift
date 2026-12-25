@@ -154,13 +154,15 @@ extension Cover {
                 format: png ? .png : (jpeg != nil ? .jpeg : nil),
                 jpegQuality: jpeg ?? 0.85,
                 stripMetadata: stripMetadata)
+            // Alle Eingabepfade vorab prüfen: fehlende Dateien liefern in Text- und
+            // JSON-Modus einheitlich Exit 64 (ValidationError), bevor etwas geändert wird.
+            let urls = try files.map(resolveFile)
             var items: [CLIWriteItem] = []
             var warnings: [String] = []
             var hadFailure = false
-            for path in files {
+            for url in urls {
                 let backupTracker = CLIBackupTracker()
                 do {
-                    let url = try resolveFile(path)
                     let target = try CoverTarget.read(url)
                     guard let cover = target.cover else {
                         let note = "no cover in \(url.lastPathComponent)"
@@ -195,18 +197,22 @@ extension Cover {
                         print("OK \(url.lastPathComponent): cover \(cover.data.count) → \(converted.data.count) bytes · \(after.summary)")
                     }
                 } catch {
-                    if !json { throw error }
                     hadFailure = true
-                    items.append(CLIWriteItem(
-                        file: URL(fileURLWithPath: path).path, status: "failed",
-                        backupCreated: backupTracker.created,
-                        error: error.localizedDescription))
+                    let message = describeCLIError(error)
+                    if json {
+                        items.append(CLIWriteItem(
+                            file: url.path, status: "failed",
+                            backupCreated: backupTracker.created,
+                            error: message))
+                    } else {
+                        print("FAILED \(url.path): \(message)")
+                    }
                 }
             }
             if json {
                 try printJSON(CLIWriteReport(command: "cover convert", dryRun: false, results: items, warnings: warnings))
-                if hadFailure { throw ExitCode(1) }
             }
+            if hadFailure { throw ExitCode(1) }
         }
     }
 
@@ -258,18 +264,22 @@ extension Cover {
                         print("OK \(job.url.lastPathComponent): cover set from \(job.sourceName)")
                     }
                 } catch {
-                    if !json { throw error }
                     hadFailure = true
-                    items.append(CLIWriteItem(
-                        file: job.url.path, status: "failed",
-                        backupCreated: backupTracker.created,
-                        error: error.localizedDescription))
+                    let message = describeCLIError(error)
+                    if json {
+                        items.append(CLIWriteItem(
+                            file: job.url.path, status: "failed",
+                            backupCreated: backupTracker.created,
+                            error: message))
+                    } else {
+                        print("FAILED \(job.url.path): \(message)")
+                    }
                 }
             }
             if json {
                 try printJSON(CLIWriteReport(command: "cover from-folder", dryRun: false, results: items))
-                if hadFailure { throw ExitCode(1) }
             }
+            if hadFailure { throw ExitCode(1) }
         }
     }
 

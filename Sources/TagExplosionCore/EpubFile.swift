@@ -101,7 +101,7 @@ enum EpubFile {
 
     private static func coverEntry(in document: XMLDocument, opfPath: String, archive: Archive) -> Entry? {
         guard let href = coverHref(in: document),
-              let entry = archive[resolve(href: href, relativeTo: opfPath)], entry.type == .file else {
+              let path = resolve(href, from: opfPath), let entry = archive[path], entry.type == .file else {
             return nil
         }
         return entry
@@ -173,12 +173,16 @@ enum EpubFile {
 
     private static func updateCover(in document: XMLDocument, opfPath: String,
                                     archive: Archive, url: URL, data: Data) throws -> (path: String, opfChanged: Bool) {
+        func destination(_ href: String) throws -> String {
+            guard let path = resolve(href, from: opfPath) else { throw TagError.cannotOpen(path: url.path) }
+            return path
+        }
         let mime = Artwork.sniffMimeType(from: data) ?? "image/jpeg"
 
         if let href = coverHref(in: document) {
             // Vorhandenes Cover: Bytes ersetzen, Manifest-media-type aktualisieren
             // (Pfad/Endung bleiben — Reader richten sich nach dem media-type).
-            let coverPath = resolve(href: href, relativeTo: opfPath)
+            let coverPath = try destination(href)
             if let item = manifestItems(in: document).first(where: { attribute($0, "href") == href }),
                attribute(item, "media-type") != mime {
                 setAttribute(item, "media-type", mime)
@@ -212,12 +216,12 @@ enum EpubFile {
         var suffix = 1
         var id = "cover-tagx"
         var href = "cover-tagx.\(ext)"
-        var coverPath = resolve(href: href, relativeTo: opfPath)
+        var coverPath = try destination(href)
         while usedIDs.contains(id) || usedHrefs.contains(href) || archive[coverPath] != nil {
             suffix += 1
             id = "cover-tagx-\(suffix)"
             href = "cover-tagx-\(suffix).\(ext)"
-            coverPath = resolve(href: href, relativeTo: opfPath)
+            coverPath = try destination(href)
         }
 
         let item = opfElement("item", in: manifest)
@@ -351,7 +355,7 @@ enum EpubFile {
         return (document, opfPath, archive)
     }
 
-    private static func loadOpf(in archive: Archive, path: String, forInspection: Bool = false) throws -> (XMLDocument, String) {
+    static func loadOpf(in archive: Archive, path: String, forInspection: Bool = false) throws -> (XMLDocument, String) {
         guard let containerEntry = archive["META-INF/container.xml"],
               !forInspection || containerEntry.type == .file else {
             throw TagError.cannotOpen(path: path)
@@ -387,7 +391,7 @@ enum EpubFile {
             throw TagError.cannotOpen(path: archive.url.path)
         }
         if let href = coverHref(in: document) {
-            guard archive[resolve(href: href, relativeTo: opfPath)] != nil else {
+            guard let path = resolve(href, from: opfPath), archive[path] != nil else {
                 throw TagError.cannotOpen(path: archive.url.path)
             }
         }
@@ -435,22 +439,19 @@ enum EpubFile {
         return elements(named: "item", in: manifest)
     }
 
-    /// href relativ zum OPF-Verzeichnis in einen Archiv-Pfad auflösen.
-    private static func resolve(href: String, relativeTo opfPath: String) -> String {
-        // Manifest-hrefs sind URLs, ZIPFoundation adressiert dagegen den
-        // dekodierten Eintragsnamen. Query und Fragment gehören ebenfalls
-        // nicht zum Pfad im Archiv.
-        let suffix = href.firstIndex { $0 == "?" || $0 == "#" } ?? href.endIndex
-        let encodedPath = String(href[..<suffix])
-        let hrefPath = encodedPath.removingPercentEncoding ?? encodedPath
-        let dir = (opfPath as NSString).deletingLastPathComponent
-        guard !dir.isEmpty else { return hrefPath }
-        // Einfache Normalisierung reicht: EPUB-hrefs sind relative POSIX-Pfade.
-        var parts = dir.split(separator: "/").map(String.init)
-        for component in hrefPath.split(separator: "/").map(String.init) {
-            if component == ".." { _ = parts.popLast() } else if component != "." { parts.append(component) }
+    /// Relative EPUB-Verweise dürfen das Archiv auch nach der URL-Dekodierung nicht verlassen.
+    static func resolve(_ href: String, from base: String) -> String? {
+        let path = href.prefix { $0 != "#" && $0 != "?" }
+        guard !path.isEmpty, let decoded = String(path).removingPercentEncoding,
+              !decoded.hasPrefix("/"), !decoded.contains(":"), decoded.utf8.count <= 1024 else { return nil }
+        var parts = Array(base.split(separator: "/").dropLast())
+        for part in decoded.split(separator: "/") where part != "." {
+            if part == ".." {
+                guard parts.popLast() != nil else { return nil }
+            } else { parts.append(part) }
         }
-        return parts.joined(separator: "/")
+        let result = parts.joined(separator: "/")
+        return InspectorZip.safePath(result) ? result : nil
     }
 
     private static func replaceEntry(path: String, data: Data, in archive: Archive) throws {

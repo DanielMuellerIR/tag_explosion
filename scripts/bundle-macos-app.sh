@@ -29,6 +29,14 @@ cp "$here/App/Extensions/Preview-Info.plist" "$preview/Contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$version" "$preview/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "$version" "$preview/Contents/Info.plist"
 
+# Das optionale Anmeldeobjekt läuft auch bei geschlossenem Editor.
+finder="$app/Contents/Library/LoginItems/Tag Explosion Finder.app"
+mkdir -p "$finder/Contents/MacOS" "$finder/Contents/Resources"
+cp "$here/App/.build/$config/TagExplosionFinder" "$finder/Contents/MacOS/TagExplosionFinder"
+cp "$here/App/Extensions/Finder-Info.plist" "$finder/Contents/Info.plist"
+plutil -replace CFBundleShortVersionString -string "$version" "$finder/Contents/Info.plist"
+plutil -replace CFBundleVersion -string "$version" "$finder/Contents/Info.plist"
+
 # Sparkle.framework ins Bundle: SwiftPM linkt es, verpackt ein manuell gebautes
 # .app aber nicht selbst. ditto erhält die für macOS-Frameworks wesentlichen
 # Symlinks und Rechte. Ohne das Framework startet die App nicht (rpath zeigt
@@ -79,11 +87,18 @@ package_validator "$pdf_bundle" "$pdf_sources" \
 xcrun xcstringstool compile \
     "$here/App/Sources/TagExplosionApp/Resources/Localizable.xcstrings" \
     --output-directory "$app/Contents/Resources"
+# Erweiterung und Finder-Helfer lesen die Übersetzungen aus ihrem eigenen Bundle.
+mkdir -p "$preview/Contents/Resources" "$app/Contents/Resources/de.lproj" "$app/Contents/Resources/en.lproj"
+for language in de en; do
+    ditto "$app/Contents/Resources/$language.lproj" "$preview/Contents/Resources/$language.lproj"
+    ditto "$app/Contents/Resources/$language.lproj" "$finder/Contents/Resources/$language.lproj"
+done
 
 # Icon nur kopieren, wenn vorhanden
 icon_key=""
 if [ -f "$here/App/Resources/AppIcon.icns" ]; then
     cp "$here/App/Resources/AppIcon.icns" "$app/Contents/Resources/"
+    cp "$here/App/Resources/AppIcon.icns" "$finder/Contents/Resources/"
     icon_key="    <key>CFBundleIconFile</key><string>AppIcon</string>"
 fi
 
@@ -100,6 +115,14 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>CFBundleVersion</key><string>${version}</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <!-- Der HLS-Player greift ausschließlich auf die eigene Loopback-Adresse zu. -->
+    <key>NSAppTransportSecurity</key><dict>
+        <key>NSExceptionDomains</key><dict>
+            <key>127.0.0.1</key><dict>
+                <key>NSExceptionAllowsInsecureHTTPLoads</key><true/>
+            </dict>
+        </dict>
+    </dict>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSPrincipalClass</key><string>NSApplication</string>
     <key>CFBundleDevelopmentRegion</key><string>de</string>
@@ -131,6 +154,17 @@ ${icon_key}
         <key>NSSendTypes</key><array><string>public.file-url</string><string>NSFilenamesPboardType</string></array>
         <key>NSSendFileTypes</key><array><string>public.data</string><string>public.folder</string></array>
         <key>NSRequiredContext</key><dict><key>NSApplicationIdentifier</key><string>com.apple.finder</string></dict>
+    </dict><dict>
+        <key>NSMessage</key><string>previewMetadataInTagExplosion</string>
+        <key>NSPortName</key><string>Tag Explosion</string>
+        <key>NSMenuItem</key><dict><key>default</key><string>Preview Metadata in Tag Explosion</string></dict>
+        <key>NSSendTypes</key><array><string>public.file-url</string><string>NSFilenamesPboardType</string></array>
+        <key>NSSendFileTypes</key><array>
+            <string>public.audio</string><string>public.movie</string>
+            <string>org.matroska.mkv</string><string>org.matroska.mka</string>
+            <string>org.idpf.epub-container</string>
+        </array>
+        <key>NSRequiredContext</key><dict><key>NSApplicationIdentifier</key><string>com.apple.finder</string></dict>
     </dict></array>
     <key>UTImportedTypeDeclarations</key>
     <array>
@@ -154,8 +188,8 @@ ${icon_key}
         <dict><key>UTTypeIdentifier</key><string>io.github.danielmuellerir.tagexplosion.write-pro</string>
             <key>UTTypeConformsTo</key><array><string>public.data</string></array>
             <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>4wp</string></array></dict></dict>
-        <dict><key>UTTypeIdentifier</key><string>io.github.danielmuellerir.tagexplosion.wwwoerter</string>
-            <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+        <dict><key>UTTypeIdentifier</key><string>de.danielmueller.wwwoerter</string>
+            <key>UTTypeConformsTo</key><array><string>public.data</string><string>public.archive</string></array>
             <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>wwwoerter</string></array></dict></dict>
         <dict><key>UTTypeIdentifier</key><string>io.github.danielmuellerir.tagexplosion.bamdoc</string>
             <key>UTTypeConformsTo</key><array><string>public.data</string></array>
@@ -231,7 +265,7 @@ ${icon_key}
             <key>LSItemContentTypes</key>
             <array>
                 <string>io.github.danielmuellerir.tagexplosion.write-pro</string>
-                <string>io.github.danielmuellerir.tagexplosion.wwwoerter</string>
+                <string>de.danielmueller.wwwoerter</string>
                 <string>io.github.danielmuellerir.tagexplosion.bamdoc</string>
             </array>
         </dict>
@@ -240,9 +274,8 @@ ${icon_key}
 </plist>
 PLIST
 
-mkdir -p "$app/Contents/Resources/de.lproj" "$app/Contents/Resources/en.lproj"
-printf '"Open in Tag Explosion" = "In Tag Explosion öffnen";\n' > "$app/Contents/Resources/de.lproj/ServicesMenu.strings"
-printf '"Open in Tag Explosion" = "Open in Tag Explosion";\n' > "$app/Contents/Resources/en.lproj/ServicesMenu.strings"
+printf '"Open in Tag Explosion" = "In Tag Explosion öffnen";\n"Preview Metadata in Tag Explosion" = "Metadatenvorschau in Tag Explosion";\n' > "$app/Contents/Resources/de.lproj/ServicesMenu.strings"
+printf '"Open in Tag Explosion" = "Open in Tag Explosion";\n"Preview Metadata in Tag Explosion" = "Preview Metadata in Tag Explosion";\n' > "$app/Contents/Resources/en.lproj/ServicesMenu.strings"
 
 # Nicht per Textersetzung in XML schreiben: Ein gueltiger Testfeed darf Query-
 # Parameter enthalten. plutil übernimmt deren XML-Kodierung und prüft danach

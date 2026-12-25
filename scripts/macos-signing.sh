@@ -8,6 +8,7 @@ tagx_strip_app_binaries() {
     local app=$1
     strip -S "$app/Contents/MacOS/TagExplosion"
     strip -S "$app/Contents/MacOS/tagx"
+    strip -S "$app/Contents/Library/LoginItems/Tag Explosion Finder.app/Contents/MacOS/TagExplosionFinder"
     strip -S "$app/Contents/PlugIns/TagExplosionPreview.appex/Contents/MacOS/TagExplosionPreview"
 }
 
@@ -20,6 +21,7 @@ tagx_sign_local_app() {
         tagx_strip_app_binaries "$app"
     fi
     codesign --force --sign - --entitlements "$here/App/Extensions/Preview.entitlements" "$preview"
+    codesign --force --sign - "$app/Contents/Library/LoginItems/Tag Explosion Finder.app"
     codesign --force --sign - "$app/Contents/MacOS/tagx"
     codesign --force --sign - "$app/Contents/MacOS/TagExplosion"
     codesign --force --sign - "$app"
@@ -37,7 +39,8 @@ tagx_developer_id() {
 tagx_sign_release_app() {
     local here=$1 app=$2 portable_taglib_root=$3 identity=$4
     local bin="$app/Contents/MacOS/TagExplosion" cli="$app/Contents/MacOS/tagx" fw="$app/Contents/Frameworks"
-    local preview="$app/Contents/PlugIns/TagExplosionPreview.appex" preview_fw preview_bin base lib
+    local preview="$app/Contents/PlugIns/TagExplosionPreview.appex" base lib
+    local finder="$app/Contents/Library/LoginItems/Tag Explosion Finder.app" nested executable
 
     # 1) Die beiden gepinnten TagLib-dylibs ausdrücklich einsammeln. Dadurch hängt
     # der Release weder vom Homebrew-Stand noch vom Installationspfad dieses Macs ab.
@@ -58,18 +61,16 @@ tagx_sign_release_app() {
         rewrite_taglib_refs "$lib"
     done
 
-    # Jede Erweiterung läuft mit einem eigenen executable_path. Ihre beiden
-    # TagLib-Bibliotheken liegen deshalb im eigenen Frameworks-Verzeichnis.
-    preview_fw="$preview/Contents/Frameworks"
-    preview_bin="$preview/Contents/MacOS/TagExplosionPreview"
-    mkdir -p "$preview_fw"
-    for base in libtag.2.dylib libtag_c.2.dylib; do
-        cp "$fw/$base" "$preview_fw/$base"
-    done
-    rewrite_taglib_refs "$preview_bin"
-    verify_taglib_refs "$preview_bin" 1
-    for lib in "$preview_fw"/*.dylib; do
-        verify_taglib_refs "$lib" 0
+    # Beide Prozesse haben ein eigenes @executable_path.
+    for nested in "$preview" "$finder"; do
+        executable=$(plutil -extract CFBundleExecutable raw -o - "$nested/Contents/Info.plist")
+        mkdir -p "$nested/Contents/Frameworks"
+        for base in libtag.2.dylib libtag_c.2.dylib; do
+            cp "$fw/$base" "$nested/Contents/Frameworks/$base"
+            verify_taglib_refs "$nested/Contents/Frameworks/$base" 0
+        done
+        rewrite_taglib_refs "$nested/Contents/MacOS/$executable"
+        verify_taglib_refs "$nested/Contents/MacOS/$executable" 1
     done
 
     # App und CLI laden TagLib über den C-Shim, libtag_c wiederum libtag: Alle
@@ -104,11 +105,12 @@ tagx_sign_release_app() {
     for lib in "$fw"/*.dylib; do
         codesign --force --options runtime --timestamp --sign "$identity" "$lib"
     done
-    for lib in "$preview_fw"/*.dylib; do
+    for lib in "$preview/Contents/Frameworks"/*.dylib "$finder/Contents/Frameworks"/*.dylib; do
         codesign --force --options runtime --timestamp --sign "$identity" "$lib"
     done
     codesign --force --options runtime --timestamp --sign "$identity" \
         --entitlements "$here/App/Extensions/Preview.entitlements" "$preview"
+    codesign --force --options runtime --timestamp --sign "$identity" "$finder"
     codesign --force --options runtime --timestamp --sign "$identity" "$cli"
     codesign --force --options runtime --timestamp --sign "$identity" "$app"
     codesign --verify --strict --verbose=2 "$app"

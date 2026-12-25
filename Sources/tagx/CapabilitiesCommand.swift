@@ -193,10 +193,7 @@ struct Capabilities: ParsableCommand {
         list.append(.init(name: "exiftool", available: exifAvailable, source: exifAvailable ? "auto" : "unavailable",
                           purpose: "Image EXIF/IPTC/XMP, camera RAW, and PDF metadata"))
 
-        let calibreAvailable = (try? ExternalToolRunner.locateTool(
-            candidates: ["ebook-meta", "/Applications/calibre.app/Contents/MacOS/ebook-meta",
-                         "/opt/homebrew/bin/ebook-meta", "/usr/local/bin/ebook-meta", "/usr/bin/ebook-meta"],
-            name: "ebook-meta")) != nil
+        let calibreAvailable = EbookTool.calibreAvailable
         list.append(.init(name: "ebook-meta", available: calibreAvailable, source: calibreAvailable ? "auto" : "unavailable",
                           purpose: "Optional Calibre CLI for mobi, azw3 and fb2 e-books"))
 
@@ -205,9 +202,7 @@ struct Capabilities: ParsableCommand {
                           purpose: "Optional Chromaprint audio fingerprinting (`lookup --source acoustid`)"))
 
         #if os(Linux)
-        let magickAvailable = (try? ExternalToolRunner.locateTool(
-            candidates: ["magick", "convert", "/usr/bin/magick", "/usr/bin/convert"],
-            name: "magick")) != nil
+        let magickAvailable = CoverTools.isConversionAvailable
         list.append(.init(name: "imagemagick", available: magickAvailable, source: magickAvailable ? "auto" : "unavailable",
                           purpose: "Cover decoding and conversion on Linux (`cover`)"))
         #endif
