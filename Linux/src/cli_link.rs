@@ -6,11 +6,7 @@ use std::{
     env,
     ffi::{CString, OsStr},
     fs,
-    os::unix::{
-        ffi::OsStrExt,
-        fs::MetadataExt,
-        io::RawFd,
-    },
+    os::unix::{ffi::OsStrExt, fs::MetadataExt, io::RawFd},
     path::{Component, Path, PathBuf},
 };
 
@@ -338,7 +334,8 @@ fn open_trusted_dir_chain(
 
     let euid = unsafe { libc::geteuid() };
     let root_c = CString::new("/").map_err(|_| DirOpenError::Untrusted)?;
-    let mut fd = OwnedFd(unsafe { libc::open(root_c.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY) });
+    let mut fd =
+        OwnedFd(unsafe { libc::open(root_c.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY) });
     if fd.0 < 0 {
         return Err(DirOpenError::Untrusted);
     }
@@ -535,7 +532,12 @@ mod tests {
             static COUNTER: AtomicUsize = AtomicUsize::new(0);
             let id = COUNTER.fetch_add(1, Ordering::Relaxed);
             let base = fs::canonicalize(env::temp_dir()).expect("temp dir");
-            let dir = base.join(format!("tagx-cli-link-{}-{}-{}", prefix, std::process::id(), id));
+            let dir = base.join(format!(
+                "tagx-cli-link-{}-{}-{}",
+                prefix,
+                std::process::id(),
+                id
+            ));
             fs::create_dir_all(&dir).expect("create temp dir");
             fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).expect("chmod temp dir");
             Self(dir)
@@ -566,7 +568,10 @@ mod tests {
         let home = temp.path();
         let expected = home.join(".config/tag-explosion");
         assert_eq!(config_dir_for(home, home, None), Some(expected.clone()));
-        assert_eq!(config_dir_for(home, home, Some(OsStr::new(""))), Some(expected.clone()));
+        assert_eq!(
+            config_dir_for(home, home, Some(OsStr::new(""))),
+            Some(expected.clone())
+        );
         assert_eq!(
             config_dir_for(home, home, Some(OsStr::new("relative/config"))),
             Some(expected)
@@ -611,7 +616,11 @@ mod tests {
         let appimage = create_standard_appimage(home);
         let config_dir = home.join(".config/tag-explosion");
         fs::create_dir_all(&config_dir).unwrap();
-        fs::write(config_dir.join("cli-link.json"), "{\"mode\":\"disabled\"}\n").unwrap();
+        fs::write(
+            config_dir.join("cli-link.json"),
+            "{\"mode\":\"disabled\"}\n",
+        )
+        .unwrap();
 
         ensure_standard_cli_link_with(appimage.as_os_str(), home.as_os_str(), None);
 
@@ -631,7 +640,10 @@ mod tests {
         ensure_standard_cli_link_with(appimage.as_os_str(), home.as_os_str(), None);
 
         assert_eq!(fs::read(&foreign).unwrap(), b"foreign-binary");
-        assert!(!fs::symlink_metadata(&foreign).unwrap().file_type().is_symlink());
+        assert!(!fs::symlink_metadata(&foreign)
+            .unwrap()
+            .file_type()
+            .is_symlink());
         assert!(home.join(".config/tag-explosion/cli-link.json").is_file());
     }
 
