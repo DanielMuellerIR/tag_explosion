@@ -247,6 +247,8 @@ pub struct Engine {
     input: AsyncMutex<Option<mpsc::Sender<Request>>>,
     calls: Mutex<Calls>,
     executable: PathBuf,
+    #[cfg(all(test, windows))]
+    test_script: Option<PathBuf>,
 }
 
 fn configure_validation_env(command: &mut Command, directory: &Path) {
@@ -305,6 +307,8 @@ impl Engine {
             input: AsyncMutex::new(None),
             calls: Mutex::new(Calls::default()),
             executable,
+            #[cfg(all(test, windows))]
+            test_script: None,
         })
     }
 
@@ -318,6 +322,10 @@ impl Engine {
         }
 
         let mut command = Command::new(&self.executable);
+        #[cfg(all(test, windows))]
+        if let Some(script) = &self.test_script {
+            command.args(["-X", "utf8", "-u"]).arg(script);
+        }
         command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -1110,9 +1118,11 @@ done"#,
             &py_script,
             r#"import ctypes, json, sys
 late = None
-kernel32 = ctypes.windll.kernel32
-in_job = ctypes.c_int(0)
-kernel32.IsProcessInJob(kernel32.GetCurrentProcess(), None, ctypes.byref(in_job))
+from ctypes import wintypes
+kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+kernel32.IsProcessInJob.argtypes = [wintypes.HANDLE, wintypes.HANDLE, ctypes.POINTER(wintypes.BOOL)]
+kernel32.IsProcessInJob.restype = wintypes.BOOL
 for line in sys.stdin:
     req = json.loads(line)
     rid = req["id"]
@@ -1124,6 +1134,9 @@ for line in sys.stdin:
         sys.stdout.write(json.dumps({"id": late, "result": None}) + "\n")
         late = None
     if m == "hello":
+        in_job = wintypes.BOOL()
+        if not kernel32.IsProcessInJob(kernel32.GetCurrentProcess(), None, ctypes.byref(in_job)):
+            raise ctypes.WinError(ctypes.get_last_error())
         sys.stdout.write(json.dumps({"id": rid, "result": {"inJob": bool(in_job.value)}}) + "\n")
     elif m == "spawn_grandchild":
         import subprocess
@@ -1137,18 +1150,17 @@ for line in sys.stdin:
 "#,
         )
         .unwrap();
-        let launcher = dir.path().join("worker.cmd");
-        std::fs::write(
-            &launcher,
-            format!(
-                "@echo off\r\npython -X utf8 -u \"{}\"\r\n",
-                py_script.display()
-            ),
-        )
-        .unwrap();
+        // Wie im Produkt muss der Worker selbst dem Job zugeordnet werden. Ein
+        // vorgeschaltetes cmd.exe kann Python schon vor der Zuordnung starten.
+        // Erst die erste Anfrage garantiert, dass die Zuordnung abgeschlossen ist.
+        let worker = || {
+            let mut engine = Engine::new(PathBuf::from("python.exe"));
+            Arc::get_mut(&mut engine).unwrap().test_script = Some(py_script.clone());
+            engine
+        };
 
         // 1. Sauberer Worker: Job-Zugehörigkeit bestätigt und regulärer shutdown erlaubt.
-        let clean_engine = Engine::new(launcher.clone());
+        let clean_engine = worker();
         let hello = clean_engine.call("main", "hello", json!({})).await.unwrap();
         assert_eq!(hello["inJob"], true);
         let shut = clean_engine.shutdown().await.unwrap();
@@ -1157,7 +1169,7 @@ for line in sys.stdin:
 
         // 2. Recovery-Worker: nach ungewisser Mutation bleibt close erlaubt, aber
         // shutdown (E1-Sitzungsbereinigung) wird strikt verweigert!
-        let engine = Engine::new(launcher.clone());
+        let engine = worker();
         let timeout = Duration::from_millis(400);
 
         let err = engine
@@ -1184,7 +1196,7 @@ for line in sys.stdin:
         // Prozess-Handle VOR `drop(job_engine)`, verifizieren dass er lebt, und
         // prüfen nach `drop(job_engine)` über exakt dieses Handle die Terminierung
         // durch das Win32 Job Object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`).
-        let job_engine = Engine::new(launcher);
+        let job_engine = worker();
         let spawned = job_engine
             .call("main", "spawn_grandchild", json!({}))
             .await
