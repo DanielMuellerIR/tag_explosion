@@ -30,7 +30,10 @@ keine verlässliche Beschleunigung.
 
 Grenzen: Erweiterungsfelder der ZIP-Einträge gehen verloren.
 Verschlüsselte oder anders als deflate/stored komprimierte Archive scheitern
-mit `saveFailed`.
+mit `saveFailed`. Unter Windows lösen offene ZIP-Lesehandles beim anschließenden
+`ZipContainer.rewrite` `ERROR_ACCESS_DENIED` aus; lesende Zugriffe deshalb
+deterministisch über `InspectorZip.withArchive` kapseln, damit alle Lese-Archive
+vor dem Schreibweg sicher geschlossen sind (2026-12-25).
 
 ## ZIP-Prüfsummen
 

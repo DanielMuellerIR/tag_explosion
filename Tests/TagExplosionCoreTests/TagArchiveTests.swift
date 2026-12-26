@@ -1,7 +1,7 @@
 import Foundation
 #if canImport(Darwin)
 import Darwin
-#else
+#elseif canImport(Glibc)
 import Glibc
 #endif
 import TagExplosionTestSupport
@@ -55,11 +55,9 @@ struct TagArchiveTests {
         try TagFile.write(properties: [TagProperty(key: "TITLE", value: "Weg")], to: mp3)
         try TagFile.write(properties: [TagProperty(key: "TITLE", value: "Weg")], to: flac)
         // Eine der beiden Dateien lässt sich nicht schreiben.
-        try FileManager.default.setAttributes([.posixPermissions: 0o444],
-                                              ofItemAtPath: flac.path)
+        try TestFiles.setReadOnly(flac, true)
         defer {
-            try? FileManager.default.setAttributes([.posixPermissions: 0o644],
-                                                   ofItemAtPath: flac.path)
+            try? TestFiles.setReadOnly(flac, false)
         }
 
         let report = try TagArchiveIO.apply(try TagArchiveIO.load(json),

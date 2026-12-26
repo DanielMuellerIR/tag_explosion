@@ -81,6 +81,11 @@ mit sämtlichen früheren Einträgen. Fehlende Ziele werden weiterhin anhand
 des Pfads dedupliziert. Die bisherigen Symlink- und Hardlink-Regressionsfälle
 prüfen denselben Ablehnungsvertrag.
 
+Für das Zielformat zählen die Endungen des ausgewählten Pfads und des
+kanonischen Ziels. Ein Konflikt zwischen erkanntem Format oder Unterformat
+sperrt den Import vor Sicherung und Schreibzugriff. Die Regression prüft falsch
+benannte Symlinks in beiden NFO-/MP3-Richtungen.
+
 Eine temporäre Debug-Messung mit 10.000 nicht vorhandenen Audiozielen ergab
 am 2026-09-08 lokal 6,377 Sekunden vor und 0,537 Sekunden nach der Änderung.
 Der Messcode ist kein dauerhafter Test; er soll die Suite nicht verlängern.

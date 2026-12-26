@@ -92,19 +92,24 @@ enum OpenDocumentFile: DocumentBackend {
     }
 
     static func mutate(url: URL, fields: DocumentCoreFields, original: DocumentCoreFields) throws {
-        let archive = try ZipContainer.open(url: url, accessMode: .read)
-        try requireOpenDocument(archive: archive, url: url)
-        var replacements: [String: Data] = [:]
+        // Das Lese-Archiv vor `ZipContainer.rewrite` schließen (Windows-Dateisperre).
+        let (document, initialReplacements): (XMLDocument, [String: Data]) = try {
+            let archive = try ZipContainer.open(url: url, accessMode: .read)
+            try requireOpenDocument(archive: archive, url: url)
+            var replacements: [String: Data] = [:]
 
-        let document: XMLDocument
-        if let existing = try ZipContainer.data(at: "meta.xml", in: archive) {
-            document = try XMLTools.document(from: existing, path: url.path)
-        } else {
-            document = try emptyMetaDocument()
-            if let manifest = try registerInManifest(archive: archive, url: url) {
-                replacements["META-INF/manifest.xml"] = manifest
+            let document: XMLDocument
+            if let existing = try ZipContainer.data(at: "meta.xml", in: archive) {
+                document = try XMLTools.document(from: existing, path: url.path)
+            } else {
+                document = try emptyMetaDocument()
+                if let manifest = try registerInManifest(archive: archive, url: url) {
+                    replacements["META-INF/manifest.xml"] = manifest
+                }
             }
-        }
+            return (document, replacements)
+        }()
+        var replacements = initialReplacements
         guard let root = document.rootElement() else { throw TagError.cannotOpen(path: url.path) }
         let office = XMLTools.prefix(for: officeURI, preferred: "office", in: root)
         let meta: XMLElement

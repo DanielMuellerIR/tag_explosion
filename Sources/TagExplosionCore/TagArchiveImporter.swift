@@ -76,11 +76,18 @@ extension TagArchiveIO {
                 continue
             }
             do {
-                guard let current = FileStamp.current(of: url),
-                      current.hasSameFileIdentity(as: validatedStamp) else {
+                guard let current = FileStamp.current(of: url) else {
                     // Bewusst nur dieser Eintrag: Die übrigen Ziele werden
                     // einzeln genauso geprüft, und der Bericht soll weiterhin
                     // zeigen, was tatsächlich geschrieben wurde.
+                    throw TagArchiveError.targetChangedAfterValidation(path: entry.path)
+                }
+                // Auf NTFS/APFS/ext4 entscheidet die stabile Inode; auf exFAT
+                // fehlt sie (inode == nil), dort gilt der vollständige Stempel.
+                let sameTarget = (validatedStamp.inode != nil && current.inode != nil)
+                    ? current.hasSameFileIdentity(as: validatedStamp)
+                    : (current == validatedStamp)
+                guard sameTarget else {
                     throw TagArchiveError.targetChangedAfterValidation(path: entry.path)
                 }
                 try target.requireCurrentDestination()
@@ -100,11 +107,19 @@ extension TagArchiveIO {
         // `expandMediaFiles` liefert kanonische URLs. Auch die Archiv-Ziele
         // müssen daher vor dem Vergleich Symlinks auflösen, sonst würde eine
         // bereits bekannte Datei fälschlich als zusätzlicher Fund erscheinen.
+        #if os(Windows)
+        let known = Set(targets.map { $0.path.lowercased() })
+        for url in MediaFormats.expandMediaFiles([baseDirectory])
+        where !known.contains(MediaFormats.canonicalFileURL(url).path.lowercased()) {
+            report.extra.append(relativePath(of: url, to: baseDirectory))
+        }
+        #else
         let known = Set(targets.map(\.path))
         for url in MediaFormats.expandMediaFiles([baseDirectory])
         where !known.contains(MediaFormats.canonicalFileURL(url).path) {
             report.extra.append(relativePath(of: url, to: baseDirectory))
         }
+        #endif
         return report
     }
 

@@ -1,7 +1,7 @@
 import Foundation
 #if canImport(Darwin)
 import Darwin
-#else
+#elseif canImport(Glibc)
 import Glibc
 #endif
 
@@ -148,6 +148,30 @@ enum BamJSON {
         case .file(let url):
             try LocalFile.requireReadable(url)
             let target = MediaFormats.canonicalFileURL(url)
+            #if os(Windows)
+            guard let before = FileStamp.current(of: target) else { throw TagError.cannotOpen(path: url.path) }
+            guard range.lowerBound >= 0, range.upperBound <= before.size else { throw InspectorError.stale }
+            let handle: FileHandle
+            do {
+                handle = try FileHandle(forReadingFrom: target)
+            } catch {
+                throw TagError.cannotOpen(path: url.path)
+            }
+            defer { try? handle.close() }
+            try handle.seek(toOffset: UInt64(range.lowerBound))
+            var bytes = Data()
+            while bytes.count < range.count {
+                try Task.checkCancellation()
+                try cancellation?.check()
+                let count = min(256 * 1024, range.count - bytes.count)
+                guard let fragment = try handle.read(upToCount: count), !fragment.isEmpty else {
+                    throw InspectorError.stale
+                }
+                bytes.append(fragment)
+            }
+            guard FileStamp.current(of: target) == before else { throw InspectorError.stale }
+            return bytes
+            #else
             let descriptor = open(target.path, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW)
             guard descriptor >= 0 else { throw TagError.cannotOpen(path: url.path) }
             let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
@@ -178,9 +202,11 @@ enum BamJSON {
                   after.st_size == metadata.st_size, after.st_dev == metadata.st_dev, after.st_ino == metadata.st_ino,
                   modifiedTime(after) == modifiedTime(metadata) else { throw InspectorError.stale }
             return bytes
+            #endif
         }
     }
 
+    #if !os(Windows)
     private static func modifiedTime(_ metadata: stat) -> (Int, Int) {
         #if canImport(Darwin)
         let time = metadata.st_mtimespec
@@ -189,6 +215,7 @@ enum BamJSON {
         #endif
         return (time.tv_sec, time.tv_nsec)
     }
+    #endif
 
     private struct Scanner {
         let bytes: UnsafeBufferPointer<UInt8>

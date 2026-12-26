@@ -164,6 +164,30 @@ public enum KodiNFOFile {
             ?? ""
     }
 
+    /// Parst den bereits in Swift decodierten NFO-XML-Text als UTF-8.
+    /// Unter Windows enthält Swift FoundationXML eine libxml2 ohne iconv
+    /// (erkennt z. B. `windows-1252` nicht direkt); im temporären Parse-Puffer
+    /// wird daher die Encoding-Deklaration auf UTF-8 normiert, während
+    /// `layout.prefix` und `layout.encoding` für das Zurückschreiben unverändert
+    /// erhalten bleiben.
+    private static func parseXMLDocument(layout: NFOXMLLayout, path: String) throws -> XMLDocument {
+        #if os(Windows)
+        if layout.encoding != .utf8 {
+            let normalizedPrefix = layout.prefix.replacingOccurrences(
+                of: #"(encoding\s*=\s*['"])[^'"]+(['"])"#,
+                with: "$1UTF-8$2",
+                options: [.regularExpression, .caseInsensitive]
+            )
+            let utf8Data = Data((normalizedPrefix + layout.xml).utf8)
+            return try XMLTools.document(from: utf8Data, path: path)
+        }
+        #endif
+        guard let xml = (layout.prefix + layout.xml).encoded(as: layout.encoding) else {
+            throw TagError.cannotOpen(path: path)
+        }
+        return try XMLTools.document(from: xml, path: path)
+    }
+
     // MARK: - Lesen
 
     public static func read(url: URL) throws -> NFOContents {
@@ -193,10 +217,7 @@ public enum KodiNFOFile {
             if let url { info.append(companionItem(for: url)) }
             return NFOContents(rootName: nil, fields: NFOFields(), info: info, urls: urls)
         }
-        guard let xml = (layout.prefix + layout.xml).encoded(as: layout.encoding) else {
-            throw TagError.cannotOpen(path: path)
-        }
-        let document = try XMLTools.document(from: xml, path: path)
+        let document = try parseXMLDocument(layout: layout, path: path)
         guard let root = document.rootElement() else { throw TagError.cannotOpen(path: path) }
         let rootName = XMLTools.localName(root).lowercased()
         var fields = NFOFields()
@@ -362,10 +383,7 @@ public enum KodiNFOFile {
         guard let layout = try NFOXMLLayout.parse(text, path: originalPath) else {
             throw TagError.urlOnlyNFO(path: originalPath)
         }
-        guard let xml = (layout.prefix + layout.xml).encoded(as: layout.encoding) else {
-            throw TagError.cannotOpen(path: originalPath)
-        }
-        let document = try XMLTools.document(from: xml, path: originalPath)
+        let document = try parseXMLDocument(layout: layout, path: originalPath)
         guard let root = document.rootElement() else { throw TagError.cannotOpen(path: originalPath) }
         let rootName = XMLTools.localName(root).lowercased()
 

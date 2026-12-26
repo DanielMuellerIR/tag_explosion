@@ -8,12 +8,13 @@ struct FourDWriteProInspector: InspectorProvider {
     private static let probeCompressedLimit = 512 * 1024
 
     static func recognizes(_ source: InspectorSource, matchingExtension: Bool = false) -> Bool {
-        guard let archive = try? InspectorZip.open(source) else { return false }
-        let entryLimit = matchingExtension ? InspectorZip.openEntryLimit : InspectorZip.probeEntryLimit
-        let compressionLimit = matchingExtension ? xhtmlLimit : probeCompressedLimit
-        let entries = Array(archive.prefix(entryLimit + 1))
-        guard entries.count <= entryLimit else { return false }
-        return mainDocument(in: archive, entries: entries, compressedLimit: compressionLimit) != nil
+        (try? InspectorZip.withArchive(source) { archive in
+            let entryLimit = matchingExtension ? InspectorZip.openEntryLimit : InspectorZip.probeEntryLimit
+            let compressionLimit = matchingExtension ? xhtmlLimit : probeCompressedLimit
+            let entries = Array(archive.prefix(entryLimit + 1))
+            guard entries.count <= entryLimit else { return false }
+            return mainDocument(in: archive, entries: entries, compressedLimit: compressionLimit) != nil
+        }) ?? false
     }
 
     func supports(_ format: DetectedFormat) -> Bool {
@@ -31,60 +32,61 @@ struct FourDWriteProInspector: InspectorProvider {
             }
             return result
         }
-        let archive = try InspectorZip.open(source)
-        let entries = try InspectorZip.verifiedEntries(in: archive, source: source, cancellation: cancellation)
-        var seen = Set<String>()
-        let files = try entries.filter { entry in
-            if entry.type == .directory { return false }
-            guard entry.type == .file, InspectorZip.safePath(entry.path),
-                  seen.insert(entry.path).inserted else {
-                throw InspectorError.unsafeArchiveMember
-            }
-            return true
-        }
-        guard let entry = Self.mainDocument(in: archive, entries: files, compressedLimit: Self.xhtmlLimit) else {
-            throw InspectorError.unsupportedFormat
-        }
-        guard entry.uncompressedSize <= Self.xhtmlLimit else { throw InspectorError.limitExceeded }
-        let xhtml = try ZipContainer.data(of: entry, in: archive, maximumSize: Self.xhtmlLimit,
-                                         cancellation: cancellation)
-        var result = try FourDWriteProXHTML.inspect(xhtml, cancellation: cancellation)
-        let mainPath = entry.path
-        result.pagePreview = { cancellation in
-            let bytes = try Self.memberBytes(mainPath, from: source, limit: Self.xhtmlLimit, cancellation: cancellation)
-            return try FourDWriteProXHTML.pagePreview(bytes, cancellation: cancellation)
-        }
-        var images: [[String]] = []
-        var remainingImageProbes = 32
-        for file in files where file.path != entry.path {
-            try cancellation?.check()
-            let mime = Self.imageType(for: file.path)
-            let size = Int(exactly: file.uncompressedSize) ?? Int.max
-            let item = InspectorEmbeddedItem(memberID: file.path, displayName: file.path,
-                                             formatID: mime.map { String($0.dropFirst(6)) }, byteSize: size,
-                                             mimeType: mime, canDrillDown: mime != nil)
-            let imageFormat = mime.map { kind in
-                DetectedFormat(kind: .image, subformat: String(kind.dropFirst(6)),
-                               detectionSource: .contentSniff, hasExtensionMismatch: false)
-            }
-            result.members.append(Self.member(item, from: source, format: imageFormat))
-            guard let mime else { continue }
-            var dimensions: (width: Int, height: Int)?
-            if remainingImageProbes > 0, mime != "image/svg+xml" {
-                remainingImageProbes -= 1
-                if let prefix = try? InspectorZip.prefix(of: file, in: archive, byteLimit: 16 * 1024,
-                                                          compressedLimit: 256 * 1024) {
-                    dimensions = ImagePixelSize.read(from: prefix)
+        return try InspectorZip.withArchive(source) { archive in
+            let entries = try InspectorZip.verifiedEntries(in: archive, source: source, cancellation: cancellation)
+            var seen = Set<String>()
+            let files = try entries.filter { entry in
+                if entry.type == .directory { return false }
+                guard entry.type == .file, InspectorZip.safePath(entry.path),
+                      seen.insert(entry.path).inserted else {
+                    throw InspectorError.unsafeArchiveMember
                 }
+                return true
             }
-            images.append([file.path, mime, String(size), dimensions.map { String($0.width) } ?? "",
-                           dimensions.map { String($0.height) } ?? ""])
+            guard let entry = Self.mainDocument(in: archive, entries: files, compressedLimit: Self.xhtmlLimit) else {
+                throw InspectorError.unsupportedFormat
+            }
+            guard entry.uncompressedSize <= Self.xhtmlLimit else { throw InspectorError.limitExceeded }
+            let xhtml = try ZipContainer.data(of: entry, in: archive, maximumSize: Self.xhtmlLimit,
+                                             cancellation: cancellation)
+            var result = try FourDWriteProXHTML.inspect(xhtml, cancellation: cancellation)
+            let mainPath = entry.path
+            result.pagePreview = { cancellation in
+                let bytes = try Self.memberBytes(mainPath, from: source, limit: Self.xhtmlLimit, cancellation: cancellation)
+                return try FourDWriteProXHTML.pagePreview(bytes, cancellation: cancellation)
+            }
+            var images: [[String]] = []
+            var remainingImageProbes = 32
+            for file in files where file.path != entry.path {
+                try cancellation?.check()
+                let mime = Self.imageType(for: file.path)
+                let size = Int(exactly: file.uncompressedSize) ?? Int.max
+                let item = InspectorEmbeddedItem(memberID: file.path, displayName: file.path,
+                                                 formatID: mime.map { String($0.dropFirst(6)) }, byteSize: size,
+                                                 mimeType: mime, canDrillDown: mime != nil)
+                let imageFormat = mime.map { kind in
+                    DetectedFormat(kind: .image, subformat: String(kind.dropFirst(6)),
+                                   detectionSource: .contentSniff, hasExtensionMismatch: false)
+                }
+                result.members.append(Self.member(item, from: source, format: imageFormat))
+                guard let mime else { continue }
+                var dimensions: (width: Int, height: Int)?
+                if remainingImageProbes > 0, mime != "image/svg+xml" {
+                    remainingImageProbes -= 1
+                    if let prefix = try? InspectorZip.prefix(of: file, in: archive, byteLimit: 16 * 1024,
+                                                              compressedLimit: 256 * 1024) {
+                        dimensions = ImagePixelSize.read(from: prefix)
+                    }
+                }
+                images.append([file.path, mime, String(size), dimensions.map { String($0.width) } ?? "",
+                               dimensions.map { String($0.height) } ?? ""])
+            }
+            if !images.isEmpty {
+                result.tables.append(InspectorTable(id: "images", title: "Bilder",
+                    columns: ["Pfad", "MIME-Typ", "Größe (Byte)", "Breite (px)", "Höhe (px)"], rows: images))
+            }
+            return result
         }
-        if !images.isEmpty {
-            result.tables.append(InspectorTable(id: "images", title: "Bilder",
-                columns: ["Pfad", "MIME-Typ", "Größe (Byte)", "Breite (px)", "Höhe (px)"], rows: images))
-        }
-        return result
     }
 
     private static func mainDocument(in archive: Archive, entries: [Entry], compressedLimit: Int) -> Entry? {
@@ -128,10 +130,11 @@ struct FourDWriteProInspector: InspectorProvider {
     private static func memberBytes(_ path: String, from source: InspectorSource, limit: Int,
                                     cancellation: ExternalToolRunner.Cancellation?) throws -> Data {
         try cancellation?.check()
-        let archive = try InspectorZip.open(source)
-        guard let entry = archive.prefix(InspectorZip.openEntryLimit).first(where: {
-            $0.path == path && $0.type == .file
-        }) else { throw InspectorError.unavailableMember(path) }
-        return try ZipContainer.data(of: entry, in: archive, maximumSize: limit, cancellation: cancellation)
+        return try InspectorZip.withArchive(source) { archive in
+            guard let entry = archive.prefix(InspectorZip.openEntryLimit).first(where: {
+                $0.path == path && $0.type == .file
+            }) else { throw InspectorError.unavailableMember(path) }
+            return try ZipContainer.data(of: entry, in: archive, maximumSize: limit, cancellation: cancellation)
+        }
     }
 }

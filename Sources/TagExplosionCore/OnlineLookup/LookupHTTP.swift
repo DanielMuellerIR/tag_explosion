@@ -53,7 +53,7 @@ public final class URLSessionLookupClient: LookupHTTPClient {
     private enum Transport: Sendable {
         case ownedSession(URLSession, LookupHTTPReceiver)
         case curl
-        #if os(Linux)
+        #if os(Linux) || os(Windows)
         case unsupportedSessionDelegate
         #else
         case borrowedSession(URLSession)
@@ -69,7 +69,7 @@ public final class URLSessionLookupClient: LookupHTTPClient {
     /// fehl. FoundationNetworking braucht für den begrenzten Empfang einen
     /// beim Anlegen der Session eingebauten Daten-Delegate.
     public init(session: URLSession? = nil) {
-        #if os(Linux)
+        #if os(Linux) || os(Windows)
         if let session {
             transport = session.delegate == nil
                 ? Self.makeTransport(configuration: session.configuration)
@@ -104,7 +104,7 @@ public final class URLSessionLookupClient: LookupHTTPClient {
             return Self.lookupResponse(data, response)
         case .curl:
             return try await CurlLookupHTTP.send(request)
-        #if os(Linux)
+        #if os(Linux) || os(Windows)
         case .unsupportedSessionDelegate:
             throw LookupHTTPSessionError.unsupportedDelegate
         #else
@@ -131,7 +131,7 @@ public final class URLSessionLookupClient: LookupHTTPClient {
     }
     #endif
 
-    #if !os(Linux)
+    #if !os(Linux) && !os(Windows)
     private func receive(_ request: URLRequest, from session: URLSession) async throws -> (Data, URLResponse) {
         // Der Session-Delegate entscheidet weiterhin über Vertrauen, Anmeldung
         // und Redirects. URLSession begrenzt die Redirect-Kette.
@@ -178,7 +178,7 @@ public final class URLSessionLookupClient: LookupHTTPClient {
     }
 }
 
-#if os(Linux)
+#if os(Linux) || os(Windows)
 enum LookupHTTPSessionError: LocalizedError, Equatable {
     case unsupportedDelegate
 

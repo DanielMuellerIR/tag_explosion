@@ -296,6 +296,13 @@ with tempfile.TemporaryDirectory(prefix='tagx-ipc-') as temporary:
         assert not close['closed'] and close['state'].get('conflict'), close
         call('resolve', {'dirty': 'cancel'}, session='other')
         assert call('state', session='other')['dirty']
+        # Offene ungespeicherte Entwürfe blockieren Updates zuverlässig.
+        assert call('prepareUpdate') is False
+        assert call('beginUpdate') is False
+        close = call('close', session='other')
+        assert not close['closed'] and close['state'].get('conflict'), close
+        call('resolve', {'dirty': 'discard'}, session='other')
+        assert call('prepareUpdate') is True
         assert call('beginUpdate') is True
         call('edit', {'path': str(media), 'values': values, 'revision': state['revision']}, error='busy')
         call('endUpdate')

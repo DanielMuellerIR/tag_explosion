@@ -7,7 +7,7 @@
 // Filespec-Dictionary mit "EF" → Stream. ZUGFeRD/Factur-X verlangen die
 // Rechnung zusätzlich als "AF"-Array (Associated Files) im Katalog — beide
 // Wege werden gelesen, doppelte Namen nur einmal übernommen.
-#if canImport(CoreGraphics) || os(Linux)
+#if canImport(CoreGraphics) || os(Linux) || os(Windows)
 import Foundation
 #if canImport(CoreGraphics)
 import CoreGraphics

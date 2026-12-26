@@ -2,7 +2,7 @@ import CXZShim
 import Foundation
 #if canImport(Darwin)
 import Darwin
-#else
+#elseif canImport(Glibc)
 import Glibc
 #endif
 
@@ -332,6 +332,15 @@ enum InspectorTar {
             case .file(let url):
                 try LocalFile.requireReadable(url)
                 let target = MediaFormats.canonicalFileURL(url)
+                #if os(Windows)
+                let handle: FileHandle
+                do {
+                    handle = try FileHandle(forReadingFrom: target)
+                } catch {
+                    throw TagError.cannotOpen(path: url.path)
+                }
+                return { try handle.read(upToCount: $0) ?? Data() }
+                #else
                 // Wie bei der Signaturprobe einen zwischenzeitlichen Wechsel auf ein FIFO oder einen Platzhalter abfangen.
                 let descriptor = open(target.path, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW)
                 guard descriptor >= 0 else { throw TagError.cannotOpen(path: url.path) }
@@ -346,6 +355,7 @@ enum InspectorTar {
                 }
                 #endif
                 return { try handle.read(upToCount: $0) ?? Data() }
+                #endif
             }
         }
     }

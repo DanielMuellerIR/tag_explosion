@@ -3865,6 +3865,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "tag-explosion-desktop-core"
+version = "0.61.2"
+dependencies = [
+ "base64 0.23.1",
+ "keyring",
+ "minisign-verify",
+ "reqwest",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "tag-explosion-linux"
 version = "0.55.1"
 dependencies = [
@@ -3877,6 +3894,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tag-explosion-desktop-core",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",

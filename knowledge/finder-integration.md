@@ -140,7 +140,10 @@ die Audiovorschau. Die Ausgabe an ein AirPlay-Gerät wurde nicht geprüft.
 - `LocalPreviewStream` bedient nur eine Sitzung auf 127.0.0.1. Die
   [ATS-Ausnahme](https://developer.apple.com/documentation/bundleresources/information-property-list/nsapptransportsecurity/nsexceptiondomains)
   gilt nur für diese Adresse in App und Helfer. Die Erweiterung erhält keine
-  Ausnahme. Die HLS-Wiedergabelisten enden an der jeweiligen Spurgrenze,
+  Ausnahme. Ein ungebündeltes lokales Testfenster ohne App-`Info.plist` deckt
+  diese ATS-Konfiguration nicht ab; im gebauten Paket daher prüfen, dass genau
+  Haupt-App und Finder-Helfer die `127.0.0.1`-Ausnahme tragen und die
+  Quick-Look-Erweiterung nicht. Die HLS-Wiedergabelisten enden an der jeweiligen Spurgrenze,
   bei unbekannter Spurdauer am Containerende (maximal sieben Tage).
   Nur abgerufene Stücke von etwa vier Sekunden werden umgewandelt.
   `PreviewResources` teilt gleichzeitige Abrufe und hält bis zu fünf

@@ -76,7 +76,9 @@ struct FourDWriteProArchiveTests {
         try write([("main.html", archiveXHTML()), ("note.txt", Data("Probe".utf8))], to: url)
         let valid = try Data(contentsOf: url)
         let source = InspectorSource.embedded(name: "document.4wp", data: valid)
-        #expect(try InspectorZip.verifiedEntries(in: InspectorZip.open(source), source: source, cancellation: nil).count == 2)
+        #expect(try InspectorZip.withArchive(source) { archive in
+            try InspectorZip.verifiedEntries(in: archive, source: source, cancellation: nil).count
+        } == 2)
         #expect(try InspectorSession.open(url: url).document().embeddedItems.count == 1)
 
         var damaged = valid
@@ -86,17 +88,33 @@ struct FourDWriteProArchiveTests {
         #expect(throws: InspectorError.unsupportedFormat) { try InspectorSession.open(url: url) }
         let embedded = InspectorSource.embedded(name: "document.4wp", data: damaged)
         #expect(throws: InspectorError.unsupportedFormat) {
-            try InspectorZip.verifiedEntries(in: InspectorZip.open(embedded), source: embedded, cancellation: nil)
+            try InspectorZip.withArchive(embedded) { archive in
+                try InspectorZip.verifiedEntries(in: archive, source: embedded, cancellation: nil)
+            }
         }
 
         // Dateisystem-Öffnungsfehler dürfen nicht als unsupportedFormat maskiert werden.
         let missing = directory.appendingPathComponent("gone.4wp")
         try write([("main.html", archiveXHTML())], to: missing)
-        let archive = try InspectorZip.open(.file(missing))
+        #if os(Windows)
+        // Unter Windows lässt sich eine geöffnete Datei nicht löschen; eine zweite
+        // geöffnete Archiv-Instanz prüft denselben `cannotOpen`-Pfad gegen die entfernte Datei.
+        let openCopy = directory.appendingPathComponent("open.4wp")
+        try FileManager.default.copyItem(at: missing, to: openCopy)
         try FileManager.default.removeItem(at: missing)
-        #expect(throws: TagError.cannotOpen(path: missing.path)) {
-            try InspectorZip.verifiedEntries(in: archive, source: .file(missing), cancellation: nil)
+        try InspectorZip.withArchive(.file(openCopy)) { archive in
+            #expect(throws: TagError.cannotOpen(path: missing.path)) {
+                try InspectorZip.verifiedEntries(in: archive, source: .file(missing), cancellation: nil)
+            }
         }
+        #else
+        try InspectorZip.withArchive(.file(missing)) { archive in
+            try FileManager.default.removeItem(at: missing)
+            #expect(throws: TagError.cannotOpen(path: missing.path)) {
+                try InspectorZip.verifiedEntries(in: archive, source: .file(missing), cancellation: nil)
+            }
+        }
+        #endif
     }
 
     private func archiveXHTML(text: String = "probe") -> Data {

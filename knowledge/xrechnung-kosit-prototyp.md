@@ -4,6 +4,16 @@ Stand: 2026-10-16. Trigger: Arbeit an `XRechnungValidator`, am KoSIT-Prüfpaket
 oder seiner macOS-Verpackung. Bedienung und fachliche Grenzen:
 [E-Rechnungsvalidierung](../docs/e-invoice-validation.md).
 
+## Windows-Paketprüfung (2026-12-26)
+
+Bei der Meldung „Prüfpaket ist unvollständig oder verändert: Lizenzinventar“
+auch den Stand von `tagx.exe` und `tagx-engine.exe` vergleichen. Ein
+inkrementeller SwiftPM-Aufruf mit zwei `--product`-Optionen aktualisierte
+nur die Engine. Die alte CLI trug trotz gleicher Versionsnummer noch den
+früheren Inventar-Hash. Der Windows-Bau kompiliert beide Produkte einzeln.
+Die Paketprüfung vergleicht die eingebetteten Prüfwerte mit den tatsächlichen
+Inventaren. Die gesonderte Prüfung der Quellenarchive bleibt erforderlich.
+
 ## Ergebnis des Prototyps
 
 Eine private Temurin-JRE kann KoSIT aus einem verschobenen App-Bundle
@@ -41,6 +51,13 @@ Die Runtime behält ihre originale Signatur und
 JVM-Entitlements, da sie als eigener Prozess läuft. Kein pauschales
 Nachsignieren mit `--deep`; `--deep` dient ausschließlich zur Verifikation.
 Reproduzierbarer Bau: `scripts/probe-xrechnung-distribution.sh`.
+
+## Windows-Falle: OpenJDK `java.exe` parst Eingabepfade per ANSI-Codepage (2026-12-25)
+
+Im Windows-x64-Setup mit Temurin 21 wertet `java.exe` Kommandozeilenpfade über
+die ANSI-Codepage aus — unabhängig vom UTF-8-Manifest der aufrufenden App. KoSIT
+erhält deshalb wie in `XRechnungValidator.swift` immer eine Snapshot-Kopie der
+Eingabe unter einem reinen ASCII-Pfad (`invoice.xml`).
 
 ## Berichtsauswertung
 

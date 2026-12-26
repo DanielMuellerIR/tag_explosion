@@ -145,10 +145,12 @@ struct FourDWriteProPagePreviewTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("document.4wp")
-        let archive = try Archive(url: url, accessMode: .create)
-        let bytes = document(body: "<p>Archivseite</p>")
-        try archive.addEntry(with: "main.html", type: .file, uncompressedSize: Int64(bytes.count)) { offset, count in
-            bytes.subdata(in: Int(offset)..<(Int(offset) + count))
+        do {
+            let archive = try Archive(url: url, accessMode: .create)
+            let bytes = document(body: "<p>Archivseite</p>")
+            try archive.addEntry(with: "main.html", type: .file, uncompressedSize: Int64(bytes.count)) { offset, count in
+                bytes.subdata(in: Int(offset)..<(Int(offset) + count))
+            }
         }
         let session = try InspectorSession.open(url: url)
         #expect(try session.pagePreview()?.pages.first?.blocks.first?.text == "Archivseite")

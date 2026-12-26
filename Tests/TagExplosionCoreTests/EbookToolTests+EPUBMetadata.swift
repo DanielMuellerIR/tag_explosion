@@ -158,9 +158,9 @@ extension EbookToolTests {
     func epubReadOnlyStillReadsMetadataAndCover() throws {
         let url = try Fixtures.workingCopy("book2.epub")
         let bytesBefore = try Data(contentsOf: url)
-        try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: url.path)
+        try TestFiles.setReadOnly(url, true)
         defer {
-            try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path)
+            try? TestFiles.setReadOnly(url, false)
         }
 
         #expect(try EbookTool.readCoreFields(url: url).title == "Testbuch Zwei")
@@ -177,6 +177,7 @@ extension EbookToolTests {
         #expect(try Data(contentsOf: url) == bytesBefore)
     }
 
+    #if !os(Windows)
     @Test("Felder und Cover können nicht aus zwei EPUB-Fassungen gemischt werden")
     func ebookSnapshotRejectsReplacementBetweenFieldAndCoverRead() throws {
         let url = try Fixtures.workingCopy("book2.epub")
@@ -192,6 +193,7 @@ extension EbookToolTests {
         }
         #expect(try Data(contentsOf: url) == replacementBytes)
     }
+    #endif
 
     @Test("E-Book-No-op bestätigt keinen inzwischen ersetzten Pfad")
     func ebookNoopRejectsStaleSnapshot() throws {
@@ -531,18 +533,12 @@ extension EbookToolTests {
     /// Einschleusen von Metadaten, die die Fixtures nicht enthalten.
     func rewriteOpf(in url: URL, path: String,
                             _ transform: (String) -> String) throws {
-        let archive = try Archive(url: url, accessMode: .update)
-        let entry = try #require(archive[path])
-        var data = Data()
-        _ = try archive.extract(entry) { data.append($0) }
-        let xml = transform(String(decoding: data, as: UTF8.self))
-        try archive.remove(entry)
-        let newData = Data(xml.utf8)
-        try archive.addEntry(with: path, type: .file,
-                             uncompressedSize: Int64(newData.count),
-                             compressionMethod: .deflate) { position, size in
-            newData.subdata(in: Int(position)..<(Int(position) + size))
-        }
+        let xml: String = try {
+            let archive = try ZipContainer.open(url: url, accessMode: .read)
+            let data = try #require(try ZipContainer.data(at: path, in: archive))
+            return transform(String(decoding: data, as: UTF8.self))
+        }()
+        try ZipContainer.rewrite(url: url, replacing: [path: Data(xml.utf8)])
     }
 
     /// Liest die OPF-Datei als Text (für Erhaltungs-Prüfungen am rohen XML).

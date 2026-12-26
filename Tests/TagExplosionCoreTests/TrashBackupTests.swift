@@ -16,6 +16,8 @@ struct TrashBackupTests {
         defer { try? FileManager.default.removeItem(at: testTrash) }
         #if os(macOS)
         let backup = TrashBackup()
+        #elseif os(Windows)
+        let backup = TrashBackup(windowsBackupRoot: testTrash)
         #else
         let backup = TrashBackup(xdgTrash: XDGTrash(dataHome: testTrash))
         #endif
@@ -130,6 +132,8 @@ struct TrashBackupTests {
         defer { try? FileManager.default.removeItem(at: testTrash) }
         #if os(macOS)
         let backup = TrashBackup()
+        #elseif os(Windows)
+        let backup = TrashBackup(windowsBackupRoot: testTrash)
         #else
         let backup = TrashBackup(xdgTrash: XDGTrash(dataHome: testTrash))
         #endif

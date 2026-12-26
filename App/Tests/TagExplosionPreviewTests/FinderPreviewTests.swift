@@ -121,7 +121,7 @@ struct FinderPreviewTests {
 
     @Test("Finder-Helfer bevorzugt Umgebungsvariable vor App-Einstellung und Auto-Suche")
     func mediaInfoExecutablePathPrecedence() {
-        let suiteName = "de.dm0.tagexplosion.test.\(UUID().uuidString)"
+        let suiteName = "org.example.tagexplosion.test.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
@@ -165,7 +165,7 @@ struct FinderPreviewTests {
 
     @Test("Gespeicherte Videofenster-Position und Wunschgröße überstehen Neustart und lehnen ungültige Werte ab")
     func movieWindowGeometryPersistence() {
-        let suiteName = "de.dm0.tagexplosion.test.\(UUID().uuidString)"
+        let suiteName = "org.example.tagexplosion.test.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defer { defaults.removePersistentDomain(forName: suiteName) }
 

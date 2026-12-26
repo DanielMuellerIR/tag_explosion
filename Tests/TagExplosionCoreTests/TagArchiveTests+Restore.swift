@@ -302,6 +302,47 @@ extension TagArchiveTests {
         #expect(try EbookTool.readCover(url: epub) == nil)
     }
 
+    @Test("EPUB-Cover mit kodiertem Doppelpunkt bleibt beim Export erhalten; fehlendes deklariertes Cover wirft Lesefehler")
+    func epubCoverWithEncodedColonAndBrokenCoverDeclaration() throws {
+        let dir = try makeFolder(["book2.epub"])
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let epub = dir.appendingPathComponent("book2.epub")
+        let coverData = try Fixtures.coverData("cover.jpg")
+        let opfWithColonCover = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+              <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+                <dc:title>Doppelpunkt-Cover</dc:title>
+              </metadata>
+              <manifest>
+                <item id="cov" href="Images/cover%3Afront.jpg" media-type="image/jpeg" properties="cover-image"/>
+                <item id="t1" href="text.xhtml" media-type="application/xhtml+xml"/>
+              </manifest>
+              <spine><itemref idref="t1"/></spine>
+            </package>
+            """
+        try ZipContainer.rewrite(url: epub, replacing: [
+            "OEBPS/content.opf": Data(opfWithColonCover.utf8),
+            "OEBPS/Images/cover:front.jpg": coverData,
+        ])
+
+        let json = dir.appendingPathComponent("tags.json")
+        try TagArchiveIO.export(files: [epub], to: json, includeCovers: true)
+        let exported = try TagArchiveIO.load(json)
+        #expect(exported.files.first?.artworks?.first?.data == coverData)
+
+        // Fehlt das deklarierte Cover (oder ist die EPUB-3-Deklaration ohne href),
+        // darf der Export niemals still einen Löschauftrag (`artworks: []`) schreiben.
+        let opfBroken = opfWithColonCover.replacingOccurrences(
+            of: #"href="Images/cover%3Afront.jpg""#,
+            with: #"href="Images/missing.jpg""#
+        )
+        try ZipContainer.rewrite(url: epub, replacing: ["OEBPS/content.opf": Data(opfBroken.utf8)])
+        #expect(throws: TagError.self) {
+            try TagArchiveIO.export(files: [epub], to: dir.appendingPathComponent("broken.json"), includeCovers: true)
+        }
+    }
+
     @Test("EPUB ohne archivierte Cover lässt ein späteres Cover unverändert")
     func epubWithoutCoversKeepsLaterCover() throws {
         let dir = try makeFolder(["book2.epub"])

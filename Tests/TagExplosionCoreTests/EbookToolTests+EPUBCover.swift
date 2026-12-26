@@ -14,11 +14,14 @@ extension EbookToolTests {
         let url = try Fixtures.workingCopy(fixture)
         let original = try EbookTool.readSnapshot(url: url, includeCover: true)
         let entries = try ZipContainer.entries(url: url)
-        let before = try Archive(url: url, accessMode: .read)
-        var payloads: [String: Data] = [:]
-        for entry in before where !entry.path.hasSuffix(".opf") && !entry.path.hasSuffix(".jpg") {
-            payloads[entry.path] = try ZipContainer.data(of: entry, in: before)
-        }
+        let payloads: [String: Data] = try {
+            let before = try Archive(url: url, accessMode: .read)
+            var result: [String: Data] = [:]
+            for entry in before where !entry.path.hasSuffix(".opf") && !entry.path.hasSuffix(".jpg") {
+                result[entry.path] = try ZipContainer.data(of: entry, in: before)
+            }
+            return result
+        }()
         let cover = try Fixtures.coverData("cover.png")
         try EbookTool.write(url: url, fields: editedFields, original: original.value.fields,
                             coverUpdate: .set(cover), expecting: original.stamp)
@@ -31,10 +34,12 @@ extension EbookToolTests {
         for entry in entries where !entry.path.hasSuffix(".opf") && !entry.path.hasSuffix(".jpg") {
             #expect(rewrittenEntries.first(where: { $0.path == entry.path }) == entry)
         }
-        let after = try Archive(url: url, accessMode: .read)
-        for (path, data) in payloads {
-            #expect(try ZipContainer.data(at: path, in: after) == data)
-        }
+        try {
+            let after = try Archive(url: url, accessMode: .read)
+            for (path, data) in payloads {
+                #expect(try ZipContainer.data(at: path, in: after) == data)
+            }
+        }()
         try EbookTool.write(url: url, fields: original.value.fields, original: result.value.fields,
                             coverUpdate: .remove, expecting: result.stamp)
         let removed = try EbookTool.readSnapshot(url: url, includeCover: true)
@@ -83,17 +88,7 @@ extension EbookToolTests {
         // der ZIP-Eintrag den dekodierten Dateinamen trägt.
         let url = try Fixtures.workingCopy("book3.epub")
         let expected = try Fixtures.coverData("cover.png")
-        do {
-            let archive = try Archive(url: url, accessMode: .update)
-            let old = try #require(archive["OEBPS/cover.png"])
-            try archive.remove(old)
-            try archive.addEntry(
-                with: "OEBPS/cover image.png", type: .file,
-                uncompressedSize: Int64(expected.count), compressionMethod: .deflate
-            ) { position, size in
-                expected.subdata(in: Int(position)..<(Int(position) + size))
-            }
-        }
+        try ZipContainer.rewrite(url: url, replacing: ["OEBPS/cover image.png": expected])
         try rewriteOpf(in: url, path: "OEBPS/package.opf") { xml in
             xml.replacingOccurrences(of: "href=\"cover.png\"",
                                      with: "href=\"cover%20image.png\"")

@@ -37,3 +37,9 @@ Tests/TagExplosionCoreTests/Fixtures/generated/
 Linux/target/
 Linux/gen/
 Linux/binaries/
+
+# Gemeinsamer Desktop-Kern & Windows-Desktop
+Desktop/core/target/
+Windows/target/
+Windows/gen/
+Windows/binaries/

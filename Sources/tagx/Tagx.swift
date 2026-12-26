@@ -5,6 +5,9 @@
 import ArgumentParser
 import Foundation
 import TagExplosionCore
+#if os(Windows)
+import ucrt
+#endif
 
 // Async, weil `tagx lookup` auf Netzantworten wartet; die übrigen
 // Unterbefehle bleiben synchron und laufen unter einer Async-Wurzel unverändert.
@@ -20,6 +23,36 @@ struct Tagx: AsyncParsableCommand {
                       Nfo.self, Subtitle.self, Check.self, History.self, Lookup.self],
         defaultSubcommand: Show.self
     )
+
+    static func main() async {
+        #if os(Windows)
+        // Einheitliche LF-Ausgabe (JSON, LRC, Kapitel, Tabellen) ohne CRT-CRLF-Umschreibung.
+        _ = _setmode(1, _O_BINARY)
+        _ = _setmode(2, _O_BINARY)
+        #endif
+        do {
+            var command = try parseAsRoot()
+            if var asyncCommand = command as? AsyncParsableCommand {
+                try await asyncCommand.run()
+            } else {
+                try command.run()
+            }
+        } catch {
+            #if os(Windows)
+            // swift-argument-parser liefert unter Windows ExitCode.validationFailure = 160
+            // (ERROR_BAD_ARGUMENTS); der dokumentierte tagx-Vertrag nutzt plattformübergreifend 64.
+            if exitCode(for: error) == .validationFailure {
+                let message = fullMessage(for: error)
+                if !message.isEmpty {
+                    let line = message.hasSuffix("\n") ? message : message + "\n"
+                    FileHandle.standardError.write(Data(line.utf8))
+                }
+                exit(withError: ExitCode(64))
+            }
+            #endif
+            exit(withError: error)
+        }
+    }
 }
 
 /// Eingebettete Release-Version aus `VERSION` (über `TagxVersionPlugin`).

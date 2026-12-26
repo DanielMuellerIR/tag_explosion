@@ -95,28 +95,47 @@ public enum XRechnungValidator {
         let jar = bundle.appendingPathComponent("validator.jar")
         let configuration = bundle.appendingPathComponent("configuration")
         let scenarios = configuration.appendingPathComponent("scenarios.xml")
+        #if os(Windows)
+        let temporary = try WindowsPlatform.createASCIISafeTempDirectory(prefix: "tagx-kosit")
+        #else
         let temporary = fm.temporaryDirectory.appendingPathComponent("tagx-kosit-\(UUID().uuidString)")
         try fm.createDirectory(at: temporary, withIntermediateDirectories: true,
                                attributes: [.posixPermissions: 0o700])
+        #endif
         defer { try? fm.removeItem(at: temporary) }
         // KoSIT erhält einen konsistenten Schnappschuss, schreibt seinen Bericht
         // nie neben die Nutzerdatei und übernimmt keine Dateinamen als Optionen.
         let snapshot = temporary.appendingPathComponent("invoice.xml")
         try data.write(to: snapshot)
+        #if os(Windows)
+        // OpenJDK java.exe wertet argv unter Windows über die ANSI-Codepage aus;
+        // bei Nicht-ASCII-Benutzernamen im Temp-Pfad greift der 8.3-Kurzpfad.
+        let jarArg = WindowsPlatform.asciiSafeToolPath(for: jar)
+        let scenariosArg = WindowsPlatform.asciiSafeToolPath(for: scenarios)
+        let configArg = WindowsPlatform.asciiSafeToolPath(for: configuration)
+        let tempArg = WindowsPlatform.asciiSafeToolPath(for: temporary)
+        let snapshotArg = WindowsPlatform.asciiSafeToolPath(for: snapshot)
+        #else
+        let jarArg = jar.path
+        let scenariosArg = scenarios.path
+        let configArg = configuration.path
+        let tempArg = temporary.path
+        let snapshotArg = snapshot.path
+        #endif
         let arguments = [
             "-Xmx512m", "-Djava.awt.headless=true", "-Dfile.encoding=UTF-8", "-Djansi.mode=strip",
             "-Djavax.xml.accessExternalDTD=", "-Djavax.xml.accessExternalSchema=file",
             "-Djavax.xml.accessExternalStylesheet=file",
-            "-jar", jar.path, "-s", scenarios.path, "-r", configuration.path,
-            "-o", temporary.path, snapshot.path,
+            "-jar", jarArg, "-s", scenariosArg, "-r", configArg,
+            "-o", tempArg, snapshotArg,
         ]
         var processRejected = false
-        var environment = ExternalToolRunner.utf8Environment()
         // JVM-Optionen aus der Login-Umgebung dürfen die festgelegten
         // Speicher-/Sicherheitseinstellungen oder den Codepfad nicht ändern.
-        for name in ["JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS", "CLASSPATH"] {
-            environment.removeValue(forKey: name)
-        }
+        let environment = ExternalToolRunner.removingEnvironmentVariables(
+            namedCaseInsensitive: ["JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS", "CLASSPATH"],
+            from: ExternalToolRunner.utf8Environment()
+        )
         do {
             _ = try ExternalToolRunner.run(java.path, arguments, processTimeout: processTimeout,
                                            outputLimit: 4 * 1024 * 1024, environment: environment, cancellation: cancellation)

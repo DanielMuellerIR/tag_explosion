@@ -8,7 +8,9 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 class SingleInstanceTests(unittest.TestCase):
     def test_paths_use_invoking_process_directory(self):
-        source = (ROOT / 'Linux/src/file_args.rs').read_text()
+        raw = (ROOT / 'Desktop/core/src/file_args.rs').read_text()
+        # Modulinterne Unit-Tests (mit tempfile) ausblenden, um den isolierten rustc-Test zu erhalten.
+        source = raw.split('#[cfg(test)]', 1)[0]
         tests = r'''
 #[test]
 fn invocation_directory() {

@@ -2,7 +2,7 @@ import EInvoiceCore
 import Foundation
 #if canImport(Darwin)
 import Darwin
-#else
+#elseif canImport(Glibc)
 import Glibc
 #endif
 
@@ -26,7 +26,7 @@ public struct InvoiceValidationRuleSet: Codable, Sendable, Equatable {
     }
 
     public static let supported: [Self] = [.xrechnung, .facturX]
-    public static let trustedInventorySHA256 = "fc7caf3d924f3754da94a0a658a306e60c172c1034fbd94be8fdf89748a048ee"
+    public static let trustedInventorySHA256 = "609aada343fa90093ed1b33cc5b02733dba09139006f047b3a4740d2acdf86cc"
 
     public static let xrechnung = Self(id: "xrechnung-3.0.2-2026-08-31", standard: "XRechnung", version: "3.0.2",
         configurationRelease: "2026-08-31", engine: "KoSIT Validator 1.6.3",
@@ -112,12 +112,20 @@ enum InvoiceValidationPackage {
     /// Symlinks werden als Herstellerverweise erfasst, niemals durchlaufen.
     static func treeDigest(_ directory: URL, cancellation: ExternalToolRunner.Cancellation? = nil) throws -> String {
         let fm = FileManager.default
+        #if os(Windows)
+        let resolved = directory.resolvingSymlinksInPath().standardizedFileURL
+        guard let full = WindowsPlatform.fullPath(resolved.path) else { throw Failure.changed("Dateibaum") }
+        let normalizedBase = full.replacingOccurrences(of: "\\", with: "/")
+        let base = normalizedBase.hasSuffix("/") ? normalizedBase : normalizedBase + "/"
+        let directory = URL(fileURLWithPath: full, isDirectory: true)
+        #else
         // Foundation behält bei /var teils den Alias, während der Enumerator
         // /private/var liefert. Relative Namen brauchen dieselbe physische Basis.
         guard let resolved = realpath(directory.path, nil) else { throw Failure.changed("Dateibaum") }
         let base = String(cString: resolved) + "/"
         free(resolved)
         let directory = URL(fileURLWithPath: String(base.dropLast()))
+        #endif
         var enumerationError: (any Error)?
         guard let walker = fm.enumerator(at: directory, includingPropertiesForKeys: nil,
             errorHandler: { _, error in enumerationError = error; return false }) else {
@@ -127,8 +135,14 @@ enum InvoiceValidationPackage {
         for case let url as URL in walker {
             try cancellation?.check()
             let attributes = try fm.attributesOfItem(atPath: url.path)
+            #if os(Windows)
+            let normalizedItem = WindowsPlatform.nativePath(from: url.path).replacingOccurrences(of: "\\", with: "/")
+            guard normalizedItem.lowercased().hasPrefix(base.lowercased()) else { throw Failure.changed("Dateibaum") }
+            let relative = String(normalizedItem.dropFirst(base.count))
+            #else
             guard url.path.hasPrefix(base) else { throw Failure.changed("Dateibaum") }
             let relative = String(url.path.dropFirst(base.count))
+            #endif
             switch attributes[.type] as? FileAttributeType {
             case .typeSymbolicLink:
                 walker.skipDescendants()

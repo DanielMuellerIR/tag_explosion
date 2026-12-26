@@ -1,4 +1,6 @@
+#if canImport(CoreFoundation)
 import CoreFoundation
+#endif
 import Foundation
 import ZIPFoundation
 
@@ -19,12 +21,14 @@ struct WwwWoerterInspector: InspectorProvider {
             switch transport {
             case .zip:
                 try requireZipSize(source)
-                let archive = try InspectorZip.open(source)
-                for entry in archive.prefix(InspectorZip.probeEntryLimit) where entry.path == manifestPath {
-                    guard entry.type == .file, entry.uncompressedSize <= manifestLimit,
-                          entry.compressedSize <= manifestLimit else { return false }
-                    let data = try ZipContainer.data(of: entry, in: archive, maximumSize: manifestLimit)
-                    return (try? manifest(from: data)) != nil
+                return try InspectorZip.withArchive(source) { archive in
+                    for entry in archive.prefix(InspectorZip.probeEntryLimit) where entry.path == manifestPath {
+                        guard entry.type == .file, entry.uncompressedSize <= manifestLimit,
+                              entry.compressedSize <= manifestLimit else { return false }
+                        let data = try ZipContainer.data(of: entry, in: archive, maximumSize: manifestLimit)
+                        return (try? manifest(from: data)) != nil
+                    }
+                    return false
                 }
             case .tarXZ:
                 let limits = InspectorTar.Limits(maximumCompressedBytes: 8 * 1024 * 1024,
@@ -134,35 +138,36 @@ struct WwwWoerterInspector: InspectorProvider {
         switch transport {
         case .zip:
             try requireZipSize(source)
-            let archive = try InspectorZip.open(source)
-            let entries = verifyInventory
-                ? try AnySequence(InspectorZip.verifiedEntries(in: archive, source: source, cancellation: cancellation))
-                : AnySequence(archive)
-            var seen = Set<String>()
-            for (index, entry) in entries.enumerated() {
-                try Task.checkCancellation()
-                try cancellation?.check()
-                guard index < InspectorZip.openEntryLimit else { throw InspectorError.limitExceeded }
-                let path = entry.type == .directory && entry.path.hasSuffix("/")
-                    ? String(entry.path.dropLast()) : entry.path
-                guard InspectorZip.safePath(path), seen.insert(path).inserted else {
-                    throw InspectorError.unsupportedFormat
-                }
-                if entry.type == .directory { continue }
-                guard entry.type == .file, let size = Int(exactly: entry.uncompressedSize),
-                      entry.compressedSize <= zipLimit else { throw InspectorError.unsupportedFormat }
-                let keepGoing = try visit(path, size, { limit in
-                    guard size <= limit else { throw InspectorError.limitExceeded }
-                    return try ZipContainer.data(of: entry, in: archive, maximumSize: limit, cancellation: cancellation)
-                }, { limit, readChunk in
-                    guard size <= limit else { throw InspectorError.limitExceeded }
-                    try ZipContainer.extract(entry, in: archive) { chunk in
-                        try Task.checkCancellation()
-                        try cancellation?.check()
-                        try readChunk(chunk)
+            try InspectorZip.withArchive(source) { archive in
+                let entries = verifyInventory
+                    ? try AnySequence(InspectorZip.verifiedEntries(in: archive, source: source, cancellation: cancellation))
+                    : AnySequence(archive)
+                var seen = Set<String>()
+                for (index, entry) in entries.enumerated() {
+                    try Task.checkCancellation()
+                    try cancellation?.check()
+                    guard index < InspectorZip.openEntryLimit else { throw InspectorError.limitExceeded }
+                    let path = entry.type == .directory && entry.path.hasSuffix("/")
+                        ? String(entry.path.dropLast()) : entry.path
+                    guard InspectorZip.safePath(path), seen.insert(path).inserted else {
+                        throw InspectorError.unsupportedFormat
                     }
-                })
-                if !keepGoing { return }
+                    if entry.type == .directory { continue }
+                    guard entry.type == .file, let size = Int(exactly: entry.uncompressedSize),
+                          entry.compressedSize <= zipLimit else { throw InspectorError.unsupportedFormat }
+                    let keepGoing = try visit(path, size, { limit in
+                        guard size <= limit else { throw InspectorError.limitExceeded }
+                        return try ZipContainer.data(of: entry, in: archive, maximumSize: limit, cancellation: cancellation)
+                    }, { limit, readChunk in
+                        guard size <= limit else { throw InspectorError.limitExceeded }
+                        try ZipContainer.extract(entry, in: archive) { chunk in
+                            try Task.checkCancellation()
+                            try cancellation?.check()
+                            try readChunk(chunk)
+                        }
+                    })
+                    if !keepGoing { return }
+                }
             }
         case .tarXZ:
             let reader = try InspectorTar.Reader(source: source, cancellation: cancellation)
@@ -217,8 +222,7 @@ struct WwwWoerterInspector: InspectorProvider {
               let kind = manifest["kind"] as? String,
               ["wwwoerter-sidecar", "wwwoerter-sidecar-prototype", "audiobook_epub_alignment"].contains(kind),
               let date = manifest["created_at"] as? String, !date.isEmpty,
-              let hasParallel = manifest["has_parallel_texts"] as? NSNumber,
-              CFGetTypeID(hasParallel) == CFBooleanGetTypeID(),
+              isJSONBoolean(manifest["has_parallel_texts"]),
               let audio = manifest["audio"] as? [String: Any],
               ["logical_path", "rel_path", "title_guess", "language_hint", "media_kind"].allSatisfy({
                   audio[$0] is String
@@ -410,10 +414,24 @@ struct WwwWoerterInspector: InspectorProvider {
         result.sections.append(InspectorSection(id: "alignment", title: "Zuordnungsstatistik", fields: countFields))
     }
 
+    private static func isJSONBoolean(_ value: Any?) -> Bool {
+        #if canImport(CoreFoundation)
+        guard let number = value as? NSNumber else { return false }
+        return CFGetTypeID(number) == CFBooleanGetTypeID()
+        #else
+        return value is Bool
+        #endif
+    }
+
     private static func text(_ value: Any?) -> String {
         if let value = value as? String { return value }
+        if isJSONBoolean(value), let flag = value as? Bool {
+            return flag ? "Yes" : "No"
+        }
         if let value = value as? NSNumber {
+            #if canImport(CoreFoundation)
             if CFGetTypeID(value) == CFBooleanGetTypeID() { return value.boolValue ? "Yes" : "No" }
+            #endif
             return value.stringValue
         }
         return ""

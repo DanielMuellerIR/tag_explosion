@@ -27,6 +27,7 @@ Entwicklungsbuilds verwenden die installierte System-TagLib.
 | [KoSIT Validator](https://github.com/itplr-kosit/validator) | Eigenständiges Java-Programm im App-Bundle zur lokalen XRechnungsprüfung | Apache-2.0; zusätzliche Bibliothekslizenzen laut Inventar |
 | [veraPDF](https://verapdf.org) | Eigenständiger PDF/A-Validator; unveränderte CLI 1.30.3, eigenes Komponenten-/Quelleninventar | Gewählte MPL-2.0-Fassung; transitive Apache-/BSD-/CDDL-Lizenzen und Originalhinweise erhalten |
 | [Eclipse Temurin / OpenJDK](https://adoptium.net) | Private Java-Laufzeit für KoSIT und veraPDF; keine Systeminstallation | GPLv2 mit Classpath Exception und Original-Modulhinweisen |
+| [Inter](https://rsms.me/inter/) | Gebündelte UI-Schriftart (`InterVariable.woff2` / `InterVariable-Italic.woff2`) der Windows-Desktop-Oberfläche (`Windows/frontend/fonts/`); Original-Lizenztext in `Windows/frontend/fonts/OFL.txt` | SIL Open Font License 1.1 (OFL-1.1) |
 | XRechnung-/EN-16931-Regeln | Versionsgebundene XSD-/Schematron-Dateien im Prüfpaket | Apache-2.0, EUPL-1.2 und erhaltene Schema-/Template-Hinweise |
 
 Der eigene C++-Shim in `Sources/CTagShim/` ist Teil dieses Projekts und steht
@@ -154,6 +155,59 @@ Das AppImage lässt sich mit `--appimage-extract` auspacken; Bibliotheken könne
 im ausgepackten AppDir ersetzt und die App anschließend über `AppRun` gestartet
 werden. Es gibt keine technische Sperre gegen einen solchen Austausch. GTK,
 WebKit und Grafikbibliotheken stammen vom System und werden nicht mitgeliefert.
+
+## Windows-Distribution
+
+Die Windows-Oberfläche (`x86_64`) verwendet [Tauri 2](https://github.com/tauri-apps/tauri)
+(MIT oder Apache-2.0) mit dem systemseitig bereitgestellten Microsoft Edge WebView2,
+Rust-Abhängigkeiten aus `Windows/Cargo.lock`, den gemeinsamen Swift-Core
+(`tagx.exe`, `tagx-engine.exe`) sowie die gebündelte UI-Schriftart
+[Inter 4.1](https://rsms.me/inter/) unter SIL Open Font License 1.1
+(`Windows/frontend/fonts/OFL.txt`). Die Windows-Oberfläche verwendet ein eigenes,
+MIT-lizenziertes SVG-Icon-Set ohne Apple-Schriften oder SF-Symbols-Exporte.
+
+Alle nativen C/C++-Abhängigkeiten werden unter Windows über
+[scripts/windows/build-deps.py](scripts/windows/build-deps.py) per SHA-256 gepinnt
+und **dynamisch als DLL** gelinkt:
+
+- **TagLib 2.3.2** (LGPL-2.1-only oder MPL-1.1): unveränderte Quellen
+  `taglib-2.3.2.tar.gz` (`3ca2d8afaa7f1cf7f6ed10e511ebc368bfacd6dcaa3dbfa690b89e502e8963dc`),
+  dynamisch als `tag.dll` und `tag_c.dll` im Versionsordner
+  `%LOCALAPPDATA%\Programs\TagExplosion\versions\<version>\`. Die DLLs können
+  dort jederzeit durch kompatible eigene Builds ersetzt werden; es gibt keine
+  technische Sperre gegen einen Austausch.
+- **UTF8-CPP 5.0.1** (Boost Software License 1.0): Header-Bibliothek für TagLib
+  (`utfcpp-5.0.1.tar.gz`, `e9f2bf7fa5f6a0729cbdb9084658951a05016962c223924b956b1f0f1f607942`).
+- **zlib 1.4** (zlib-Lizenz): dynamisch (`zlib-1.4.tar.gz`,
+  `02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584`).
+- **XZ Utils / liblzma 5.8.5** (0BSD): dynamisch als `liblzma.dll`
+  (`xz-5.8.5.tar.gz`, `7393bd41ebac79c9817547f27b599a55db5574978f5902453f5a9e6665fec789`).
+- **libcurl 8.24.0** (curl-Lizenz, mit Windows-Schannel-TLS): dynamisch als `libcurl.dll`
+  (`curl-8.24.0.tar.gz`, `879678355aba249bff88332d297dae28c606dbd435720faa52d166c2abf15ef4`).
+- **QPDF 12.4.4** (Apache-2.0): dynamisch als `qpdf30.dll` (`qpdf_static.lib`
+  beim Bau entfernt; `qpdf-12.4.4-msvc64.zip`,
+  `1923ff288877af3ed67dcf3cfa2ef17eebb7e7b230f6775beeb2aa85dbd6cdad`).
+- **Swift-Windows-Laufzeit** (Apache-2.0 mit Runtime Library Exception) sowie
+  die private **Eclipse Temurin JRE 21.0.12.1+1** für Windows x64 (GPLv2 mit
+  Classpath Exception, `OpenJDK21U-jre_x64_windows_hotspot_21.0.12.1_1.zip`,
+  `d35f31e712f0fcf6ac5a093edc90204fbff22f720ba3950bd09d331d5e621636`) für
+  KoSIT Validator und veraPDF unter `validators\xrechnung\` bzw. `validators\pdf\`.
+
+Jedes öffentliche Windows-Release liefert zwingend **drei versionsgleiche Quellenpakete**
+neben dem Installer aus:
+1. `TagExplosion-<version>-windows-native-sources.zip` (gepinnte Quellen für TagLib,
+   UTF8-CPP, zlib, XZ Utils, libcurl sowie QPDF-Lizenzhinweise und Komponentenmanifest),
+2. `TagExplosion-<version>-windows-validation-sources.zip` (KoSIT, XRechnung-/Factur-X-Regeln
+   und OpenJDK-/Temurin-Quellen, geprüft durch `scripts/validation_compliance.py`),
+3. `TagExplosion-<version>-windows-pdf-validation-sources.zip` (veraPDF-CLI und Profile,
+   geprüft durch `scripts/pdf_validation_compliance.py`).
+
+`scripts/windows/verify-windows-distribution.py` prüft vor der Paketierung und
+Auslieferung als verbindliche Bausperre: PE32+-Architektur, eingebettetes
+UTF-8-/Langpfad-Manifest, dynamische Importtabelle auf `tag.dll`, vollständige
+Abwesenheit von FFmpeg-Programmen oder -DLLs sowie alle drei Quellenpakete.
+Optionale Benutzerprogramme (MediaInfo, ExifTool, Calibre, ImageMagick, Chromaprint)
+werden nicht gebündelt und ausschließlich auf Nutzerwunsch extern aufgerufen.
 
 ## Datenquellen der E-Rechnungs-Anzeige
 
@@ -402,7 +456,7 @@ POSSIBILITY OF SUCH DAMAGE.
 ```
 MIT License
 
-Copyright (c) 2017-2025 Thomas Zoechling (https://www.peakstep.com)
+Copyright (c) 2017-2026 Thomas Zoechling (https://www.peakstep.com)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -1622,4 +1676,31 @@ EXHIBIT A -Mozilla Public License.
      the notices in the Source Code files of the Original Code. You should
      use the text of this Exhibit A rather than the text found in the
      Original Code Source Code for Your Modifications.]
+```
+
+### libcurl
+
+```
+COPYRIGHT AND PERMISSION NOTICE
+
+Copyright (c) 1996 - 2026, Daniel Stenberg, <daniel@haxx.se>, and many
+contributors, see the THANKS file.
+
+All rights reserved.
+
+Permission to use, copy, modify, and distribute this software for any purpose
+with or without fee is hereby granted, provided that the above copyright
+notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF THIRD PARTY RIGHTS. IN
+NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE
+OR OTHER DEALINGS IN THE SOFTWARE.
+
+Except as contained in this notice, the name of a copyright holder shall not
+be used in advertising or otherwise to promote the sale, use or other dealings
+in this Software without prior written authorization of the copyright holder.
 ```

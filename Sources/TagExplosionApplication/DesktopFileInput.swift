@@ -2,7 +2,7 @@ import Foundation
 import TagExplosionCore
 #if canImport(Darwin)
 import Darwin
-#else
+#elseif canImport(Glibc)
 import Glibc
 #endif
 
@@ -21,6 +21,22 @@ enum DesktopFileInput {
 
     static func read(at url: URL) throws -> Data {
         let limit = 16 * 1024 * 1024
+        #if os(Windows)
+        try LocalFile.requireReadable(url)
+        let target = url.resolvingSymlinksInPath()
+        let attrs = try FileManager.default.attributesOfItem(atPath: target.path)
+        let size = (attrs[.size] as? NSNumber)?.int64Value ?? 0
+        guard size <= limit else {
+            throw DesktopFailure("input_too_large", String(localized: "Die Eingabedatei überschreitet 16 MiB."))
+        }
+        let handle = try FileHandle(forReadingFrom: target)
+        defer { try? handle.close() }
+        let data = try handle.read(upToCount: limit + 1) ?? Data()
+        guard data.count <= limit else {
+            throw DesktopFailure("input_too_large", String(localized: "Die Eingabedatei überschreitet 16 MiB."))
+        }
+        return data
+        #else
         let path = url.resolvingSymlinksInPath().path
         // Eine zwischen Pfadprüfung und open ausgetauschte FIFO darf den
         // Worker nicht blockieren. Dateityp und Größe am geöffneten FD prüfen.
@@ -36,5 +52,6 @@ enum DesktopFileInput {
         let data = try handle.read(upToCount: limit + 1) ?? Data()
         guard data.count <= limit else { throw DesktopFailure("input_too_large", String(localized: "Die Eingabedatei überschreitet 16 MiB.")) }
         return data
+        #endif
     }
 }

@@ -138,6 +138,7 @@ struct HistoryCommandTests {
     private func runTagx(_ arguments: [String], journal: URL) throws -> CapturedProcessResult {
         try TagExplosionTestSupport.runTagx(arguments: arguments,
             environment: ["TAGX_BACKUP_JOURNAL": journal.path,
-                          "XDG_DATA_HOME": journal.deletingLastPathComponent().appendingPathComponent("xdg").path])
+                          "XDG_DATA_HOME": journal.deletingLastPathComponent().appendingPathComponent("xdg").path,
+                          "LOCALAPPDATA": journal.deletingLastPathComponent().appendingPathComponent("localappdata").path])
     }
 }

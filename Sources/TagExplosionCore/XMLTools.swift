@@ -149,9 +149,9 @@ enum XMLTools {
             let document = try XMLDocument(data: data, options: .nodeLoadExternalEntitiesNever)
             // Externe Deklarationen dürfen auch nicht beim späteren Schreiben
             // zu leeren Feldwerten werden, wenn ihr Inhalt nicht geladen wurde.
-            #if os(Linux)
-            // XMLDocument.dtd dereferenziert unter Swift 6.0/Linux auch dann
-            // einen Zeiger, wenn die Datei überhaupt keine DTD enthält.
+            #if canImport(FoundationXML)
+            // XMLDocument.dtd dereferenziert unter swift-corelibs-foundation
+            // (Linux/Windows) auch dann einen Zeiger, wenn keine DTD vorliegt.
             let declarations = (document.children ?? []).compactMap { $0 as? XMLDTD }
             #else
             let declarations = document.dtd.map { [$0] } ?? []

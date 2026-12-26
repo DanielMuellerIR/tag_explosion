@@ -42,13 +42,14 @@ def prepare(bundle, sources, cache):
     (bundle / "legal/README.txt").write_text(
         "Tag Explosion: eigener Code unter MIT. Die eigenständige Java-Laufzeit, "
         "Bibliotheken und Regelpakete behalten ihre jeweiligen Lizenzen.\n"
-        "Lizenztexte: licenses/; Original-Notices: java/; Runtime: ../runtime/Contents/Home/legal/ (macOS) oder ../runtime/legal/ (Linux).\n"
+        "Lizenztexte: licenses/; Original-Notices: java/; Runtime: ../runtime/Contents/Home/legal/ (macOS) oder ../runtime/legal/ (Linux/Windows).\n"
         "Das passende Sources-Paket muss gemeinsam mit diesem Binärstand angeboten werden. "
         "Es enthält insbesondere die MPL-/EUPL-/GPL-Quellen und bevorzugten Regelquellen.\n"
         "Verpackungsänderungen: native Jansi-Konsolenbibliotheken und die ungenutzte "
         "KoSIT-Daemon-Weboberfläche entfernt. Java-Klassen und Prüfregeleinträge unverändert.\n"
         "Schemata: originale OASIS-/UNCEFACT-Hinweise in den unveränderten XSD-Dateien.\n",
         encoding="utf-8",
+        newline="\n",
     )
     (sources / "README.txt").write_text(
         "Passende Quellen zur privaten KoSIT-/Temurin-Distribution von Tag Explosion.\n"
@@ -60,6 +61,7 @@ def prepare(bundle, sources, cache):
         "Bei öffentlicher Distribution dieses Paket neben demselben Binärstand bereitstellen; "
         "ein Verweis ausschließlich auf fremde Downloadserver ersetzt dieses Paket nicht.\n",
         encoding="utf-8",
+        newline="\n",
     )
     audit_classes(bundle / "validator.jar", policy, archives)
     write_inventories(bundle, sources, {
@@ -89,9 +91,9 @@ def audit_classes(jar, policy, archives):
 def verify(bundle, sources):
     policy = load_policy()
     try:
-        compliance = json.loads((bundle / "compliance.json").read_text())
-        source_manifest = json.loads((sources / "sources-manifest.json").read_text())
-        manifest = json.loads((bundle / "manifest.json").read_text())
+        compliance = json.loads((bundle / "compliance.json").read_text(encoding="utf-8"))
+        source_manifest = json.loads((sources / "sources-manifest.json").read_text(encoding="utf-8"))
+        manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
         raise ComplianceError("Lizenz-/Quellcodepaket fehlt oder ist unlesbar") from error
     policy_sha = digest(POLICY)

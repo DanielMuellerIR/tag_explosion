@@ -1,3 +1,8 @@
-# Originale Lizenztexte samt Zeilenenden und Leerzeichen bytegleich erhalten.
-licenses/validation/*.txt -text -whitespace
-licenses/pdf-validation/*.txt -text -whitespace
+# Originale Lizenztexte, Inventare und Validator-Regeln samt Zeilenenden und Leerzeichen bytegleich erhalten.
+# Zwingend für identische Baum-Hashes (validation_compliance.py / pdf_validation_compliance.py) unter Windows, macOS und Linux.
+licenses/** -text -whitespace
+scripts/resources/** -text -whitespace
+scripts/validation_compliance*.py text eol=lf
+scripts/pdf_validation_compliance.py text eol=lf
+scripts/windows/tagx.manifest text eol=lf
+Windows/app.manifest text eol=lf

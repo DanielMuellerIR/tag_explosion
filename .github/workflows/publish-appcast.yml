@@ -57,6 +57,12 @@ jobs:
           fi
           gh release download "$RELEASE_TAG" --pattern "$stem-validation-sources.zip" --dir update
           gh release download "$RELEASE_TAG" --pattern "$stem-pdf-validation-sources.zip" --dir update
+          taglib_version="$(sed -n 's/^version="\([^"]*\)"/\1/p' scripts/prepare-portable-taglib.sh | head -n 1)"
+          if [[ -z "$taglib_version" ]]; then
+            echo "FEHLER: Portable TagLib-Version konnte nicht ermittelt werden." >&2
+            exit 1
+          fi
+          gh release download "$RELEASE_TAG" --pattern "taglib-$taglib_version.tar.gz" --dir update
           python3 scripts/verify-validation-distribution.py "${dmgs[0]}" \
             --artifacts update --version "$version"
 

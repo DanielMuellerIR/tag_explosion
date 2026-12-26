@@ -4,6 +4,21 @@ import Testing
 @testable import TagExplosionCore
 
 extension EbookToolTests {
+    @Test("Calibre trennt Windows-Felder und erhält Leerzeilen im Klappentext", arguments: ["\r\n", "\n"])
+    func calibreLineEndings(separator: String) {
+        let cover = #"C:\Temp\Bild Ä.jpg"#
+        let output = [
+            "Title               : Über den Dächern",
+            "Author(s)           : Alex Beispiel",
+            "Comments            : Erster Absatz", "", "Note: 日本語",
+            "Cover saved to \(cover)", "",
+        ].joined(separator: separator)
+        let fields = EbookTool.calibreFields(from: output, coverPath: cover)
+        #expect(fields.title == "Über den Dächern")
+        #expect(fields.authors == ["Alex Beispiel"])
+        #expect(fields.description == "Erster Absatz\n\nNote: 日本語")
+    }
+
     /// Testing überspringt die optionalen Calibre-Prüfungen sichtbar statt sie
     /// mit `guard { return }` still grün erscheinen zu lassen.
     private static let calibreFixtureAvailable = EbookTool.calibreAvailable
@@ -48,6 +63,7 @@ extension EbookToolTests {
         #expect(try Data(contentsOf: url) == before)
     }
 
+    #if !os(Windows)
     @Test("Calibre: gemeinsames Lesen und Schreiben benötigen jeweils einen Prozess")
     func combinedCalibreInvocation() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("tagx-calibre-\(UUID().uuidString)")
@@ -93,6 +109,7 @@ extension EbookToolTests {
         let tempCoverPath = args.split(separator: "\n").last.map(String.init)!
         #expect(!FileManager.default.fileExists(atPath: tempCoverPath))
     }
+    #endif
 
     @Test("Calibre: Coverabruf und unveränderter AZW3-Archivimport erhalten alle Felder", .enabled(
         if: Self.calibreFixtureAvailable, "Calibre oder die azw3-Fixture fehlt"))
@@ -140,7 +157,7 @@ extension EbookToolTests {
         var fields = original
         fields.description = "First line\nNote: keep this\nLast line"
         try EbookTool.writeCoreFields(url: url, fields: fields, original: original)
-        #expect(try directCalibreOutput(url: url).contains(fields.description))
+        #expect(try directCalibreOutput(url: url).replacingOccurrences(of: "\r\n", with: "\n").contains(fields.description))
         #expect(try EbookTool.readCoreFields(url: url).description == fields.description)
         let archiveURL = url.deletingLastPathComponent().appendingPathComponent("multiline.json")
         try TagArchiveIO.export(files: [url], to: archiveURL, includeCovers: true)
@@ -149,7 +166,7 @@ extension EbookToolTests {
         try EbookTool.writeCoreFields(url: url, fields: changed, original: fields)
         let report = try TagArchiveIO.apply(try TagArchiveIO.load(archiveURL), relativeTo: url.deletingLastPathComponent(), dryRun: false)
         #expect(report.failed.isEmpty)
-        #expect(try directCalibreOutput(url: url).contains(fields.description))
+        #expect(try directCalibreOutput(url: url).replacingOccurrences(of: "\r\n", with: "\n").contains(fields.description))
     }
 
     @Test("Calibre: coverfreies FB2 und skalare Sprache bleiben beim Archivimport unverändert", .enabled(
@@ -236,7 +253,7 @@ extension EbookToolTests {
         #expect(try EbookTool.readCoreFields(url: url).title == original.title)
     }
 
-    @Test("Calibre: leeres Datum ersetzt den alten Wert durch den Undefined-Date-Sentinel", .enabled(
+    @Test("Calibre: Datum löschen entfernt den bisherigen Wert auch in der Werkzeugausgabe", .enabled(
         if: Self.calibreFixtureAvailable,
         "Calibre oder die azw3-Fixture fehlt"
     ))
@@ -258,8 +275,10 @@ extension EbookToolTests {
         // nicht nur im eigenen Parser verschwinden.
         let output = try directCalibreOutput(url: url)
         #expect(!output.contains(oldDate))
-        #expect(output.contains("Published"))
-        #expect(output.contains("0101-01-01"))
+        // Je nach Version fehlt das Feld ganz oder enthält den Leerwert.
+        let published = output.split(whereSeparator: { $0.isNewline }).first { $0.hasPrefix("Published ") }
+        #expect(published == nil || published?.contains("0101-01-01") == true)
+        #expect(try EbookTool.readCoreFields(url: url).title == changed.title)
         #expect(try EbookTool.readCoreFields(url: url).date.isEmpty)
     }
 
@@ -333,7 +352,7 @@ extension EbookToolTests {
     private func directCalibreOutput(url: URL) throws -> String {
         let executable = try EbookTool.locateCalibre()
         let result = try runCapturedProcess(executable: executable, arguments: [url.path],
-            currentDirectory: TagxTestProcess.repoRoot, environment: ["LC_ALL": "C"])
+            currentDirectory: TagxTestProcess.repoRoot, environment: ["LC_ALL": "C", "CALIBRE_OVERRIDE_LANG": "en"])
         guard result.status == 0 else {
             throw NSError(domain: "EbookToolTests", code: Int(result.status),
                           userInfo: [NSLocalizedDescriptionKey: result.stderr])

@@ -43,6 +43,9 @@ public struct FileStamp: Sendable, Equatable, Codable {
     /// Datei deshalb jedes Mal einen Konflikt, den es gar nicht gibt.
     public static func current(of url: URL) -> FileStamp? {
         let path = MediaFormats.canonicalFileURL(url).path
+        #if os(Windows)
+        return WindowsPlatform.fileStamp(of: path)
+        #else
         guard let attributes = try? FileManager.default
             .attributesOfItem(atPath: path) else { return nil }
         let size = (attributes[.size] as? NSNumber)?.int64Value ?? 0
@@ -50,6 +53,7 @@ public struct FileStamp: Sendable, Equatable, Codable {
         let device = (attributes[.systemNumber] as? NSNumber)?.uint64Value
         let inode = (attributes[.systemFileNumber] as? NSNumber)?.uint64Value
         return FileStamp(size: size, modified: modified, device: device, inode: inode)
+        #endif
     }
 
     /// Wirft `fileChangedOnDisk`, wenn die Datei seit `expected` verändert

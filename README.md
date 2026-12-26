@@ -9,29 +9,25 @@
 [Installation](#installation) · [Finder & Quick Look](#finder-integration) · [Formats](#supported-formats) · [File safety](#keeping-your-files-safe) · [CLI & AI agents](#cli) · [Agent CLI reference](docs/cli-agents.md)
 
 <p align="center">
-  <strong>Desktop app and scriptable CLI (<code>tagx</code>) for macOS and Linux for viewing and editing media metadata — audio tags,
-  image metadata (EXIF/IPTC/XMP), video tags, documents, and e-book metadata, plus read-only inspection of
-  e-invoices (ZUGFeRD/Factur-X, XRechnung, Peppol) and local offline validation of XRechnung and ZUGFeRD/Factur-X.
-  Designed for both desktop workflows and automated AI agent or script pipelines with deterministic JSON output.</strong>
+  <strong>Tag Explosion lets you edit metadata for audio, images, videos, documents and e-books on macOS, Linux and Windows 11 with the desktop app or the <code>tagx</code> command line tool.</strong>
 </p>
 
 <p align="center">
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg">
-  <img alt="Platform: macOS 14+ and Linux x86_64" src="https://img.shields.io/badge/platform-macOS%2014%2B%20%7C%20Linux-lightgrey.svg">
+  <img alt="Platforms: macOS 14+, Linux x86_64 and Windows 11 x64" src="https://img.shields.io/badge/platform-macOS%2014%2B%20%7C%20Linux%20%7C%20Windows%2011-lightgrey.svg">
   <img alt="Swift 6" src="https://img.shields.io/badge/Swift-6-orange.svg">
 </p>
 
 ![Editing an audiobook: cover art, tags, and per-field copy menus](docs/screenshots/en/audio.png)
 *The audio editor: cover art, all tag fields, and copy menus on the general text fields.*
 
-The Linux desktop client uses Rust/Tauri and shares its Swift file processing
-and bundled `tagx` CLI with macOS. AppImage installation, requirements, CLI usage,
-and updates are described in [the Linux guide](docs/linux.md). Screenshots below
-show the macOS client.
+All three [installation packages](#installation) include `tagx` with JSON output
+for scripts and AI agents, plus KoSIT and veraPDF for offline validation of
+XRechnung and ZUGFeRD/Factur-X. The app opens e-invoices in read-only mode.
 
-Both the notarized macOS DMG and the Linux AppImage include the `tagx` CLI and
-the bundled offline e-invoice validators (KoSIT + veraPDF). Download links are
-listed under [Installation](#installation).
+The [Linux](docs/linux.md) and [Windows](docs/windows.md) desktop apps use
+Rust and Tauri. All three platforms share the same Swift code for file
+processing. Screenshots show the macOS app.
 
 ## Features
 
@@ -188,8 +184,8 @@ listed under [Installation](#installation).
 - **Copy values between tags** — the general audio text fields and compatible
   image text fields can take their values from another tag, per file. Works across tag formats (for
   example EXIF → IPTC/XMP), restricted to type-compatible text fields.
-- **Safe mode** — before every change, an untouched copy of the file goes to
-  the trash, and every write goes through a checked copy of the file. See
+- **Safe mode** — the app backs up the original before every change and
+  writes to a separate copy that it checks before replacing the file. See
   [Keeping your files safe](#keeping-your-files-safe).
 - **Tag export/import with auto-backup** — the batch editors export supported tags
   of a selection (covers embedded; audio includes chapters and embedded lyrics
@@ -198,7 +194,7 @@ listed under [Installation](#installation).
   `tags-backup-<timestamp>.json` next to the files (setting, on by default).
 - **Tech panel** — the full `mediainfo` report for audio and video, filterable
   and copyable; `tagx info` also reads other supported files.
-- **Auto-updates** — via [Sparkle](https://sparkle-project.org); the app only
+- **macOS updates** — via [Sparkle](https://sparkle-project.org); the app only
   installs updates after you confirm.
 - **CLI `tagx`** — everything scriptable with JSON output and exit codes:
   `tagx show --json`, `tagx set`, `tagx cover`, `tagx chapters`, `tagx info`,
@@ -244,7 +240,12 @@ place. Recovery after power loss or a system crash depends on the file system
 and storage hardware. On APFS the initial copy can share disk blocks with the
 original. Changed blocks still require space.
 
-**Safe mode puts the previous version in the trash.** Before each change, an
+**Windows** stores backups in `%LOCALAPPDATA%\TagExplosion\Backups`. The app
+clears its session backups on normal exit and keeps them after a crash.
+The CLI keeps its backups after it exits. See the [Windows guide](docs/windows.md#kommandozeile-und-sicherungen)
+for restore commands.
+
+**On macOS and Linux, safe mode uses the trash.** Before each change, an
 untouched copy of the file goes to the trash — collected in one folder per
 session and per volume, named `Tag Explosion Backup <timestamp>`. If a change
 turns out to be wrong, drag the copy back. To clean up, empty the trash; nothing
@@ -253,7 +254,7 @@ again, so it only takes up the space that actually changes. Safe mode is on by
 default while the app is young; turn it off under ⌘, or with `--no-backup` /
 `TAGX_NO_BACKUP=1` in the CLI.
 
-**Trash backups provide an undo history.** Each copy is normally recorded
+**Trash backups on macOS and Linux provide an undo history.** Each copy is normally recorded
 in a small journal (`~/Library/Application Support/TagExplosion/backup-journal.json`:
 original path, trash path, time, size, SHA-256, trigger). The editor's
 "Versions …" button lists the backups of the open file, shows which fields
@@ -268,9 +269,8 @@ without listing it in the history. Files over 512 MiB are checked by size
 instead of SHA-256 when restored.
 
 **Changes made by other programs are not overwritten silently.** If a file
-changed on disk after you opened it, saving stops and asks. Choosing "Save
-anyway" is safe as well: the state currently on disk is what safe mode copies to
-the trash. Metadata reads are checked before and after as one snapshot — e-book
+changed on disk after you opened it, saving stops and asks. If you choose "Save anyway",
+safe mode first backs up the current version on disk. Metadata reads are checked before and after as one snapshot — e-book
 fields and cover together — and checked again before a no-op result or the
 atomic replacement. Replacing a file at the same path is detected by its changed
 file identity, not mistaken for the file that was read.
@@ -295,22 +295,22 @@ is bit-identical before and after a tag write, that a failed write leaves the
 original byte-for-byte intact, that a read-only file, a read-only folder and a
 genuinely full disk are refused, that broken and hostile input (empty,
 truncated, random bytes, a leading dash in the file name) cannot damage
-anything, and that the trash copy really holds the state from before the change.
+anything, and that the backup copy really holds the state from before the change.
 These run on every push (see `.github/workflows/tests.yml`).
 
 ## Privacy: online services
 
-Tag Explosion never contacts a server on its own — no automatic lookup when a
-file opens, no telemetry, no update check outside Sparkle's own opt-in. The
+Tag Explosion sends no telemetry and does not look up metadata when you
+open a file. On macOS, you can opt in to Sparkle update checks. The
 online lookup is off by default (Settings → "Allow online services") and
 shows, before the first request, which data goes where: search terms (artist,
 album, title, year, track count) to MusicBrainz and Discogs, the release id to
 the Cover Art Archive for covers, and an audio fingerprint (not the audio) plus
 duration and your client key to AcoustID. Every request carries the user agent
 `TagExplosion/<version>` with the project address, as MusicBrainz requires;
-requests are limited to one per second per service. A Discogs token and the
-AcoustID key are stored in the macOS keychain, not in the preferences; the CLI
-takes them from `TAGX_DISCOGS_TOKEN` and `TAGX_ACOUSTID_KEY` and refuses to
+requests are limited to one per second per service. The app stores the Discogs token
+and AcoustID key in the system credential store, such as Windows Credential
+Manager or the macOS Keychain. The CLI reads them from `TAGX_DISCOGS_TOKEN` and `TAGX_ACOUSTID_KEY` and refuses to
 send anything unless `TAGX_ONLINE=1` is set (`tagx lookup --privacy` prints
 the notice).
 
@@ -454,8 +454,8 @@ Check System Settings if a service or extension is disabled.
 
 ## Installation
 
-Find the signed and notarized macOS DMG and the signed Linux x86_64
-AppImage on [GitHub Releases](https://github.com/DanielMuellerIR/tag_explosion/releases).
+Find the signed and notarized macOS DMG, signed Linux x86_64 AppImage
+and unsigned Windows installer on [GitHub Releases](https://github.com/DanielMuellerIR/tag_explosion/releases).
 The newest packages may be in different releases. The “Latest” label
 tracks the Linux update channel.
 
@@ -473,7 +473,13 @@ reinstall, or remove the link under **Settings → Command line (tagx)**, or run
 signed AppImage into `~/.local/opt/tag-explosion/` and links `~/.local/bin/tagx`
 to it; you can also invoke `./TagExplosion.AppImage --tagx …` directly.
 
-TagLib ships inside the app bundle. For the full feature set install the two
+**Windows 11 x64** — Download the [Windows installer](https://github.com/DanielMuellerIR/tag_explosion/releases/tag/windows-v0.61.2).
+**The installer is unsigned.** Windows may report an unknown publisher.
+Setup installs the app for your account and lets you add `tagx` to PATH
+and enable the File Explorer context menu. Install updates manually for now.
+See the [Windows guide](docs/windows.md) for the checksum, WebView2 and optional tools.
+
+**macOS tools** — TagLib ships inside the app bundle. For the full feature set install the two
 external tools the app calls:
 
 ```sh
@@ -488,16 +494,16 @@ missing or "Don't Ask Again" is chosen.
 Optional: with [Calibre](https://calibre-ebook.com) installed the app also
 edits mobi/azw3/fb2 through its `ebook-meta` command line tool.
 
-Later updates arrive through the built-in updater
+On macOS, updates arrive through the built-in updater
 (**Tag Explosion → Check for Updates …**). It fetches the update feed from
 GitHub Pages; the app sends no other data.
 
 ## CLI
 
-Tag Explosion ships with `tagx` on both macOS and Linux. Every one of the 52
-executable command paths supports deterministic `--json` output, explicit exit
-codes, safe atomic writes with trash backups by default, and automatic discovery
-of the bundled offline e-invoice validators.
+Tag Explosion includes `tagx` on macOS, Linux and Windows. The CLI provides
+deterministic `--json` output, explicit exit codes and atomic writes with
+backups enabled by default. It detects the bundled e-invoice validators
+automatically.
 
 For the full machine-readable contract, exit-code table, safe editing protocol,
 input formats, and recipes tailored to AI agents and scripts, see the
@@ -597,11 +603,11 @@ tagx subtitle show movie.en.srt --json         # cues, span, encoding, language
 tagx subtitle shift movie.srt --seconds=-1.5   # shift all cues (negative: use "=")
 tagx check Music/ --json                       # consistency report per album/folder (covers, track gaps, empty fields …)
 tagx check Album/ --fail-on warning            # exit 4 on warnings; --only track-gap,missing-cover; -p '%{track:2} - %{title}'
-tagx history list song.mp3                     # trash backups of this file (undo history), newest first
+tagx history list song.mp3                     # backups of this file (undo history), newest first
 tagx history restore song.mp3 --version 1 --apply   # bring back the newest backup (dry run without --apply)
 tagx apply --example > rules.json              # commented sample rules file
 tagx apply rules.json Album/                   # preview: FIELD: old -> new per file
-tagx apply rules.json --apply Album/           # write the changes (trash copy, atomic replace)
+tagx apply rules.json --apply Album/           # write the changes (backup copy, atomic replace)
 tagx export Album/ -o tags.json                # back up supported tags (covers embedded)
 tagx import --dry-run tags.json                # preview a restore
 tagx info video.mkv                            # full mediainfo report
@@ -610,7 +616,7 @@ tagx invoice order.xml --strict                # exit 3 if the basic validation 
 TAGX_ONLINE=1 tagx lookup Album/*.flac         # MusicBrainz candidates + plan (old -> new), dry run
 TAGX_ONLINE=1 tagx lookup --source discogs --choose 2 --apply --cover Album/*.flac   # write candidate 2 incl. cover
 TAGX_ONLINE=1 TAGX_ACOUSTID_KEY=… tagx lookup --source acoustid song.mp3   # identify by fingerprint (fpcalc); exit 5 = no match
-tagx set song.mp3 -t ARTIST="X" --no-backup    # skip the safety copy in the trash
+tagx set song.mp3 -t ARTIST="X" --no-backup    # skip the backup
 ```
 
 Imports only target files inside the JSON file's directory by default. An
@@ -654,6 +660,9 @@ file's own volume), where every file manager shows it. See
 [docs/PLAN.md](docs/PLAN.md) for architecture and milestones and
 [docs/sparkle-release.md](docs/sparkle-release.md) for the release process.
 
+For Windows x64, see the [build guide](docs/windows/packaging.md) for
+dependencies and instructions for building the installer.
+
 ## License
 
 MIT (see [LICENSE](LICENSE)), © 2026 Daniel Müller.
@@ -668,8 +677,8 @@ MIT covers this project's own code. Tag Explosion uses dynamically linked
 TagLib, ZIPFoundation, Swift Argument Parser and, on macOS, Sparkle.
 KoSIT and veraPDF run on a private Java runtime. Each release provides
 the corresponding sources alongside the binary. Look for two validation
-ZIPs and, from 0.61.2, the TagLib archive on macOS. Linux releases have
-two validation ZIPs and a library ZIP. MediaInfo, ExifTool, Calibre,
+ZIPs and, from 0.61.2, the TagLib archive on macOS. Linux and Windows releases each
+include two validation ZIPs and a native library source ZIP. MediaInfo, ExifTool, Calibre,
 Chromaprint and FFmpeg are separate, optional programs.
 
 The e-invoice field labels follow the semantic model of EN 16931

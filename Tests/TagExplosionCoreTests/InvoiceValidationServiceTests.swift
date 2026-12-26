@@ -5,9 +5,10 @@ import Testing
 @testable import TagExplosionCore
 #if canImport(Darwin)
 import Darwin
-#else
+#elseif canImport(Glibc)
 import Glibc
 #endif
+import TagExplosionTestSupport
 
 @Suite("Gemeinsame Rechnungsvalidierung")
 struct InvoiceValidationServiceTests {
@@ -160,13 +161,25 @@ struct InvoiceValidationServiceTests {
             try handle.close()
             #expect(throws: InvoiceValidationInput.Failure.tooLarge) { try InvoiceValidationInput.capture(at: url) }
         }
+        #if !os(Windows)
         let fifo = dir.appendingPathComponent("input.xml")
         #expect(mkfifo(fifo.path, 0o600) == 0)
         #expect(throws: InvoiceValidationInput.Failure.notRegularFile) { try InvoiceValidationInput.capture(at: fifo) }
+        #endif
     }
 
     @Test("Begrenzte Prozessausgabe und Prozessfrist enden ohne positiven Rückgabewert", .timeLimit(.minutes(1)))
     func boundedProcess() throws {
+        #if os(Windows)
+        let python = try #require(TestProcessTools.pythonExecutable())
+        #expect(throws: ExternalToolRunner.ProcessOutputLimitError.exceeded) {
+            try ExternalToolRunner.run(python, ["-c", "import sys\nwhile True:\n    sys.stdout.buffer.write(b'0123456789abcdef')\n    sys.stdout.buffer.flush()"],
+                                       processTimeout: 5, outputLimit: 1024)
+        }
+        #expect(throws: ExternalToolRunner.ProcessTimeoutError.exceeded) {
+            try ExternalToolRunner.run(python, ["-c", "import time; time.sleep(5)"], processTimeout: 0.05)
+        }
+        #else
         #expect(throws: ExternalToolRunner.ProcessOutputLimitError.exceeded) {
             try ExternalToolRunner.run("/bin/sh", ["-c", "while :; do printf '0123456789abcdef'; done"],
                                        processTimeout: 5, outputLimit: 1024)
@@ -174,6 +187,7 @@ struct InvoiceValidationServiceTests {
         #expect(throws: ExternalToolRunner.ProcessTimeoutError.exceeded) {
             try ExternalToolRunner.run("/bin/sh", ["-c", "sleep 5"], processTimeout: 0.05)
         }
+        #endif
     }
 
     @Test("Paket-Prüfsummen sind unabhängig von /var-/private-Alias und Symlink-Pfad")
@@ -183,9 +197,20 @@ struct InvoiceValidationServiceTests {
         let content = dir.appendingPathComponent("content")
         try FileManager.default.createDirectory(at: content, withIntermediateDirectories: true)
         try Data("original bytes".utf8).write(to: content.appendingPathComponent("file.txt"))
+        #if os(Windows)
+        // Unter Windows zusätzlich Groß-/Kleinschreibung und relativen Pfad prüfen;
+        // Symlinks nur, falls Entwicklermodus/Rechte aktiv sind.
+        let upper = URL(fileURLWithPath: content.path.uppercased(), isDirectory: true)
+        #expect(try InvoiceValidationPackage.treeDigest(content) == InvoiceValidationPackage.treeDigest(upper))
+        let alias = dir.appendingPathComponent("alias")
+        if (try? FileManager.default.createSymbolicLink(at: alias, withDestinationURL: content)) != nil {
+            #expect(try InvoiceValidationPackage.treeDigest(content) == InvoiceValidationPackage.treeDigest(alias))
+        }
+        #else
         let alias = dir.appendingPathComponent("alias")
         try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: content)
         #expect(try InvoiceValidationPackage.treeDigest(content) == InvoiceValidationPackage.treeDigest(alias))
+        #endif
         #expect(try InvoiceValidationPackage.treeDigest(content) == InvoiceValidationPackage.treeDigest(content.resolvingSymlinksInPath()))
     }
 

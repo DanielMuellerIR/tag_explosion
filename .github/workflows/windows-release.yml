@@ -1,0 +1,137 @@
+name: Windows Release (x64)
+
+# Bewusst manuell ausgelöst (analog zur macOS-/Linux-Freigabekette):
+# Kein automatischer Push auf GitHub Releases oder windows-stable ohne Freigabe.
+on:
+  workflow_dispatch:
+    inputs:
+      publish_feed:
+        description: "Signierten windows-stable Feed erzeugen (erfordert TAURI_SIGNING_PRIVATE_KEY)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows-release:
+    runs-on: windows-2025
+
+    steps:
+      - name: Quelltext auschecken
+        uses: actions/checkout@v7
+
+      - name: Swift-Toolchain (Windows x64)
+        uses: swift-actions/setup-swift@v2
+        with:
+          swift-version: "6.2.1"
+
+      - name: Windows-Abhängigkeiten aus Cache laden
+        id: win-deps-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            C:\tagx-deps
+            C:\tagx-downloads
+          key: tagx-win-x64-deps-v1-${{ hashFiles('scripts/windows/build-deps.py') }}
+
+      - name: Gepinnte Windows-DLLs bauen (dynamisch, inkl. TagLib)
+        if: steps.win-deps-cache.outputs.cache-hit != 'true'
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          python scripts\windows\build-deps.py --prefix C:\tagx-deps --work C:\tagx-deps-work --cache C:\tagx-downloads --jobs 4
+
+      - name: Swift-Core, Engine und CLI im Release-Modus bauen (x64)
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          python scripts\windows\build-swift.py --deps C:\tagx-deps --config release --jobs 4
+
+      - name: Tauri-2-Host, Launcher und CLI-Shim im Release-Modus bauen (x64)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          cargo test --manifest-path Desktop/core/Cargo.toml --locked --target x86_64-pc-windows-msvc
+          cargo test --manifest-path Windows/Cargo.toml --locked --target x86_64-pc-windows-msvc
+          python -X utf8 scripts/windows/build-host.py
+          python -X utf8 scripts/windows/verify-host-manifest.py Windows/target/x86_64-pc-windows-msvc/release/tag-explosion-windows.exe
+          python -X utf8 scripts/windows/verify-host-manifest.py Windows/target/x86_64-pc-windows-msvc/release/tagx-launcher.exe
+          python -X utf8 scripts/windows/verify-host-manifest.py Windows/target/x86_64-pc-windows-msvc/release/tagx-cli-shim.exe
+
+      - name: KoSIT- und veraPDF-Validatoren mit Windows-Temurin-21-JRE vorbereiten
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          python scripts/prepare-xrechnung-validator.py --os windows --arch x86_64 --output "$env:RUNNER_TEMP\kosit-win" --sources-output "$env:RUNNER_TEMP\kosit-win-sources"
+          python scripts/validation_compliance.py "$env:RUNNER_TEMP\kosit-win" --sources "$env:RUNNER_TEMP\kosit-win-sources"
+          python scripts/prepare-pdf-validator.py --output "$env:RUNNER_TEMP\pdf-win" --sources-output "$env:RUNNER_TEMP\pdf-win-sources"
+          python scripts/pdf_validation_compliance.py "$env:RUNNER_TEMP\pdf-win" --sources "$env:RUNNER_TEMP\pdf-win-sources"
+
+      - name: NSIS installieren
+        shell: pwsh
+        run: choco install -y --no-progress nsis
+
+      - name: Windows-Distribution bündeln, Compliance-Bausperre prüfen und NSIS-Installer bauen
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $swiftBin = (swift build --build-system native -c release --triple x86_64-unknown-windows-msvc -Xcc -IC:\tagx-deps\include -Xcc -IC:\tagx-deps\include\taglib -Xcxx -IC:\tagx-deps\include -Xcxx -IC:\tagx-deps\include\taglib -Xlinker -LC:\tagx-deps\lib --show-bin-path).Trim()
+
+          # Tatsächliches Swift-x64-Runtime-Verzeichnis anhand von swiftCore.dll auflösen (zwingend!)
+          $swiftCore = Get-ChildItem -Path "$env:SystemDrive\Library\Developer", "$env:LOCALAPPDATA\Programs\Swift" -Filter "swiftCore.dll" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $swiftCore) {
+            throw "swiftCore.dll der Swift-x64-Laufzeit nicht gefunden — Bündelung abgebrochen."
+          }
+          $swiftRuntime = $swiftCore.DirectoryName
+          Write-Host "Verwende Swift-x64-Laufzeit: $swiftRuntime"
+
+          # Authenticode-Hinweis (offen bis SignPath-Foundation-Zertifikat freigeschaltet ist):
+          # Eigene Binaries (TagExplosion.exe, tagx-engine.exe, tagx.exe, launcher.exe, bin/tagx.exe)
+          # müssen vor dem NSIS-Bau signiert werden, der Installer unmittelbar danach.
+          # Bis zur Anbindung bleibt die Feed-Erstellung gesperrt.
+          python -X utf8 scripts/windows/package-windows.py `
+            --swift-bin "$swiftBin" `
+            --rust-bin "Windows\target\x86_64-pc-windows-msvc\release" `
+            --deps-bin "C:\tagx-deps\bin" `
+            --swift-runtime "$swiftRuntime" `
+            --xrechnung-bundle "$env:RUNNER_TEMP\kosit-win" `
+            --xrechnung-sources "$env:RUNNER_TEMP\kosit-win-sources" `
+            --pdf-bundle "$env:RUNNER_TEMP\pdf-win" `
+            --pdf-sources "$env:RUNNER_TEMP\pdf-win-sources" `
+            --download-cache "C:\tagx-downloads" `
+            --stage "$env:RUNNER_TEMP\tagx-stage" `
+            --output "dist\windows" `
+            --build-nsis
+
+      - name: Authenticode-Signierung des Installers (offen — SignPath Foundation)
+        if: inputs.publish_feed == true || env.WINDOWS_AUTHENTICODE_ENABLED == 'true'
+        shell: pwsh
+        run: |
+          throw "Authenticode-Signierung aktiviert, aber noch nicht an ein Zertifikat / SignPath-Projekt angebunden (siehe docs/windows/packaging.md)."
+
+      - name: Minisign-Signierung & signierter windows-feed.json (erst NACH Authenticode)
+        if: inputs.publish_feed == true
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $ver = (Get-Content -Raw VERSION).Trim()
+          $installer = "dist\windows\TagExplosion-$ver-windows-x64-setup.exe"
+          python -X utf8 scripts/windows/package-windows.py `
+            --version "$ver" `
+            --stage "$env:RUNNER_TEMP\tagx-stage" `
+            --output "dist\windows" `
+            --sign-existing-installer "$installer"
+
+      - name: Release-Artefakte (inkl. aller drei Quellen-ZIPs) hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: tag-explosion-windows-x64-release
+          path: dist/windows/

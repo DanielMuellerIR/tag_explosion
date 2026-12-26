@@ -578,7 +578,17 @@ public final class TagFile {
         for line in syncedLyrics ?? [] { try FixedFields.validateText(line.text, field: "synced lyrics") }
         // Vorher-Zustand als Vergleichsmaßstab für die Prüfung danach.
         let before = try TagFile.read(at: url)
+        #if os(Windows)
+        // Unter Windows öffnet TagLib eine von Mediaplayer/Virenscanner lesend
+        // gesperrte Datei (FILE_SHARE_READ) als readOnly. Das Original wird ohnehin
+        // nie in-place beschrieben: echte Schreibschutz-Flags prüft AtomicFileRewrite,
+        // temporäre Sharing Violations fängt ReplaceFileW per Backoff sauber ab.
+        if WindowsPlatform.isReadOnly(url.path) == true {
+            throw TagError.readOnly(path: url.path)
+        }
+        #else
         if before.isReadOnly { throw TagError.readOnly(path: url.path) }
+        #endif
         // Unstimmige Kapitel und Werte vor Kopie und Sicherung ablehnen — ein
         // Fehler NACH der Papierkorb-Kopie hinterließe eine sinnlose Sicherung.
         if let chapters {
@@ -656,7 +666,13 @@ public final class TagFile {
         guard !kinds.isEmpty else { return }
         let stamp = try MediaFormats.requireWritable(url, kind: .audio, expecting: stamp)
         let before = try TagFile.read(at: url)
+        #if os(Windows)
+        if WindowsPlatform.isReadOnly(url.path) == true {
+            throw TagError.readOnly(path: url.path)
+        }
+        #else
         if before.isReadOnly { throw TagError.readOnly(path: url.path) }
+        #endif
         // Unbekannte, fehlende oder nicht entfernbare Schichten VOR Kopie und
         // Sicherung ablehnen — ein Fehler danach hinterließe eine sinnlose
         // Papierkorb-Kopie.
@@ -672,8 +688,16 @@ public final class TagFile {
             try file.stripLayers(kinds) // schreibt sofort, kein save() danach
         } validate: { temp in
             let file = try TagFile(url: temp)
-            defer { file.close() }
-            let after = try file.layers()
+            let after: [TagLayer]
+            do {
+                after = try file.layers()
+            } catch {
+                file.close()
+                throw error
+            }
+            // Handle vor `validateWriteResult` schließen: unter Windows sperrt
+            // TagLibs offenes Schreib-Handle ein erneutes Öffnen derselben Datei.
+            file.close()
             for kind in kinds {
                 guard let layer = after.first(where: { $0.kind == kind }) else {
                     throw TagError.saveFailed(path: url.path)

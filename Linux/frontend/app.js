@@ -5,6 +5,17 @@ import { createInspector } from "./inspector.js";
 const tauri = window.__TAURI__;
 const invoke = tauri.core.invoke;
 const nativeWindow = tauri.window.getCurrentWindow();
+function pathBaseName(path) {
+  const value = String(path || "");
+  // Auf POSIX ist `\` ein reguläres Dateinamenszeichen; nur bei Windows-Pfaden
+  // (Laufwerk/UNC) oder unter Windows gilt `\` als Pfadtrenner.
+  const isWindowsPath =
+    /^([A-Za-z]:[\\/]|\\\\)/.test(value) ||
+    (typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || ""));
+  const parts = (isWindowsPath ? value.split(/[\\/]/) : value.split("/")).filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : value;
+}
+
 const $ = (id) => document.getElementById(id);
 const language = await invoke("system_locale");
 setLanguage(language);
@@ -718,7 +729,7 @@ async function renderSelection() {
   }
   draft = await request("entry", { path: state.selection[0] });
   $("window-title").querySelector("strong").textContent = draft.title;
-  $("window-subtitle").textContent = draft.path.split("/").pop();
+  $("window-subtitle").textContent = pathBaseName(draft.path);
   if (draft.kind === "inspector") {
     $("editor").replaceChildren();
     showInspector(draft.path);
@@ -832,7 +843,7 @@ async function hero() {
   const detail = node(
     "div",
     { class: "hero-info" },
-    node("h1", {}, draft.path.split("/").pop()),
+    node("h1", {}, pathBaseName(draft.path)),
     node("p", { class: "path" }, draft.path),
   );
   if (draft.audio)
@@ -1156,7 +1167,7 @@ function renderPlaylist(content) {
             "td",
             {},
             info?.exists && info.resolvedPath
-              ? button(info.resolvedPath.split("/").pop(), () =>
+              ? button(pathBaseName(info.resolvedPath), () =>
                   invoke("new_window", { paths: [info.resolvedPath] }),
                 )
               : node("span", { class: "subtle" }, info?.location || ""),
@@ -2127,7 +2138,7 @@ async function lookupDetails(details) {
         return node(
           "div",
           { class: "finding" },
-          node("strong", {}, plan.path.split("/").pop()),
+          node("strong", {}, pathBaseName(plan.path)),
           select,
           readonly(plan.changes),
           !plan.applicable

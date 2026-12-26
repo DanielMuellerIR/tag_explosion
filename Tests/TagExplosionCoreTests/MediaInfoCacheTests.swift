@@ -3,7 +3,7 @@ import TagExplosionTestSupport
 import Testing
 #if canImport(Darwin)
 import Darwin
-#else
+#elseif canImport(Glibc)
 import Glibc
 #endif
 @testable import TagExplosionCore
@@ -16,6 +16,7 @@ struct MediaInfoCacheTests {
         return url
     }
 
+    #if !os(Windows)
     @Test("Werkzeuge erben keine fremden offenen Dateien")
     func closesUnrelatedDescriptors() throws {
         let dir = try directory()
@@ -125,6 +126,7 @@ struct MediaInfoCacheTests {
             }
         }
     }
+    #endif
 
     @Test("Ein Abonnent bricht ab, der andere erhält denselben Auftrag; A–B–A bleibt korrekt")
     func subscriberCancellation() async throws {
@@ -168,6 +170,7 @@ struct MediaInfoCacheTests {
         #expect(try await cache.read(url: a).text == "a.flac")
     }
 
+    #if !os(Windows)
     @Test("Abbruch beendet Kindprozesse mit offenen und geschlossenen Ausgabepipes",
           .timeLimit(.minutes(1)), arguments: [false, true])
     func cancellationWithChild(closingPipes: Bool) async throws {
@@ -286,6 +289,19 @@ struct MediaInfoCacheTests {
         #expect(try MediaInfoReader.locateExecutable(configuredPath: link.path) == link.path)
     }
 
+    /// Erst abbrechen, wenn Signalbehandlung und Ausgabe der PID abgeschlossen sind.
+    private func waitForPID(at url: URL) async throws -> Int32 {
+        for _ in 0..<2000 {
+            if let text = try? String(contentsOf: url, encoding: .utf8), let pid = Int32(text) {
+                return pid
+            }
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        let text = try String(contentsOf: url, encoding: .utf8)
+        return try #require(Int32(text))
+    }
+    #endif
+
     @Test("Injizierter Reader teilt Cache unabhängig von configuredPath")
     func injectedReaderIgnoresConfiguredPath() async throws {
         let dir = try directory()
@@ -309,17 +325,4 @@ struct MediaInfoCacheTests {
         #expect(second.text == "call-1")
         #expect(counter.current == 1)
     }
-
-    /// Erst abbrechen, wenn Signalbehandlung und Ausgabe der PID abgeschlossen sind.
-    private func waitForPID(at url: URL) async throws -> Int32 {
-        for _ in 0..<2000 {
-            if let text = try? String(contentsOf: url, encoding: .utf8), let pid = Int32(text) {
-                return pid
-            }
-            try await Task.sleep(for: .milliseconds(1))
-        }
-        let text = try String(contentsOf: url, encoding: .utf8)
-        return try #require(Int32(text))
-    }
-
 }

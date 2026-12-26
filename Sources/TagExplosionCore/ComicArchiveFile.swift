@@ -153,19 +153,23 @@ enum ComicArchiveFile: DocumentBackend {
     }
 
     static func mutate(url: URL, fields: DocumentCoreFields, original: DocumentCoreFields) throws {
-        let archive = try ZipContainer.open(url: url, accessMode: .read)
-        let path = comicInfoPath(in: archive) ?? "ComicInfo.xml"
-        let document: XMLDocument
-        if let existing = try ZipContainer.data(at: path, in: archive) {
-            document = try XMLTools.document(from: existing, path: url.path)
-        } else {
-            let xml = """
-            <?xml version="1.0" encoding="utf-8"?>
-            <ComicInfo xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" \
-            xmlns:xsd="http://www.w3.org/2001/XMLSchema"></ComicInfo>
-            """
-            document = try XMLDocument(data: Data(xml.utf8))
-        }
+        // Das Lese-Archiv vor `ZipContainer.rewrite` schließen (Windows-Dateisperre).
+        let (path, document): (String, XMLDocument) = try {
+            let archive = try ZipContainer.open(url: url, accessMode: .read)
+            let path = comicInfoPath(in: archive) ?? "ComicInfo.xml"
+            let document: XMLDocument
+            if let existing = try ZipContainer.data(at: path, in: archive) {
+                document = try XMLTools.document(from: existing, path: url.path)
+            } else {
+                let xml = """
+                <?xml version="1.0" encoding="utf-8"?>
+                <ComicInfo xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" \
+                xmlns:xsd="http://www.w3.org/2001/XMLSchema"></ComicInfo>
+                """
+                document = try XMLDocument(data: Data(xml.utf8))
+            }
+            return (path, document)
+        }()
         guard let root = document.rootElement() else { throw TagError.cannotOpen(path: url.path) }
 
         func set(_ name: String, _ new: String, _ old: String) {

@@ -92,7 +92,40 @@ def verify_preview_dependencies(app):
     return len(binaries)
 
 
-def verify_app(app, artifacts, version):
+def expected_taglib_source():
+    script = (core.ROOT / "scripts/prepare-portable-taglib.sh").read_text(encoding="utf-8")
+    version_match = re.search(r'^version="([^"]+)"', script, re.MULTILINE)
+    if not version_match:
+        raise core.ComplianceError("Portable TagLib-Version in scripts/prepare-portable-taglib.sh nicht gefunden")
+    taglib_version = version_match.group(1)
+    archive_name = f"taglib-{taglib_version}.tar.gz"
+    notices = (core.ROOT / "THIRD-PARTY-NOTICES.md").read_text(encoding="utf-8")
+    pattern = re.compile(
+        re.escape(archive_name) + r".{0,400}?SHA-256[^`]*`([0-9a-f]{64})`",
+        re.DOTALL,
+    )
+    sha_match = pattern.search(notices)
+    if not sha_match:
+        raise core.ComplianceError(
+            f"SHA-256 für {archive_name} in THIRD-PARTY-NOTICES.md nicht gefunden"
+        )
+    return archive_name, sha_match.group(1)
+
+
+def verify_taglib_source(artifacts):
+    archive_name, expected_sha = expected_taglib_source()
+    archive = artifacts / archive_name
+    if not archive.is_file() or archive.is_symlink():
+        raise core.ComplianceError("Verpflichtendes TagLib-Quellenarchiv fehlt: " + archive_name)
+    actual_sha = core.digest(archive)
+    if actual_sha != expected_sha:
+        raise core.ComplianceError(
+            f"SHA-256 von {archive_name} weicht ab: erwartet {expected_sha}, erhalten {actual_sha}"
+        )
+    return {"file": archive_name, "sha256": actual_sha}
+
+
+def verify_app(app, artifacts, version, require_taglib_source=False):
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?", version):
         raise core.ComplianceError("Ungültige Releaseversion")
     with (app / "Contents/Info.plist").open("rb") as stream:
@@ -124,6 +157,8 @@ def verify_app(app, artifacts, version):
             sources = unpack_sources(archive, destination)
             verification = verifier.verify(app / "Contents/Resources" / bundle, sources)
             result["sources"][label] = {"file": archive.name, "sha256": core.digest(archive), **verification}
+    if require_taglib_source:
+        result["sources"]["taglib"] = verify_taglib_source(artifacts)
     return result
 
 
@@ -148,7 +183,7 @@ def verify_dmg(image, artifacts, version):
             subprocess.run(["codesign", "--verify", "--deep", "--strict", str(apps[0])], check=True)
             subprocess.run(["xcrun", "stapler", "validate", str(apps[0])], check=True, stdout=subprocess.DEVNULL)
             subprocess.run(["spctl", "--assess", "--type", "execute", str(apps[0])], check=True)
-            result = verify_app(apps[0], artifacts, version)
+            result = verify_app(apps[0], artifacts, version, require_taglib_source=True)
             cli = apps[0] / "Contents/MacOS/tagx"
             subprocess.run(["codesign", "--verify", "--strict", str(cli)], check=True)
             clean_env = {k: v for k, v in os.environ.items()
@@ -180,10 +215,16 @@ def main():
     parser.add_argument("target", type=Path, help="App-Bundle oder notarisiertes DMG")
     parser.add_argument("--artifacts", type=Path, required=True)
     parser.add_argument("--version", required=True)
+    parser.add_argument("--require-taglib-source", action="store_true",
+                        help="TagLib-Originalarchiv verpflichtend prüfen (für DMG-Releases immer aktiv)")
     args = parser.parse_args()
     try:
-        verifier = verify_dmg if args.target.suffix.lower() == ".dmg" else verify_app
-        print(json.dumps(verifier(args.target.resolve(), args.artifacts.resolve(), args.version)))
+        if args.target.suffix.lower() == ".dmg":
+            payload = verify_dmg(args.target.resolve(), args.artifacts.resolve(), args.version)
+        else:
+            payload = verify_app(args.target.resolve(), args.artifacts.resolve(), args.version,
+                                 require_taglib_source=args.require_taglib_source)
+        print(json.dumps(payload))
     except (OSError, ValueError, KeyError, zipfile.BadZipFile, subprocess.CalledProcessError) as error:
         parser.exit(1, "Auslieferungsprüfung fehlgeschlagen: " + str(error) + "\n")
 

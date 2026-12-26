@@ -21,8 +21,10 @@ import CryptoKit
 #endif
 #if canImport(Darwin)
 import Darwin
-#else
+#elseif canImport(Glibc)
 import Glibc
+#elseif os(Windows)
+import WinSDK
 #endif
 
 /// Ein Eintrag im Sicherungs-Journal: eine Kopie im Papierkorb samt Herkunft.
@@ -127,16 +129,31 @@ public final class BackupJournal: @unchecked Sendable {
     }
 
     private static var defaultDirectory: URL {
-        let fileManager = FileManager.default
         #if os(macOS)
+        let fileManager = FileManager.default
         if let support = try? fileManager.url(for: .applicationSupportDirectory,
                                               in: .userDomainMask,
                                               appropriateFor: nil, create: false) {
             return support.appendingPathComponent("TagExplosion", isDirectory: true)
         }
-        #endif
         let base = XDGTrash.defaultDataHome(environment: ProcessInfo.processInfo.environment)
         return base.appendingPathComponent("TagExplosion", isDirectory: true)
+        #elseif os(Windows)
+        return WindowsPlatform.localAppDataDirectory()
+        #else
+        let base = XDGTrash.defaultDataHome(environment: ProcessInfo.processInfo.environment)
+        return base.appendingPathComponent("TagExplosion", isDirectory: true)
+        #endif
+    }
+
+    /// Normalisiert Pfade für Journalvergleiche (unter Windows case-insensitiv
+    /// mit einheitlichen Trennzeichen).
+    static func comparablePath(_ path: String) -> String {
+        #if os(Windows)
+        return WindowsPlatform.nativePath(from: path).lowercased()
+        #else
+        return path
+        #endif
     }
 
     // MARK: - Lesen
@@ -193,12 +210,13 @@ public final class BackupJournal: @unchecked Sendable {
     public func relocate(from: URL, to: URL) throws -> Int {
         let oldPath = MediaFormats.canonicalFileURL(from).path
         let newPath = MediaFormats.canonicalFileURL(to).path
+        let oldKey = Self.comparablePath(oldPath)
         guard oldPath != newPath else { return 0 }
         return try lock.withLock {
             try withFileLock {
                 var entries = try readUnlocked()
                 var changed = 0
-                for index in entries.indices where entries[index].originalPath == oldPath {
+                for index in entries.indices where Self.comparablePath(entries[index].originalPath) == oldKey {
                     entries[index].originalPath = newPath
                     changed += 1
                 }
@@ -209,24 +227,108 @@ public final class BackupJournal: @unchecked Sendable {
     }
 
     /// Entfernt Journal-Einträge: verfallene (Kopie fehlt) immer, dazu alle,
-    /// die älter als `olderThan` sind. Dateien im Papierkorb bleiben
-    /// unangetastet. Liefert die Zahl der entfernten Einträge.
+    /// die älter als `olderThan` sind. Auf macOS und Linux bleiben Dateien im
+    /// Papierkorb unangetastet. Unter Windows (E1) entfernt `prune` zusätzlich
+    /// die zugehörigen abgelaufenen Sicherungsdateien strikt innerhalb des
+    /// Windows-Sicherungsspeichers und räumt danach leere Unterordner auf.
+    /// Liefert die Zahl der entfernten Einträge.
     @discardableResult
     public func prune(olderThan cutoff: Date? = nil) throws -> Int {
+        #if os(Windows)
+        return try prune(olderThan: cutoff, windowsBackupRoot: WindowsPlatform.backupsRootDirectory())
+        #else
+        return try prune(olderThan: cutoff, windowsBackupRoot: nil)
+        #endif
+    }
+
+    /// Variante mit expliziter Begrenzung des Windows-Sicherungsspeichers
+    /// (Tests und Sitzungs-Cleanup). Bei `windowsBackupRoot == nil` werden
+    /// ausschließlich Journal-Einträge entfernt.
+    @discardableResult
+    public func prune(olderThan cutoff: Date? = nil, windowsBackupRoot: URL?) throws -> Int {
         try lock.withLock {
             try withFileLock {
                 let entries = try readUnlocked()
-                let kept = entries.filter { entry in
-                    guard entry.backupExists else { return false }
-                    if let cutoff, entry.date < cutoff { return false }
-                    return true
+                var kept: [BackupJournalEntry] = []
+                var expiredPaths: [String] = []
+                for entry in entries {
+                    guard entry.backupExists else { continue }
+                    if let cutoff, entry.date < cutoff {
+                        expiredPaths.append(entry.backupPath)
+                        continue
+                    }
+                    kept.append(entry)
                 }
                 if kept.count != entries.count {
                     try writeUnlocked(kept)
                 }
+                let keptPaths = Set(kept.map { Self.comparablePath($0.backupPath) })
+                let deletable = expiredPaths.filter { !keptPaths.contains(Self.comparablePath($0)) }
+                if let root = windowsBackupRoot {
+                    Self.deleteWindowsBackupCopies(deletable, within: root)
+                }
                 return entries.count - kept.count
             }
         }
+    }
+
+    /// Entfernt ausschließlich reguläre Sicherungsdateien strikt unterhalb von `root`
+    /// (niemals Ordner oder Verknüpfungen, niemals rekursiv) und räumt danach nur
+    /// tatsächlich leere Elternordner nicht-rekursiv (`RemoveDirectoryW`/`rmdir`)
+    /// bis unterhalb von `root` auf.
+    private static func deleteWindowsBackupCopies(_ paths: [String], within root: URL) {
+        guard !paths.isEmpty else { return }
+        let canonicalRoot = MediaFormats.canonicalFileURL(root).standardizedFileURL
+        #if os(Windows)
+        let separator = "\\"
+        #else
+        let separator = "/"
+        #endif
+        var rootBase = comparablePath(canonicalRoot.path)
+        while rootBase.hasSuffix("\\") || rootBase.hasSuffix("/") {
+            rootBase.removeLast()
+        }
+        let rootPrefix = rootBase + separator
+        for rawPath in paths {
+            let rawURL = URL(fileURLWithPath: rawPath).standardizedFileURL
+            // Nur das Elternverzeichnis kanonisieren (z. B. /var -> /private/var),
+            // den Dateinamen selbst aber NICHT über Symlinks auflösen — sonst
+            // könnte ein abgelaufener Symlink eine noch gültige Sicherung löschen.
+            let canonicalParent = MediaFormats.canonicalFileURL(
+                rawURL.deletingLastPathComponent()).standardizedFileURL
+            let fileURL = canonicalParent.appendingPathComponent(rawURL.lastPathComponent)
+            let candidateKey = comparablePath(fileURL.path)
+            guard candidateKey.hasPrefix(rootPrefix) else { continue }
+            guard deleteRegularBackupFile(fileURL) else { continue }
+            // Nur tatsächlich leere Elternordner nicht-rekursiv entfernen.
+            var parent = canonicalParent
+            while comparablePath(parent.path).hasPrefix(rootPrefix) {
+                guard removeEmptyBackupDirectory(parent) else { break }
+                let next = parent.deletingLastPathComponent().standardizedFileURL
+                if next.path == parent.path { break }
+                parent = next
+            }
+        }
+    }
+
+    private static func deleteRegularBackupFile(_ url: URL) -> Bool {
+        #if os(Windows)
+        return WindowsPlatform.deleteRegularFile(url)
+        #else
+        var st = stat()
+        guard lstat(url.path, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG else {
+            return false
+        }
+        return unlink(url.path) == 0
+        #endif
+    }
+
+    private static func removeEmptyBackupDirectory(_ url: URL) -> Bool {
+        #if os(Windows)
+        return WindowsPlatform.removeEmptyDirectory(url)
+        #else
+        return rmdir(url.path) == 0
+        #endif
     }
 
     // MARK: - Prüfsumme
@@ -342,10 +444,30 @@ public final class BackupJournal: @unchecked Sendable {
         let data = try Self.encoder.encode(Document(version: Self.formatVersion, entries: entries))
         let temp = directory.appendingPathComponent(".\(url.lastPathComponent).tmp-\(UUID().uuidString)")
         try data.write(to: temp)
+        #if os(Windows)
+        do {
+            try WindowsPlatform.flushFile(temp, reportedAt: url)
+            try WindowsPlatform.replaceFile(
+                source: temp,
+                destination: url,
+                reportedAt: url,
+                allowMissingDestination: true
+            )
+        } catch let failure as WindowsPlatform.ReplaceFailure {
+            if !failure.preserveSourceForRecovery {
+                try? fileManager.removeItem(at: temp)
+            }
+            throw TagError.backupFailed(path: url.path, reason: "journal could not be written")
+        } catch {
+            try? fileManager.removeItem(at: temp)
+            throw TagError.backupFailed(path: url.path, reason: "journal could not be written")
+        }
+        #else
         guard rename(temp.path, url.path) == 0 else {
             try? fileManager.removeItem(at: temp)
             throw TagError.backupFailed(path: url.path, reason: "journal could not be written")
         }
+        #endif
     }
 
     /// Prozessübergreifende Sperre über eine Nachbardatei `<journal>.lock`.
@@ -356,6 +478,29 @@ public final class BackupJournal: @unchecked Sendable {
         try fileManager.createDirectory(at: url.deletingLastPathComponent(),
                                         withIntermediateDirectories: true)
         let lockPath = url.path + ".lock"
+        #if os(Windows)
+        let handle = try WindowsPlatform.withWidePath(lockPath) { wide in
+            CreateFileW(
+                wide,
+                DWORD(GENERIC_READ) | DWORD(GENERIC_WRITE),
+                DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE),
+                nil,
+                DWORD(OPEN_ALWAYS),
+                DWORD(FILE_ATTRIBUTE_NORMAL),
+                nil
+            )
+        }
+        guard handle != INVALID_HANDLE_VALUE else {
+            throw TagError.backupFailed(path: url.path, reason: "journal lock not available")
+        }
+        defer { CloseHandle(handle) }
+        var overlapped = OVERLAPPED()
+        guard LockFileEx(handle, DWORD(LOCKFILE_EXCLUSIVE_LOCK), 0, 1, 0, &overlapped) else {
+            throw TagError.backupFailed(path: url.path, reason: "journal lock failed")
+        }
+        defer { _ = UnlockFileEx(handle, 0, 1, 0, &overlapped) }
+        return try body()
+        #else
         let descriptor = open(lockPath, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
         guard descriptor >= 0 else {
             throw TagError.backupFailed(path: url.path, reason: "journal lock not available")
@@ -366,5 +511,6 @@ public final class BackupJournal: @unchecked Sendable {
         }
         defer { flock(descriptor, LOCK_UN) }
         return try body()
+        #endif
     }
 }

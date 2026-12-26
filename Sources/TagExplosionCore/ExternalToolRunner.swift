@@ -2,8 +2,10 @@
 import Foundation
 #if canImport(Darwin)
 import Darwin
-#else
+#elseif canImport(Glibc)
 import Glibc
+#elseif os(Windows)
+import WinSDK
 #endif
 
 public enum ExternalToolRunner {
@@ -64,13 +66,51 @@ public enum ExternalToolRunner {
     /// mehrere Prozesse benötigt. Start und Abbruch sind unter demselben Lock.
     public final class Cancellation: @unchecked Sendable {
         private let lock = NSCondition()
+        #if os(Windows)
+        private var jobHandle: UnsafeMutableRawPointer?
+        #else
         private var pid: pid_t?
+        private var escalated = false
+        #endif
         private var cancelled = false
         private var timedOut = false
-        private var escalated = false
 
         public init() {}
         public func cancel() { stop() }
+        #if os(Windows)
+        fileprivate func stop(timedOutJob: UnsafeMutableRawPointer? = nil) {
+            lock.lock()
+            defer { lock.unlock() }
+            if cancelled || (timedOutJob != nil && jobHandle != timedOutJob) {
+                return
+            }
+            cancelled = true
+            timedOut = timedOutJob != nil
+            if let runningJob = jobHandle {
+                // Unter demselben Lock wie `finish`, damit `CloseHandle(jobHandle)`
+                // niemals mit `TerminateJobObject` kollidieren oder ein
+                // wiederverwendetes Handle treffen kann.
+                WindowsPlatform.terminateJob(runningJob)
+            }
+        }
+        fileprivate func start(_ launch: () throws -> WindowsPlatform.SpawnedProcess) throws -> WindowsPlatform.SpawnedProcess {
+            lock.lock()
+            defer { lock.unlock() }
+            if cancelled { throw CancellationError() }
+            let spawned = try launch()
+            jobHandle = spawned.jobHandle
+            return spawned
+        }
+        fileprivate func finish(_ spawned: WindowsPlatform.SpawnedProcess) {
+            lock.lock()
+            if jobHandle == spawned.jobHandle { jobHandle = nil }
+            // Job-Handle unter demselben Lock schliessen wie `stop`, danach
+            // ist garantiert kein paralleler `TerminateJobObject`-Aufruf mehr aktiv.
+            WindowsPlatform.closeHandle(spawned.jobHandle)
+            WindowsPlatform.closeHandle(spawned.processHandle)
+            lock.unlock()
+        }
+        #else
         fileprivate func stop(timedOutChild: pid_t? = nil) {
             lock.lock()
             if cancelled || (timedOutChild != nil && pid != timedOutChild) {
@@ -127,6 +167,7 @@ public enum ExternalToolRunner {
             pid = nil
             return status
         }
+        #endif
         public func check() throws {
             lock.lock()
             defer { lock.unlock() }
@@ -142,11 +183,15 @@ public enum ExternalToolRunner {
     /// mit „/" und kann deshalb nie als Option missverstanden werden — auch
     /// nicht bei einer Datei namens „-etwas.jpg".
     public static func toolArgument(for url: URL) -> String {
+        #if os(Windows)
+        return WindowsPlatform.nativePath(from: MediaFormats.canonicalFileURL(url).path)
+        #else
         let path = MediaFormats.canonicalFileURL(url).path
         guard path.hasPrefix("/") else {
             return URL(fileURLWithPath: path).standardizedFileURL.path
         }
         return path
+        #endif
     }
 
     /// Umgebung für den Werkzeugaufruf mit garantierter UTF-8-Locale.
@@ -204,9 +249,53 @@ public enum ExternalToolRunner {
         environment: [String: String]? = nil,
         cancellation: Cancellation? = nil
     ) throws -> ProcessResult {
+        let control = cancellation ?? Cancellation()
+        #if os(Windows)
+        let spawned = try control.start {
+            try WindowsPlatform.spawnProcess(
+                executable: WindowsPlatform.nativePath(from: executable),
+                arguments: arguments,
+                environment: environment ?? utf8Environment()
+            )
+        }
+        defer { control.finish(spawned) }
+        let jobRawBits = UInt(bitPattern: spawned.jobHandle)
+        let timer = processTimeout.map { timeout in
+            let timer = DispatchSource.makeTimerSource(queue: signalQueue)
+            timer.setEventHandler {
+                control.stop(timedOutJob: UnsafeMutableRawPointer(bitPattern: jobRawBits))
+            }
+            timer.schedule(deadline: .now() + timeout)
+            timer.resume()
+            return timer
+        }
+        defer { timer?.cancel() }
+
+        let outCollector = PipeCollector(spawned.stdoutHandle)
+        let errCollector = PipeCollector(spawned.stderrHandle)
+        let drainGroup = DispatchGroup()
+        drainGroup.enter()
+        drainQueue.async {
+            outCollector.readToEnd(limit: outputLimit) { control.cancel() }
+            drainGroup.leave()
+        }
+        drainGroup.enter()
+        drainQueue.async {
+            errCollector.readToEnd(limit: outputLimit) { control.cancel() }
+            drainGroup.leave()
+        }
+        drainGroup.wait()
+        try? spawned.stdoutHandle.close()
+        try? spawned.stderrHandle.close()
+        let exitCode = try WindowsPlatform.waitProcess(spawned.processHandle)
+        timer?.cancel()
+        if outCollector.exceeded || errCollector.exceeded { throw ProcessOutputLimitError.exceeded }
+        try control.check()
+        return .init(stdout: outCollector.data(), stderr: errCollector.data(),
+                     termination: .exited(exitCode))
+        #else
         let stdout = Pipe()
         let stderr = Pipe()
-        let control = cancellation ?? Cancellation()
         let child = try control.start {
             try spawn(executable, arguments, stdout: stdout, stderr: stderr,
                       environment: environment ?? utf8Environment())
@@ -255,8 +344,10 @@ public enum ExternalToolRunner {
         let outData = outCollector.data()
         let errData = errCollector.data()
         return .init(stdout: outData, stderr: errData, termination: termination)
+        #endif
     }
 
+    #if !os(Windows)
     /// posix_spawn legt vor exec eine eigene Prozessgruppe an. Ein nachträgliches
     /// setpgid beim Foundation-Process wäre ein Rennen gegen dessen exec.
     private static func spawn(_ executable: String, _ arguments: [String], stdout: Pipe, stderr: Pipe,
@@ -333,29 +424,100 @@ public enum ExternalToolRunner {
         try require(result)
         return child
     }
+    #endif
+
+    /// Entfernt Umgebungsvariablen unabhängig von Groß-/Kleinschreibung.
+    /// Unter Windows sind Variablennamen case-insensitiv; ein exaktes
+    /// `removeValue(forKey:)` ließe etwa `java_tool_options` stehen.
+    static func removingEnvironmentVariables(
+        namedCaseInsensitive names: Set<String>,
+        from environment: [String: String]
+    ) -> [String: String] {
+        let blocked = Set(names.map { $0.uppercased() })
+        return environment.filter { !blocked.contains($0.key.uppercased()) }
+    }
+
+    #if os(Windows)
+    private static func windowsEnvironmentValue(named name: String, in environment: [String: String] = ProcessInfo.processInfo.environment) -> String? {
+        if let exact = environment[name] { return exact }
+        return environment.first { $0.key.caseInsensitiveCompare(name) == .orderedSame }?.value
+    }
+
+    /// Standard-Kandidatenliste für optionale Werkzeuge unter Windows:
+    /// zuerst PATH (inkl. `PATHEXT`), danach WinGet-Links (auch wenn ein
+    /// laufender Prozess den aktualisierten Benutzer-PATH noch nicht kennt),
+    /// zuletzt feste Standard-Installationsorte.
+    public static func windowsToolCandidates(_ name: String, extra: [String] = []) -> [String] {
+        var result: [String] = [name, "\(name).exe"]
+        if let localAppData = windowsEnvironmentValue(named: "LOCALAPPDATA"),
+           !localAppData.isEmpty {
+            let trimmed = localAppData.hasSuffix("\\") ? String(localAppData.dropLast()) : localAppData
+            result.append("\(trimmed)\\Microsoft\\WinGet\\Links\\\(name).exe")
+        }
+        result.append(contentsOf: extra)
+        return result
+    }
+    #endif
 
     /// Externes Programm über eine Kandidatenliste finden: Einträge mit "/"
     /// werden als Pfad geprüft, alle anderen über PATH gesucht. Gemeinsamer
     /// Mechanismus für mediainfo/exiftool/ebook-meta.
     public static func locateTool(candidates: [String], name: String) throws -> String {
+        try locateTool(candidates: candidates, name: name, accepting: { _ in true })
+    }
+
+    static func locateTool(candidates: [String], name: String, accepting: (String) -> Bool) throws -> String {
         for candidate in candidates {
-            if candidate.contains("/") {
-                if isExecutableRegularFile(candidate) { return candidate }
-            } else if let found = which(candidate) {
+            #if os(Windows)
+            if candidate.contains("\\") || candidate.contains("/") {
+                if isExecutableRegularFile(candidate), accepting(candidate) { return candidate }
+            } else if let found = which(candidate, accepting: accepting) {
                 return found
             }
+            #else
+            if candidate.contains("/") {
+                if isExecutableRegularFile(candidate), accepting(candidate) { return candidate }
+            } else if let found = which(candidate, accepting: accepting) {
+                return found
+            }
+            #endif
         }
         throw TagError.toolNotFound(name: name)
     }
 
     /// `which`-Ersatz: sucht ein Kommando im PATH.
-    private static func which(_ name: String) -> String? {
+    private static func which(_ name: String, accepting: (String) -> Bool) -> String? {
+        #if os(Windows)
+        guard let path = windowsEnvironmentValue(named: "PATH") else { return nil }
+        // CreateProcessW startet direkt nur echte ausfuehrbare Programme (.exe/.com),
+        // keine Batch-Skripte (.cmd/.bat).
+        let rawExts = (windowsEnvironmentValue(named: "PATHEXT") ?? ".EXE;.COM")
+            .split(separator: ";").map { String($0).lowercased() }
+        let directExts = rawExts.filter { $0 == ".exe" || $0 == ".com" }
+        let extensions = directExts.isEmpty ? [".exe", ".com"] : directExts
+        let hasExt = (name as NSString).pathExtension.isEmpty == false
+        for rawDir in path.split(separator: ";") {
+            let dir = rawDir.trimmingCharacters(in: CharacterSet(charactersIn: "\" "))
+            if dir.isEmpty { continue }
+            if hasExt {
+                let candidate = "\(dir)\\\(name)"
+                if isExecutableRegularFile(candidate), accepting(candidate) { return candidate }
+            } else {
+                for ext in extensions {
+                    let candidate = "\(dir)\\\(name)\(ext)"
+                    if isExecutableRegularFile(candidate), accepting(candidate) { return candidate }
+                }
+            }
+        }
+        return nil
+        #else
         guard let path = ProcessInfo.processInfo.environment["PATH"] else { return nil }
         for dir in path.split(separator: ":") {
             let candidate = "\(dir)/\(name)"
-            if isExecutableRegularFile(candidate) { return candidate }
+            if isExecutableRegularFile(candidate), accepting(candidate) { return candidate }
         }
         return nil
+        #endif
     }
 
     private static func isExecutableRegularFile(_ path: String) -> Bool {

@@ -1,11 +1,34 @@
 // Ein externer Prozess muss stdout und stderr parallel leeren. Sonst kann ein
 // einzelner voller Pipe-Puffer den Kindprozess und damit den Testlauf festhalten.
 import Foundation
+import TagExplosionTestSupport
 import Testing
 @testable import TagExplosionCore
 
 @Suite("MediaInfoReader Prozess")
 struct MediaInfoReaderProcessTests {
+
+    @Test("Gleichnamige Windows-GUI ist kein MediaInfo-Kommandozeilenprogramm")
+    func windowsConsoleSubsystem() {
+        var header = Data(repeating: 0, count: 512)
+        header[0] = 0x4d
+        header[1] = 0x5a
+        header[60] = 128
+        header[128] = 0x50
+        header[129] = 0x45
+        header[148] = 240
+        header[152] = 0x0b
+        header[153] = 2
+        header[220] = 2
+        #expect(!MediaInfoReader.isWindowsConsoleExecutable(header))
+        header[220] = 3
+        #expect(MediaInfoReader.isWindowsConsoleExecutable(header))
+        header[153] = 1
+        #expect(MediaInfoReader.isWindowsConsoleExecutable(header))
+        #expect(!MediaInfoReader.isWindowsConsoleExecutable(header.prefix(220)))
+        header[63] = 0xff
+        #expect(!MediaInfoReader.isWindowsConsoleExecutable(header))
+    }
 
     @Test("Jeder Track behält seine eigene Feldreihenfolge")
     func preservesOrderPerTrack() throws {
@@ -101,6 +124,19 @@ struct MediaInfoReaderProcessTests {
         """
 
         do {
+            #if os(Windows)
+            let python = try #require(TestProcessTools.pythonExecutable())
+            let pyScript = """
+            import sys
+            for _ in range(\(repetitions)):
+                sys.stdout.write('\(stdoutChunk)')
+                sys.stderr.write('\(stderrChunk)')
+            sys.stdout.flush()
+            sys.stderr.flush()
+            sys.exit(23)
+            """
+            _ = try MediaInfoReader.run(python, ["-c", pyScript], processTimeout: 5)
+            #else
             _ = try MediaInfoReader.run(
                 "/bin/sh",
                 ["-c", script],
@@ -109,6 +145,7 @@ struct MediaInfoReaderProcessTests {
                 // selbst nicht unterbrechen kann.
                 processTimeout: 5
             )
+            #endif
             Issue.record("Der Hilfsprozess muss mit Exit 23 fehlschlagen")
         } catch MediaInfoReader.ProcessTimeoutError.exceeded {
             Issue.record("Der Hilfsprozess überschritt den Prozess-Timeout")
@@ -117,12 +154,17 @@ struct MediaInfoReaderProcessTests {
                 Issue.record("Unerwarteter TagError: \(error)")
                 return
             }
+            #if !os(Windows)
             #expect(name == "sh")
+            #else
+            #expect(!name.isEmpty)
+            #endif
             #expect(exitCode == 23)
             #expect(stderr == String(repeating: stderrChunk, count: repetitions))
         }
     }
 
+    #if !os(Windows)
     @Test("Ein Signal wird von einem identischen Exitcode unterschieden")
     func distinguishesSignalFromExitCode() throws {
         #expect(throws: TagError.toolFailed(name: "sh", exitCode: 15, stderr: "")) {
@@ -132,6 +174,7 @@ struct MediaInfoReaderProcessTests {
             _ = try ExternalToolRunner.run("/bin/sh", ["-c", "kill -TERM $$"])
         }
     }
+    #endif
 
     // MARK: - Review-Fund 2026-08-17
 
@@ -182,8 +225,14 @@ struct MediaInfoReaderProcessTests {
         // Heuristik anhand des ersten Zeichens würde daraus fälschlich „ü“.
         let expected = #"[Warnung] \udcfc"#
         do {
+            #if os(Windows)
+            let python = try #require(TestProcessTools.pythonExecutable())
+            _ = try MediaInfoReader.run(
+                python, ["-c", #"import sys; sys.stderr.write(r'[Warnung] \udcfc'); sys.exit(7)"#])
+            #else
             _ = try MediaInfoReader.run(
                 "/bin/sh", ["-c", "printf '%s' '\(expected)' >&2; exit 7"])
+            #endif
             Issue.record("Der Hilfsprozess muss mit Exit 7 fehlschlagen")
         } catch let error as TagError {
             guard case .toolFailed(_, let exitCode, let stderr) = error else {

@@ -208,9 +208,14 @@ struct CapabilitiesAndJSONTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
 
+        #if os(Windows)
+        let fake = directory.appendingPathComponent("fake-mediainfo.exe")
+        try FileManager.default.copyItem(at: try TagxTestProcess.binaryURL(), to: fake)
+        #else
         let fake = directory.appendingPathComponent("fake-mediainfo")
         try "#!/bin/sh\necho '{\"media\":{\"track\":[]}}'\n".write(to: fake, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake.path)
+        #endif
 
         let valid = try runTagx(
             arguments: ["capabilities", "--json"],

@@ -156,7 +156,7 @@ enum ImageFileSignatures {
         guard let executable = try? ExifTool.locateExecutable() else { return nil }
         try LocalFile.requireReadable(url)
         let arguments = ["-config", "", "-fast2", "-s3", "-FileType", "-DNGVersion", ExternalToolRunner.toolArgument(for: url)]
-        guard let output = try? ExternalToolRunner.run(executable, arguments, processTimeout: 2, outputLimit: 256),
+        guard let output = try? ExifTool.run(executable, arguments, processTimeout: 2, outputLimit: 256),
               let text = String(data: output, encoding: .utf8) else { return nil }
         let lines = text.split(whereSeparator: \.isNewline)
         guard let type = lines.first?.lowercased() else { return nil }

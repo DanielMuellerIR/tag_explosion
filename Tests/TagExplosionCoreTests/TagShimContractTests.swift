@@ -12,10 +12,10 @@ struct TagShimContractTests {
         let value = "Ä" + String(repeating: "🙂", count: 800)
         try TagFile.write(properties: [TagProperty(key: "TITLE", value: value)], to: url)
         let file = try TagFile(url: url)
-        defer { file.close() }
         let ordinary = try file.properties()
         #expect(ordinary.contains { $0.key == "TITLE" && $0.value == value })
         let inspected = try file.inspectionProperties()
+        file.close()
         let clipped = try #require(inspected.properties.first { $0.key == "TITLE" }?.value)
         #expect(inspected.isTruncated)
         #expect(clipped.utf8.count <= 640 && value.hasPrefix(clipped))
@@ -71,12 +71,17 @@ struct TagShimContractTests {
         )
         let before = try TagFile.read(at: url)
         let handle = try #require(tx_open(url.path))
-        defer { tx_close(handle) }
-        #expect(tx_set_properties(handle, nil, count) == -1)
-        #expect(tx_set_pictures(handle, nil, count) == 0)
-        #expect(tx_set_chapters(handle, nil, count) == 0)
-        #expect(tx_set_synced_lyrics(handle, nil, count, nil, 0) == 0)
-        try #require(tx_save(handle) == 1)
+        do {
+            #expect(tx_set_properties(handle, nil, count) == -1)
+            #expect(tx_set_pictures(handle, nil, count) == 0)
+            #expect(tx_set_chapters(handle, nil, count) == 0)
+            #expect(tx_set_synced_lyrics(handle, nil, count, nil, 0) == 0)
+            try #require(tx_save(handle) == 1)
+        } catch {
+            tx_close(handle)
+            throw error
+        }
+        tx_close(handle)
 
         let after = try TagFile.read(at: url)
         #expect(after.properties == before.properties)

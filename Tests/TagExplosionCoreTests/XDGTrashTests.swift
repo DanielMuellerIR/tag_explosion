@@ -105,6 +105,7 @@ struct XDGTrashTests {
         }
     }
 
+    #if !os(Windows)
     @Test("Einhängepunkt: die Wurzel ist ihr eigener, ein Pfad liegt unter seinem")
     func mountPointIsAncestor() throws {
         #expect(XDGTrash.mountPoint(of: URL(fileURLWithPath: "/")).path == "/")
@@ -113,6 +114,7 @@ struct XDGTrashTests {
         #expect(temp.path.hasPrefix(mount.path))
         #expect(FileManager.default.fileExists(atPath: mount.path))
     }
+    #endif
 
     @Test("Fremder Datenträger: eigener Papierkorb `.Trash-<uid>` im Einhängepunkt, Pfad relativ",
           .enabled(if: TestVolume.isSupported, "hdiutil nicht verfügbar"))
@@ -153,6 +155,7 @@ struct XDGTrashTests {
         }
     }
 
+    #if !os(Windows)
     @Test("Persönliche Papierkorb-Verzeichnisse dürfen keine Verknüpfungen sein",
           arguments: ["", "files", "info"])
     func rejectsLinkedTrashDirectories(component: String) throws {
@@ -188,6 +191,7 @@ struct XDGTrashTests {
                 trash.homeTrash.appendingPathComponent("info/Sicherung.trashinfo").path))
         }
     }
+    #endif
 
     @Test("Ein verknüpftes Datenverzeichnis wird nach seinem Zieldatenträger zugeordnet",
           .enabled(if: TestVolume.isSupported, "hdiutil nicht verfügbar"))

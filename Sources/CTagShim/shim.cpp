@@ -26,9 +26,17 @@
 #include <taglib.h>
 #include <tvariant.h>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <iterator>
@@ -54,11 +62,133 @@ void configure_frame_factory() {
     });
 }
 
+#ifdef _WIN32
+// Konvertiert einen UTF-8-Dateipfad streng nach UTF-16 für TagLib::FileName
+// (vermeidet ANSI-Codepage-Verluste bei Umlauten, Akzenten, CJK und Emojis).
+// Führende Schrägstriche aus URL.path (z. B. "/C:/...") werden bereinigt.
+bool utf8_to_wide_path(const char* path, std::wstring& out) {
+    if (!path || !path[0]) return false;
+    const char* effective = path;
+    if (effective[0] == '/' && ((effective[1] >= 'A' && effective[1] <= 'Z')
+        || (effective[1] >= 'a' && effective[1] <= 'z')) && effective[2] == ':') {
+        ++effective;
+    }
+    const int needed = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, effective, -1, nullptr, 0);
+    if (needed <= 1) return false;
+    out.resize(static_cast<size_t>(needed - 1));
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, effective, -1, out.data(), needed) != needed) {
+        out.clear();
+        return false;
+    }
+    std::replace(out.begin(), out.end(), L'/', L'\\');
+    // Langpfad-Präfix für Pfade >= 248 Zeichen (greift auch bei LongPathsEnabled=0).
+    const bool alreadyExtended = out.size() >= 4 && out[0] == L'\\' && out[1] == L'\\'
+        && (out[2] == L'?' || out[2] == L'.') && out[3] == L'\\';
+    if (!alreadyExtended && out.size() >= 248) {
+        const DWORD fullNeeded = GetFullPathNameW(out.c_str(), 0, nullptr, nullptr);
+        if (fullNeeded > 0) {
+            std::wstring full(static_cast<size_t>(fullNeeded), L'\0');
+            const DWORD written = GetFullPathNameW(out.c_str(), fullNeeded, full.data(), nullptr);
+            if (written > 0 && written < fullNeeded) {
+                full.resize(static_cast<size_t>(written));
+                out = std::move(full);
+            }
+        }
+        if (out.size() >= 2 && out[0] == L'\\' && out[1] == L'\\') {
+            out = L"\\\\?\\UNC\\" + out.substr(2);
+        } else if (out.size() >= 2 && out[1] == L':') {
+            out = L"\\\\?\\" + out;
+        }
+    }
+    return true;
+}
+
+bool is_win32_local_regular_file(const std::wstring& wide) {
+    // Handle-basierte Pruefung ohne Inhaltszugriff (loest keinen Cloud-Download aus).
+    HANDLE link = CreateFileW(
+        wide.c_str(),
+        FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        nullptr,
+        OPEN_EXISTING,
+        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+        nullptr
+    );
+    if (link == INVALID_HANDLE_VALUE) return false;
+    FILE_ATTRIBUTE_TAG_INFO tagInfo{};
+    DWORD attrs = 0;
+    DWORD tag = 0;
+    if (GetFileInformationByHandleEx(link, FileAttributeTagInfo, &tagInfo, sizeof(tagInfo))) {
+        attrs = tagInfo.FileAttributes;
+        tag = tagInfo.ReparseTag;
+    } else {
+        BY_HANDLE_FILE_INFORMATION bh{};
+        if (!GetFileInformationByHandle(link, &bh)) {
+            CloseHandle(link);
+            return false;
+        }
+        attrs = bh.dwFileAttributes;
+    }
+    constexpr DWORD cloudMask = FILE_ATTRIBUTE_OFFLINE | 0x00040000UL | 0x00400000UL;
+    auto isCloud = [&](DWORD a, DWORD t) {
+        if ((a & cloudMask) != 0) return true;
+        if ((a & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+            if (t == 0x80000021UL || (t & 0xFFFF0FFFUL) == 0x9000001AUL) return true;
+        }
+        return false;
+    };
+    if (isCloud(attrs, tag) || (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+        CloseHandle(link);
+        return false;
+    }
+    // Falls normaler Symlink/Mount-Point: Ziel ebenfalls pruefen, andere Reparse-Points ablehnen.
+    if ((attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+        const bool isSymlink = (tag == 0xA000000CUL || tag == 0xA0000003UL);
+        CloseHandle(link);
+        if (!isSymlink) return false;
+        HANDLE target = CreateFileW(
+            wide.c_str(),
+            FILE_READ_ATTRIBUTES,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            nullptr,
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS,
+            nullptr
+        );
+        if (target == INVALID_HANDLE_VALUE) return false;
+        FILE_ATTRIBUTE_TAG_INFO targetInfo{};
+        DWORD tAttrs = 0;
+        DWORD tTag = 0;
+        bool queried = false;
+        if (GetFileInformationByHandleEx(target, FileAttributeTagInfo, &targetInfo, sizeof(targetInfo))) {
+            tAttrs = targetInfo.FileAttributes;
+            tTag = targetInfo.ReparseTag;
+            queried = true;
+        } else {
+            BY_HANDLE_FILE_INFORMATION tbh{};
+            if (GetFileInformationByHandle(target, &tbh)) {
+                tAttrs = tbh.dwFileAttributes;
+                queried = true;
+            }
+        }
+        const bool ok = queried
+            && !isCloud(tAttrs, tTag)
+            && (tAttrs & FILE_ATTRIBUTE_DIRECTORY) == 0
+            && GetFileType(target) == FILE_TYPE_DISK;
+        CloseHandle(target);
+        return ok;
+    }
+    const bool ok = GetFileType(link) == FILE_TYPE_DISK;
+    CloseHandle(link);
+    return ok;
+}
+#else
 struct ReadDescriptor {
     int value;
 
     ~ReadDescriptor() { if (value >= 0) close(value); }
 };
+#endif
 
 template <typename Reader>
 std::unique_ptr<TagLib::File> read_file(TagLib::FileStream* stream) {
@@ -102,7 +232,13 @@ tx_file* tx_open(const char* path) try {
     configure_frame_factory();
     auto f = std::make_unique<tx_file>();
     // Auch Dateien ohne Schreibrechte sollen anzeigbar sein.
+#ifdef _WIN32
+    std::wstring wide;
+    if (!utf8_to_wide_path(path, wide) || !is_win32_local_regular_file(wide)) return nullptr;
+    f->ref = TagLib::FileRef(TagLib::FileName(wide.c_str()), true, TagLib::AudioProperties::Average);
+#else
     f->ref = TagLib::FileRef(path, true, TagLib::AudioProperties::Average);
+#endif
     if (f->ref.isNull() || !f->ref.file() || !f->ref.file()->isValid()) return nullptr;
     f->readOnly = f->ref.file()->readOnly();
     return f.release();
@@ -112,6 +248,14 @@ tx_file* tx_open(const char* path) try {
 
 tx_file* tx_open_readonly(const char* path, tx_file_format format) try {
     if (!path) return nullptr;
+#ifdef _WIN32
+    std::wstring wide;
+    if (!utf8_to_wide_path(path, wide) || !is_win32_local_regular_file(wide)) return nullptr;
+    configure_frame_factory();
+    auto f = std::make_unique<tx_file>();
+    f->stream = std::make_unique<TagLib::FileStream>(TagLib::FileName(wide.c_str()), true);
+    if (!f->stream->isOpen()) return nullptr;
+#else
     ReadDescriptor descriptor{open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW)};
     struct stat status {};
     if (descriptor.value < 0 || fstat(descriptor.value, &status) != 0 || !S_ISREG(status.st_mode))
@@ -125,6 +269,7 @@ tx_file* tx_open_readonly(const char* path, tx_file_format format) try {
     if (!f->stream->isOpen()) return nullptr;
     // FileStream übernimmt den Deskriptor erst nach erfolgreichem fdopen.
     descriptor.value = -1;
+#endif
     auto file = typed_file(f->stream.get(), format);
     if (!file || !file->isValid()) return nullptr;
     const TagLib::FileRef ref(file.get());

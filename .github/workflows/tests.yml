@@ -92,6 +92,105 @@ jobs:
           swift build --product tagx-engine
           python3 Tests/Linux/engine_integration.py
 
+  # Core und CLI unter nativem Windows x64 (Swift 6.x, dynamische DLLs,
+  # UTF-8-Manifest, NTFS-Dateisicherheit, WIC, WinHTTP und CLI-Tests).
+  test-windows:
+    runs-on: windows-2025
+
+    steps:
+      - name: Quelltext auschecken
+        uses: actions/checkout@v7
+
+      - name: Swift-Toolchain (Windows x64)
+        uses: swift-actions/setup-swift@v2
+        with:
+          swift-version: "6.2.1"
+
+      - name: Windows-Abhängigkeiten aus Cache laden
+        id: win-deps-cache
+        uses: actions/cache@v4
+        with:
+          path: C:\tagx-deps
+          key: tagx-win-x64-deps-v1-${{ hashFiles('scripts/windows/build-deps.py') }}
+
+      - name: Gepinnte Windows-DLLs bauen (TagLib dynamisch, QPDF, libcurl, liblzma)
+        if: steps.win-deps-cache.outputs.cache-hit != 'true'
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          python scripts\windows\build-deps.py --prefix C:\tagx-deps --work C:\tagx-deps-work --jobs 4
+
+      - name: Optionale Werkzeuge für vollständige Testabdeckung installieren
+        shell: pwsh
+        run: |
+          choco install -y --no-progress ffmpeg mediainfo-cli exiftool
+
+      - name: Core und CLI unter Windows x64 bauen und testen
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          python scripts\windows\build-swift.py --deps C:\tagx-deps --config debug --jobs 2 --test
+
+      - name: Desktop-Engine IPC unter Windows x64 prüfen
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $binDir = (swift build --build-system native -c debug --triple x86_64-unknown-windows-msvc -Xcc -IC:\tagx-deps\include -Xcc -IC:\tagx-deps\include\taglib -Xcxx -IC:\tagx-deps\include -Xcxx -IC:\tagx-deps\include\taglib -Xlinker -LC:\tagx-deps\lib --show-bin-path).Trim()
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:PATH = "C:\tagx-deps\bin;$binDir;$env:PATH"
+          python -X utf8 Tests/Windows/engine_integration.py --engine "$binDir\tagx-engine.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Rust-Desktop-Basis und Windows-Host (x64) prüfen
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          cargo fmt --manifest-path Desktop/core/Cargo.toml -- --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo fmt --manifest-path Windows/Cargo.toml -- --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --manifest-path Desktop/core/Cargo.toml --locked --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --manifest-path Windows/Cargo.toml --locked --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --manifest-path Windows/Cargo.toml --locked --target x86_64-pc-windows-msvc --bins
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -X utf8 scripts/windows/verify-host-manifest.py Windows/target/x86_64-pc-windows-msvc/debug/tag-explosion-windows.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -X utf8 scripts/windows/verify-host-manifest.py Windows/target/x86_64-pc-windows-msvc/debug/tagx-launcher.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -X utf8 scripts/windows/verify-host-manifest.py Windows/target/x86_64-pc-windows-msvc/debug/tagx-cli-shim.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -X utf8 Tests/Windows/packaging_tests.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node Tests/Windows/review_frontend.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: KoSIT-Prüfpaket, Lizenz-Compliance und echten Windows-Validatorlauf prüfen
+        shell: pwsh
+        run: |
+          python scripts/prepare-xrechnung-validator.py --os windows --arch x86_64 --output "$env:RUNNER_TEMP\kosit-win" --sources-output "$env:RUNNER_TEMP\kosit-win-sources"
+          python scripts/validation_compliance.py "$env:RUNNER_TEMP\kosit-win" --sources "$env:RUNNER_TEMP\kosit-win-sources"
+          $binDir = (swift build --build-system native -c debug --triple x86_64-unknown-windows-msvc -Xcc -IC:\tagx-deps\include -Xcc -IC:\tagx-deps\include\taglib -Xcxx -IC:\tagx-deps\include -Xcxx -IC:\tagx-deps\include\taglib -Xlinker -LC:\tagx-deps\lib --show-bin-path).Trim()
+          $env:PATH = "C:\tagx-deps\bin;$binDir;$env:PATH"
+          $inv = Join-Path $env:RUNNER_TEMP "Rechnung_Äöüß_日本語.xml"
+          @'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <ubl:Invoice xmlns:ubl="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2">
+            <cbc:CustomizationID>urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0</cbc:CustomizationID>
+            <cbc:ProfileID>urn:fdc:peppol.eu:2017:poacc:billing:01:1.0</cbc:ProfileID>
+            <cbc:ID>CI-2026-001</cbc:ID>
+            <cbc:IssueDate>2026-12-26</cbc:IssueDate>
+            <cbc:InvoiceTypeCode>380</cbc:InvoiceTypeCode>
+            <cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode>
+            <cbc:BuyerReference>991-12345-12</cbc:BuyerReference>
+          </ubl:Invoice>
+          '@ | Set-Content -Encoding utf8NoBOM -Path $inv
+          & "$binDir\tagx.exe" validate-xrechnung --bundle "$env:RUNNER_TEMP\kosit-win" --json $inv
+          if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3) { exit $LASTEXITCODE }
+
   linux-gui:
     runs-on: ubuntu-24.04
     steps:
@@ -106,8 +205,10 @@ jobs:
         run: |
           docker run --rm --init --user "$(id -u):$(id -g)" -v "$PWD:/src" -w /src -e HOME=/tmp/tagx-home -e CARGO_HOME=/src/.build/cargo-cache tag-explosion-linux-ui:local bash -eu -c '
             mkdir -p "$HOME"
+            cargo fmt --manifest-path Desktop/core/Cargo.toml -- --check
             cargo fmt --manifest-path Linux/Cargo.toml -- --check
             swift build -j 3 --product tagx-engine
+            cargo test --manifest-path Linux/Cargo.toml --locked -p tag-explosion-desktop-core -j 3
             cargo test --manifest-path Linux/Cargo.toml --locked -j 3
             cargo build --manifest-path Linux/Cargo.toml --locked -j 3
             cargo install tauri-driver --version 2.1.0 --locked --root /src/.build/driver -j 3

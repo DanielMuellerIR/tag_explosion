@@ -44,6 +44,25 @@ struct FinderKeysTests {
         #expect(!selection.contextChanged(search))
     }
 
+    @Test("Dateiauswahl mit AXDocument-Timeout im selben Fenster bewahrt den bekannten Ordner für spätere Wechsel")
+    func setVisibleContextPreservesKnownFolderOnTimeout() {
+        typealias Context = FinderSelection.MediaContext
+        let selection = FinderSelection(pid: getpid())
+        let folderA = Context(window: 1, document: .folder("A"))
+        let timeoutSameWindow = Context(window: 1, document: .unknown)
+        let folderB = Context(window: 1, document: .folder("B"))
+
+        selection.setVisibleContext(folderA)
+        // Wechsel auf andere Datei im selben Fenster während AXDocument-Timeout
+        selection.setVisibleContext(timeoutSameWindow)
+        // Nachfolgender Wechsel in Ordner B muss weiterhin als Ordnerwechsel erkannt werden.
+        #expect(selection.contextChanged(folderB))
+        // Fensterwechsel mit .unknown überschreibt den alten Fensterkontext weiterhin.
+        let otherWindow = Context(window: 2, document: .unknown)
+        selection.setVisibleContext(otherWindow)
+        #expect(selection.contextChanged(folderA))
+    }
+
     @Test("Nur Zeitsprünge wiederholen, bis zum Loslassen und nur in derselben Vorschau",
           arguments: [FinderMedia.video, FinderMedia.audio])
     func repeatedKeys(kind: FinderMedia) async throws {

@@ -321,12 +321,18 @@ public enum PlaylistTool {
     static func resolve(location: String, base: URL, locationIsURI: Bool = false) -> (path: String?, isRemote: Bool) {
         let trimmed = location.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return (nil, false) }
-        // Windows-Laufwerk (`C:\Musik\…`) oder UNC (`\\server\share\…`): ein
-        // absoluter Fremdpfad. Ihn an den Playlist-Ordner zu hängen ergäbe
-        // `<Ordner>/C:/Musik/…` — ein Pfad, den es nie gibt. Er bleibt als
-        // absoluter Pfad stehen und gilt hier schlicht als nicht vorhanden.
+        // Windows-Laufwerk (`C:\Musik\…`) oder UNC (`\\server\share\…`):
+        // Unter POSIX ein absoluter Fremdpfad (bleibt mit `/` stehen und gilt
+        // als nicht vorhanden); unter Windows der echte lokale bzw. UNC-Pfad.
         if isWindowsAbsolutePath(trimmed) {
+            #if os(Windows)
+            if trimmed.hasPrefix("\\\\") {
+                return (trimmed, false)
+            }
+            return (URL(fileURLWithPath: trimmed).standardizedFileURL.path, false)
+            #else
             return (trimmed.replacingOccurrences(of: "\\", with: "/"), false)
+            #endif
         }
         if let scheme = URL(string: trimmed)?.scheme?.lowercased(), !scheme.isEmpty,
            scheme.count > 1 {  // "C:" wäre sonst ein Schema

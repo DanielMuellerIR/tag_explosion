@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="de" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tag Explosion</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="toolbar" id="toolbar">
+      <div class="toolbar-left">
+        <button class="toolbar-btn" id="btn-sidebar" type="button" aria-label="Seitenleiste ein-/ausblenden"></button>
+        <div class="toolbar-title-group" data-tauri-drag-region>
+          <span class="toolbar-doc-icon" id="toolbar-doc-icon" hidden></span>
+          <div class="toolbar-titles" data-tauri-drag-region>
+            <div class="toolbar-title" id="toolbar-title" data-tauri-drag-region>Tag Explosion</div>
+            <div class="toolbar-subtitle" id="toolbar-subtitle" hidden data-tauri-drag-region></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="toolbar-drag-spacer" id="toolbar-drag" data-tauri-drag-region></div>
+
+      <div class="toolbar-actions" id="toolbar-actions">
+        <button class="toolbar-btn" id="btn-open" type="button"></button>
+        <button class="toolbar-btn" id="btn-inspector" type="button" hidden></button>
+        <button class="toolbar-btn" id="btn-save" type="button" disabled></button>
+        <button class="toolbar-btn" id="btn-save-all" type="button" hidden></button>
+        <button class="toolbar-btn" id="btn-batch-results" type="button" hidden></button>
+        <button class="toolbar-btn" id="btn-check" type="button" disabled></button>
+        <span class="toolbar-separator" aria-hidden="true"></span>
+        <button class="toolbar-btn" id="btn-menu" type="button"></button>
+      </div>
+
+      <div class="window-captions" aria-label="Window Controls">
+        <button class="caption-btn" id="btn-win-min" type="button"></button>
+        <button class="caption-btn" id="btn-win-max" type="button"></button>
+        <button class="caption-btn caption-close" id="btn-win-close" type="button"></button>
+      </div>
+    </header>
+
+    <nav class="alt-menubar" id="alt-menubar" hidden aria-label="Menüleiste"></nav>
+
+    <div class="workspace">
+      <aside class="sidebar" id="sidebar" hidden aria-label="Dateiliste">
+        <div class="sidebar-controls">
+          <input class="sidebar-search" id="sidebar-search" type="search" autocomplete="off" spellcheck="false" />
+          <div class="sidebar-selects">
+            <select class="sidebar-select" id="sidebar-kind"></select>
+            <select class="sidebar-select" id="sidebar-sort"></select>
+          </div>
+          <div class="sidebar-checks">
+            <label class="sidebar-check">
+              <input type="checkbox" id="filter-dirty" />
+              <span id="label-filter-dirty">Ungespeichert</span>
+            </label>
+            <label class="sidebar-check">
+              <input type="checkbox" id="filter-errors" />
+              <span id="label-filter-errors">Fehler</span>
+            </label>
+          </div>
+          <div class="sidebar-summary" id="sidebar-summary"></div>
+        </div>
+        <div class="file-list" id="file-list" tabindex="0" role="listbox" aria-multiselectable="true"></div>
+        <div class="sidebar-progress" id="sidebar-progress" hidden>
+          <progress class="sidebar-progress-bar" id="sidebar-progress-bar" value="0" max="1"></progress>
+          <span class="sidebar-progress-text" id="sidebar-progress-text">0 / 0</span>
+          <button class="pill-btn" id="btn-cancel-op" type="button">Abbrechen</button>
+        </div>
+      </aside>
+
+      <main class="detail-pane is-empty" id="detail-pane"></main>
+    </div>
+  </div>
+
+  <div class="menu-popover" id="menu-popover" hidden role="menu"></div>
+  <div class="drop-overlay" id="drop-overlay" hidden></div>
+  <div class="toast" id="toast" hidden role="status" aria-live="polite"></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

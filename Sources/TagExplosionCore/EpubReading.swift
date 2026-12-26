@@ -102,14 +102,42 @@ public struct EpubReading: Sendable {
         // EPUB 2 verweist oft auf eine externe XHTML-/NCX-DTD. Für reinen
         // Text ist sie entbehrlich. Keine eigenen Entitäten expandieren.
         guard let source = String(data: bytes, encoding: .utf8) else { throw TagError.cannotOpen(path: path) }
-        // Kommentar- und CDATA-Inhalte bleiben wörtlich. Nur Deklarationen
-        // ohne interne Regeln entfernen, nie eigene Entitäten expandieren.
+        // Verarbeitungsanweisungen (`<?...?>`), Kommentar- und CDATA-Inhalte
+        // bleiben wörtlich. Nur Deklarationen ohne interne Regeln entfernen,
+        // nie eigene Entitäten expandieren.
         var remaining = source[...]
         var result = ""
-        while let marker = remaining.range(of: "<!") {
-            result += replacingEntities(remaining[..<marker.lowerBound])
-            remaining = remaining[marker.lowerBound...]
-            if remaining.hasPrefix("<!--") || remaining.hasPrefix("<![CDATA[") {
+        while true {
+            let piRange = remaining.range(of: "<?")
+            let declRange = remaining.range(of: "<!")
+            let nextIndex: String.Index
+            let isPI: Bool
+            switch (piRange, declRange) {
+            case (nil, nil):
+                result += replacingEntities(remaining)
+                return try XMLTools.document(from: Data(result.utf8), path: path)
+            case (let pi?, nil):
+                nextIndex = pi.lowerBound
+                isPI = true
+            case (nil, let decl?):
+                nextIndex = decl.lowerBound
+                isPI = false
+            case (let pi?, let decl?):
+                if pi.lowerBound < decl.lowerBound {
+                    nextIndex = pi.lowerBound
+                    isPI = true
+                } else {
+                    nextIndex = decl.lowerBound
+                    isPI = false
+                }
+            }
+            result += replacingEntities(remaining[..<nextIndex])
+            remaining = remaining[nextIndex...]
+            if isPI {
+                guard let end = remaining.range(of: "?>") else { throw TagError.cannotOpen(path: path) }
+                result += remaining[..<end.upperBound]
+                remaining = remaining[end.upperBound...]
+            } else if remaining.hasPrefix("<!--") || remaining.hasPrefix("<![CDATA[") {
                 let delimiter = remaining.hasPrefix("<!--") ? "-->" : "]]>"
                 guard let end = remaining.range(of: delimiter) else { throw TagError.cannotOpen(path: path) }
                 result += remaining[..<end.upperBound]
@@ -120,8 +148,6 @@ public struct EpubReading: Sendable {
                 throw TagError.cannotOpen(path: path)
             }
         }
-        result += replacingEntities(remaining)
-        return try XMLTools.document(from: Data(result.utf8), path: path)
     }
 
     private static func replacingEntities(_ source: Substring) -> String {

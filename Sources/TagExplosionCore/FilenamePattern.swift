@@ -106,7 +106,11 @@ public struct FilenamePattern: Sendable, Equatable {
 
     /// Liest ein Muster. `%%` steht für ein wörtliches Prozentzeichen.
     public init(_ text: String) throws {
+        #if os(Windows)
+        guard !text.contains("/"), !text.contains("\\") else { throw ParseError.containsPathSeparator }
+        #else
         guard !text.contains("/") else { throw ParseError.containsPathSeparator }
+        #endif
         var tokens: [Token] = []
         var literal = ""
         var rest = Substring(text)
@@ -200,6 +204,9 @@ public struct FilenamePattern: Sendable, Equatable {
             stem.removeLast()
         }
         stem = stem.trimmingCharacters(in: .whitespaces)
+        #if os(Windows)
+        stem = Self.finalizeWindowsStem(stem, budget: budget)
+        #endif
         return stem.isEmpty ? "" : stem + suffix
     }
 
@@ -236,6 +243,9 @@ public struct FilenamePattern: Sendable, Equatable {
     /// `/` (Pfadtrenner), `:` (Finder zeigt es als `/`, HFS-Trenner),
     /// Steuerzeichen (unsichtbar, brechen Terminals und Skripte).
     static func sanitizeStem(_ raw: String) -> String {
+        #if os(Windows)
+        return sanitizeWindowsStem(raw)
+        #else
         var cleaned = ""
         for scalar in raw.unicodeScalars {
             switch scalar {
@@ -255,6 +265,60 @@ public struct FilenamePattern: Sendable, Equatable {
         cleaned = cleaned.trimmingCharacters(in: .whitespaces)
         // Ein führender Punkt versteckt die Datei im Finder und in `ls`.
         return String(cleaned.drop { $0 == "." || $0.isWhitespace })
+        #endif
+    }
+
+    /// Reservierte Windows-Gerätenamen (groß-/kleinschreibungsunabhängig,
+    /// auch mit nachgestellter Endung wie `CON.mp3`).
+    static let windowsReservedDeviceNames: Set<String> = [
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    ]
+
+    /// Plattformunabhängig testbare Windows-Bereinigung: ersetzt alle unter
+    /// Windows verbotenen Zeichen (`< > : " / \ | ? *`), entfernt führende
+    /// Punkte sowie abschließende Punkte/Leerzeichen und entschärft reservierte
+    /// Gerätenamen (`CON` → `CON_`).
+    static func sanitizeWindowsStem(_ raw: String) -> String {
+        var cleaned = ""
+        for scalar in raw.unicodeScalars {
+            switch scalar {
+            case "/", "\\", ":", "<", ">", "\"", "|", "?", "*":
+                cleaned.unicodeScalars.append("-")
+            case _ where scalar.value < 0x20 || scalar.value == 0x7F:
+                continue
+            default:
+                cleaned.unicodeScalars.append(scalar)
+            }
+        }
+        while cleaned.contains("  ") {
+            cleaned = cleaned.replacingOccurrences(of: "  ", with: " ")
+        }
+        cleaned = cleaned.trimmingCharacters(in: .whitespaces)
+        cleaned = String(cleaned.drop { $0 == "." || $0.isWhitespace })
+        while let last = cleaned.last, last == "." || last == " " {
+            cleaned.removeLast()
+        }
+        return cleaned
+    }
+
+    static func finalizeWindowsStem(_ stem: String, budget: Int) -> String {
+        var result = stem
+        while let last = result.last, last == "." || last == " " {
+            result.removeLast()
+        }
+        guard !result.isEmpty else { return "" }
+        let baseBeforeDot = result.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
+            .first.map(String.init) ?? result
+        if windowsReservedDeviceNames.contains(baseBeforeDot.uppercased()) {
+            var candidate = result + "_"
+            while candidate.utf8.count > budget, candidate.count > 1 {
+                candidate.remove(at: candidate.index(before: candidate.index(before: candidate.endIndex)))
+            }
+            return candidate
+        }
+        return result
     }
 
     // MARK: - Dateiname → Tags

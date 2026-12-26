@@ -47,7 +47,8 @@ enum DocumentFileSignatures {
     }
 
     private static func sniffZip(_ url: URL) -> MediaFileSignature? {
-        guard let archive = try? InspectorZip.open(.file(url)) else { return nil }
+        guard (try? LocalFile.requireReadable(url)) != nil,
+              let archive = try? ZipContainer.open(url: url, accessMode: .read) else { return nil }
         var entries: [String: Entry] = [:]
         var first: Entry?
         for (index, entry) in archive.prefix(InspectorZip.openEntryLimit + 1).enumerated() {

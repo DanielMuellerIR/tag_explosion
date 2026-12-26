@@ -4,6 +4,7 @@
 // Jeder Test hat sein eigenes Journal in einem Temp-Ordner — das Journal des
 // Benutzers bleibt unangetastet.
 import Foundation
+import TagExplosionTestSupport
 import Testing
 @testable import TagExplosionCore
 
@@ -27,6 +28,10 @@ struct BackupHistoryTests {
     private func withBackup(journal: BackupJournal?, _ body: (TrashBackup) throws -> Void) throws {
         #if os(macOS)
         let backup = TrashBackup(journal: journal)
+        #elseif os(Windows)
+        let backupRoot = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: backupRoot) }
+        let backup = TrashBackup(journal: journal, windowsBackupRoot: backupRoot)
         #else
         let trashRoot = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: trashRoot) }
@@ -183,7 +188,11 @@ struct BackupHistoryTests {
             let copy = root.appendingPathComponent("backup.bin")
             let bytes = Data("Version".utf8)
             try bytes.write(to: copy)
-            try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: copy.path)
+            try TestFiles.setReadOnly(copy, true)
+            defer {
+                try? TestFiles.setReadOnly(copy, false)
+                try? TestFiles.setReadOnly(destination, false)
+            }
             let record = try journal.record(original: destination, backup: copy,
                 size: Int64(bytes.count), reason: BackupReason.save)
             let version = BackupVersion(number: 1, entry: record)
@@ -202,8 +211,7 @@ struct BackupHistoryTests {
             // Das Ziel fehlt tatsächlich noch: Wiederherstellen bleibt erlaubt.
             try BackupHistory.restore(version, expecting: absent, backup: TrashBackup())
             #expect(try Data(contentsOf: destination) == bytes)
-            let mode = try FileManager.default.attributesOfItem(atPath: destination.path)[.posixPermissions] as? NSNumber
-            #expect(mode?.intValue == 0o444)
+            #expect(try TestFiles.isReadOnly(destination))
         }
     }
 
@@ -269,13 +277,24 @@ struct BackupHistoryTests {
                 // Stand von vorher (ARTIST=Neu) liegt seinerseits gesichert
                 // im Papierkorb, damit das Undo selbst umkehrbar bleibt.
                 if readOnlyBackup {
-                    try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: version.entry.backupPath)
+                    try TestFiles.setReadOnly(URL(fileURLWithPath: version.entry.backupPath), true)
+                }
+                defer {
+                    if readOnlyBackup {
+                        try? TestFiles.setReadOnly(URL(fileURLWithPath: version.entry.backupPath), false)
+                        try? TestFiles.setReadOnly(url, false)
+                    }
                 }
                 try BackupHistory.restore(version, expecting: FileStamp.current(of: url), backup: backup)
+                #if !os(Windows)
+                // Auf POSIX übernimmt rename(2) den Modus der Sicherung; unter
+                // Windows bewahrt ReplaceFileW absichtlich die Attribute des
+                // bestehenden beschreibbaren Ziels. Der Read-Only-Erhalt bei
+                // Neuanlage wird im Test darüber plattformübergreifend geprüft.
                 if readOnlyBackup {
-                    let mode = try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? NSNumber
-                    #expect(mode?.intValue == 0o444)
+                    #expect(try TestFiles.isReadOnly(url))
                 }
+                #endif
                 #expect(try Data(contentsOf: url) == before)
                 #expect(try BackupJournal.sha256(of: url) == version.entry.sha256)
                 let afterRestore = BackupHistory.versions(of: url, journal: journal)

@@ -14,7 +14,16 @@ private func tool(_ candidates: [String]) -> String? {
     candidates.first { FileManager.default.isExecutableFile(atPath: $0) }
 }
 
-private let ffmpegPath = tool(["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/usr/bin/ffmpeg"])
+private let ffmpegPath: String? = {
+    #if os(Windows)
+    return try? ExternalToolRunner.locateTool(
+        candidates: ExternalToolRunner.windowsToolCandidates("ffmpeg"),
+        name: "ffmpeg"
+    )
+    #else
+    return tool(["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/usr/bin/ffmpeg"])
+    #endif
+}()
 private let kid3Path = tool(["/Applications/kid3.app/Contents/MacOS/kid3-cli",
                              "/opt/homebrew/bin/kid3-cli", "/usr/bin/kid3-cli"])
 
@@ -478,14 +487,18 @@ struct FixedFieldsTests {
         let sidecar = LRC.sidecarURL(for: media)
         let original = "[ar:Interpret]\n[ti:Titel]\n[offset:+500]\n[00:01.00]Alt\n"
         try Data(original.utf8).write(to: sidecar)
+        #if !os(Windows)
         try FileManager.default.setAttributes([.posixPermissions: 0o640], ofItemAtPath: sidecar.path)
+        #endif
         let before = try LRC.load(from: sidecar)
         let replacement = [SyncedLyricLine(milliseconds: 1500, text: "Neu")]
         try LRC.writeSidecar(replacement, for: media, expecting: SidecarState.current(of: sidecar))
         let after = try LRC.load(from: sidecar)
         #expect(after == LRC.Document(lines: replacement, metadata: before.metadata))
+        #if !os(Windows)
         let mode = try FileManager.default.attributesOfItem(atPath: sidecar.path)[.posixPermissions] as? NSNumber
         #expect(mode?.intValue == 0o640)
+        #endif
     }
 
     @Test("Sidecar <name>.lrc neben der Datei: anlegen, lesen, ersetzen, löschen")

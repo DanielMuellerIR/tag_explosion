@@ -5,8 +5,11 @@ import TagExplosionCore
 #if canImport(Darwin)
 import Darwin
 import MachO
-#else
+#elseif canImport(Glibc)
 import Glibc
+#elseif os(Windows)
+import WinSDK
+import ucrt
 #endif
 
 enum CLIRuntime {
@@ -36,6 +39,8 @@ enum CLIRuntime {
         return "macos"
         #elseif os(Linux)
         return "linux"
+        #elseif os(Windows)
+        return "windows"
         #else
         return "unknown"
         #endif
@@ -72,16 +77,24 @@ enum CLIRuntime {
             let raw = String(decoding: buffer.prefix(length).map { UInt8(bitPattern: $0) }, as: UTF8.self)
             return canonicalURL(raw)
         }
+        #elseif os(Windows)
+        if let raw = WindowsPlatform.executablePath() {
+            return URL(fileURLWithPath: raw).standardizedFileURL
+        }
         #endif
         return canonicalURL(CommandLine.arguments[0])
     }
 
     private static func canonicalURL(_ path: String) -> URL {
+        #if os(Windows)
+        return URL(fileURLWithPath: path).standardizedFileURL
+        #else
         if let resolved = realpath(path, nil) {
             defer { free(resolved) }
             return URL(fileURLWithPath: String(cString: resolved))
         }
         return URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath()
+        #endif
     }
 
     /// Ressourcenverzeichnis ausschließlich relativ zur bekannten Paketstruktur,
@@ -97,6 +110,15 @@ enum CLIRuntime {
         if fm.fileExists(atPath: plist.path),
            fm.fileExists(atPath: resources.path, isDirectory: &isDir), isDir.boolValue {
             return resources
+        }
+        return nil
+        #elseif os(Windows)
+        // Windows-Installationslayout (docs/windows/packaging.md):
+        // versions\<version>\tagx.exe liegt direkt neben validators\xrechnung und validators\pdf.
+        let validators = binDir.appendingPathComponent("validators")
+        var isDir: ObjCBool = false
+        if fm.fileExists(atPath: validators.path, isDirectory: &isDir), isDir.boolValue {
+            return validators
         }
         return nil
         #else
@@ -123,20 +145,36 @@ enum CLIRuntime {
 
     static var bundledKoSITValidatorURL: URL? {
         guard let resources = bundledResourcesURL else { return nil }
-        let candidate = resources.appendingPathComponent("XRechnungValidator")
-        var isDir: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: candidate.path, isDirectory: &isDir),
-              isDir.boolValue else { return nil }
-        return candidate
+        #if os(Windows)
+        let names = ["xrechnung", "XRechnungValidator"]
+        #else
+        let names = ["XRechnungValidator"]
+        #endif
+        for name in names {
+            let candidate = resources.appendingPathComponent(name)
+            var isDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: candidate.path, isDirectory: &isDir), isDir.boolValue {
+                return candidate
+            }
+        }
+        return nil
     }
 
     static var bundledPDFValidatorURL: URL? {
         guard let resources = bundledResourcesURL else { return nil }
-        let candidate = resources.appendingPathComponent("PDFValidator")
-        var isDir: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: candidate.path, isDirectory: &isDir),
-              isDir.boolValue else { return nil }
-        return candidate
+        #if os(Windows)
+        let names = ["pdf", "PDFValidator"]
+        #else
+        let names = ["PDFValidator"]
+        #endif
+        for name in names {
+            let candidate = resources.appendingPathComponent(name)
+            var isDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: candidate.path, isDirectory: &isDir), isDir.boolValue {
+                return candidate
+            }
+        }
+        return nil
     }
 
     /// Löst KoSIT- und optional veraPDF-Validatorenbündel nach fester Priorität auf:
@@ -198,10 +236,17 @@ enum CLIRuntime {
             }
             return (kositURL, kositSource, bundledPDF, .bundled)
         }
-        let sibling = kositURL.deletingLastPathComponent().appendingPathComponent("PDFValidator")
-        var siblingIsDir: ObjCBool = false
-        if FileManager.default.fileExists(atPath: sibling.path, isDirectory: &siblingIsDir), siblingIsDir.boolValue {
-            return (kositURL, kositSource, sibling, .sibling)
+        #if os(Windows)
+        let siblingNames = ["pdf", "PDFValidator"]
+        #else
+        let siblingNames = ["PDFValidator"]
+        #endif
+        for siblingName in siblingNames {
+            let sibling = kositURL.deletingLastPathComponent().appendingPathComponent(siblingName)
+            var siblingIsDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: sibling.path, isDirectory: &siblingIsDir), siblingIsDir.boolValue {
+                return (kositURL, kositSource, sibling, .sibling)
+            }
         }
         return (kositURL, kositSource, nil, .unavailable)
     }
@@ -231,6 +276,35 @@ enum CLIRuntime {
     /// Liest begrenztes UTF-8 von stdin. Interaktive Terminals werden sofort
     /// abgelehnt; bei offenen Pipes greift das Limit unmittelbar ab Byte `maxBytes + 1`.
     static func readBoundedStdin(maxBytes: Int = maxStdinBytes) throws -> Data {
+        #if os(Windows)
+        if _isatty(0) != 0 {
+            throw ValidationError("Refusing to read from an interactive terminal; pipe input or pass a file path.")
+        }
+        _ = _setmode(0, _O_BINARY)
+        var collected = Data()
+        var buffer = [UInt8](repeating: 0, count: 64 * 1024)
+        while true {
+            let remainingPlusOne = (maxBytes - collected.count) + 1
+            let requestSize = UInt32(min(buffer.count, remainingPlusOne))
+            let count = buffer.withUnsafeMutableBytes { raw -> Int in
+                while true {
+                    let result = _read(0, raw.baseAddress!, requestSize)
+                    if result < 0 && errno == EINTR { continue }
+                    return Int(result)
+                }
+            }
+            if count < 0 {
+                let reason = String(cString: strerror(errno))
+                throw ValidationError("Failed to read stdin: \(reason)")
+            }
+            if count == 0 { break }
+            if collected.count + count > maxBytes {
+                throw ValidationError("stdin input exceeds maximum allowed size (\(maxBytes) bytes).")
+            }
+            collected.append(contentsOf: buffer.prefix(count))
+        }
+        return collected
+        #else
         if isatty(STDIN_FILENO) != 0 {
             throw ValidationError("Refusing to read from an interactive terminal; pipe input or pass a file path.")
         }
@@ -257,5 +331,6 @@ enum CLIRuntime {
             collected.append(contentsOf: buffer.prefix(count))
         }
         return collected
+        #endif
     }
 }

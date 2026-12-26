@@ -141,24 +141,137 @@ public enum ExifTool {
         try LocalFile.requireReadable(url)
         let executable = try locateExecutable()
         for tag in ["PreviewImage", "JpgFromRaw", "ThumbnailImage"] {
-            let bytes = try ExternalToolRunner.run(executable, ["-b", "-" + tag, ExternalToolRunner.toolArgument(for: url)],
-                                                    processTimeout: 15, outputLimit: 8 * 1024 * 1024)
+            let bytes = try ExifTool.run(executable, ["-b", "-" + tag, ExternalToolRunner.toolArgument(for: url)],
+                                         processTimeout: 15, outputLimit: 8 * 1024 * 1024)
             if Artwork.sniffMimeType(from: bytes) != nil { return bytes }
         }
         return nil
     }
 
-    public static let executableCandidates: [String] = [
-        "exiftool",
-        "/opt/homebrew/bin/exiftool",
-        "/usr/local/bin/exiftool",
-        "/usr/bin/exiftool",
-        // Arch legt Perl-Werkzeuge außerhalb des normalen Desktop-Suchpfads ab.
-        "/usr/bin/vendor_perl/exiftool",
-    ]
+    public static let executableCandidates: [String] = {
+        #if os(Windows)
+        return ExternalToolRunner.windowsToolCandidates("exiftool", extra: [
+            #"C:\Program Files\ExifTool\exiftool.exe"#,
+            #"C:\ProgramData\chocolatey\bin\exiftool.exe"#,
+        ])
+        #else
+        return [
+            "exiftool",
+            "/opt/homebrew/bin/exiftool",
+            "/usr/local/bin/exiftool",
+            "/usr/bin/exiftool",
+            // Arch legt Perl-Werkzeuge außerhalb des normalen Desktop-Suchpfads ab.
+            "/usr/bin/vendor_perl/exiftool",
+        ]
+        #endif
+    }()
 
     public static func locateExecutable() throws -> String {
         try ExternalToolRunner.locateTool(candidates: executableCandidates, name: "exiftool")
+    }
+
+    /// Formatiert ExifTool-Argumente für eine UTF-8-Argumentdatei (`-@`) unter
+    /// Windows: aktiviert `-charset filename=UTF8`, belässt `-config <pfad>`
+    /// unmittelbar vor `-@` auf der Kommandozeile (ExifTool wertet `-config`
+    /// nur beim Start aus und ignoriert leere Argfile-Zeilen) und lagert
+    /// mehrzeilige Tag-Werte über `-TAG<=DATEI` bzw. `-TAG+<=DATEI` aus.
+    static func prepareWindowsInvocation(
+        _ arguments: [String],
+        writeValueFile: (String) throws -> String
+    ) throws -> (cliPrefix: [String], argfileLines: [String]) {
+        var cliPrefix: [String] = []
+        var lines: [String] = ["-charset", "filename=UTF8"]
+        var index = 0
+        while index < arguments.count {
+            let argument = arguments[index]
+            if argument == "-config", index + 1 < arguments.count {
+                cliPrefix.append(argument)
+                cliPrefix.append(arguments[index + 1])
+                index += 2
+                continue
+            }
+            // In Swift ist "\r\n" ein einzelnes Grapheme Cluster und ein
+            // führendes kombinierendes Zeichen nach "=" verschmilzt mit "=".
+            // Deshalb laufen Trennzeichen- und Umbruchprüfung strikt auf
+            // unicodeScalars-Ebene.
+            let scalars = argument.unicodeScalars
+            if scalars.contains(where: { $0 == "\n" || $0 == "\r" }) {
+                guard scalars.first == "-",
+                      let eqScalar = scalars.firstIndex(of: "=") else {
+                    throw TagError.toolFailed(
+                        name: "exiftool",
+                        exitCode: 0,
+                        stderr: "multiline argument without tag assignment cannot be passed safely via exiftool argfile"
+                    )
+                }
+                let prefix = String(scalars[..<eqScalar])
+                let value = String(scalars[scalars.index(after: eqScalar)...])
+                let valuePath = try writeValueFile(value)
+                lines.append("\(prefix)<=\(valuePath)")
+            } else {
+                lines.append(argument)
+            }
+            index += 1
+        }
+        for line in lines {
+            if line.unicodeScalars.contains(where: { $0 == "\n" || $0 == "\r" }) {
+                throw TagError.toolFailed(
+                    name: "exiftool",
+                    exitCode: 0,
+                    stderr: "exiftool argfile line contains unexpected newline"
+                )
+            }
+        }
+        return (cliPrefix, lines)
+    }
+
+    static func prepareWindowsArgfileLines(
+        _ arguments: [String],
+        writeValueFile: (String) throws -> String
+    ) throws -> [String] {
+        try prepareWindowsInvocation(arguments, writeValueFile: writeValueFile).argfileLines
+    }
+
+    /// Ruft `exiftool` plattformsicher auf. Unter Windows übergibt ein
+    /// exklusives UTF-8-Argfile (`-@`) mit `-charset filename=UTF8` sowohl
+    /// Nicht-ASCII-Dateipfade als auch Unicode-Tagwerte verlustfrei an Perl.
+    static func run(
+        _ executable: String,
+        _ arguments: [String],
+        processTimeout: TimeInterval? = nil,
+        outputLimit: Int? = nil,
+        cancellation: ExternalToolRunner.Cancellation? = nil
+    ) throws -> Data {
+        #if os(Windows)
+        let workspace = try WindowsPlatform.createASCIISafeTempDirectory(prefix: "tagx-exiftool")
+        defer { try? FileManager.default.removeItem(at: workspace) }
+        var valueIndex = 0
+        let invocation = try prepareWindowsInvocation(arguments) { value in
+            valueIndex += 1
+            let valueURL = workspace.appendingPathComponent("val-\(valueIndex).txt")
+            try Data(value.utf8).write(to: valueURL, options: .withoutOverwriting)
+            return WindowsPlatform.asciiSafeToolPath(for: valueURL)
+        }
+        let argfileURL = workspace.appendingPathComponent("args.txt")
+        let content = invocation.argfileLines.joined(separator: "\n") + "\n"
+        try Data(content.utf8).write(to: argfileURL, options: .withoutOverwriting)
+        let argfileArg = WindowsPlatform.asciiSafeToolPath(for: argfileURL)
+        return try ExternalToolRunner.run(
+            executable,
+            invocation.cliPrefix + ["-@", argfileArg],
+            processTimeout: processTimeout,
+            outputLimit: outputLimit,
+            cancellation: cancellation
+        )
+        #else
+        return try ExternalToolRunner.run(
+            executable,
+            arguments,
+            processTimeout: processTimeout,
+            outputLimit: outputLimit,
+            cancellation: cancellation
+        )
+        #endif
     }
 
     // MARK: - Lesen
@@ -179,7 +292,7 @@ public enum ExifTool {
         try LocalFile.requireReadable(url)
         let exe = try locateExecutable()
         // -G1 = Untergruppen (IFD0, ExifIFD, XMP-dc …), -s = Tag-Namen statt Beschreibungen
-        let data = try ExternalToolRunner.run(exe, ["-use", "MWG", "-j", "-G1", "-s", ExternalToolRunner.toolArgument(for: url)])
+        let data = try ExifTool.run(exe, ["-use", "MWG", "-j", "-G1", "-s", ExternalToolRunner.toolArgument(for: url)])
         return try parseGroups(data)
     }
 
@@ -269,12 +382,22 @@ public enum ExifTool {
         // Mehrere Eingaben können auf dieselbe Datei zeigen (Verknüpfung +
         // Original). Alle bekommen dasselbe Tag-Wörterbuch.
         var inputsByToolPath: [String: [String]] = [:]
+        #if os(Windows)
+        var inputsByNormalizedPath: [String: [String]] = [:]
+        #endif
         for url in urls {
             try LocalFile.requireReadable(url)
-            inputsByToolPath[ExternalToolRunner.toolArgument(for: url), default: []].append(url.path)
+            let toolPath = ExternalToolRunner.toolArgument(for: url)
+            inputsByToolPath[toolPath, default: []].append(url.path)
+            #if os(Windows)
+            let normalized = WindowsPlatform.nativePath(from: toolPath)
+                .replacingOccurrences(of: "\\", with: "/")
+                .lowercased()
+            inputsByNormalizedPath[normalized, default: []].append(url.path)
+            #endif
         }
         let exe = try locateExecutable()
-        let data = try ExternalToolRunner.run(
+        let data = try ExifTool.run(
             exe, ["-use", "MWG", "-j", "-G1", "-s"] + urls.map { ExternalToolRunner.toolArgument(for: $0) })
         guard let root = try JSONSerialization.jsonObject(with: data) as? [[String: Any]]
         else { return [:] }
@@ -291,7 +414,15 @@ public enum ExifTool {
             // Meldet exiftool wider Erwarten einen unbekannten Pfad, bleibt er
             // als Schlüssel erhalten, statt das Ergebnis stillschweigend zu
             // verlieren.
-            for path in inputsByToolPath[source] ?? [source] {
+            #if os(Windows)
+            let normalizedSource = WindowsPlatform.nativePath(from: source)
+                .replacingOccurrences(of: "\\", with: "/")
+                .lowercased()
+            let mapped = inputsByToolPath[source] ?? inputsByNormalizedPath[normalizedSource] ?? [source]
+            #else
+            let mapped = inputsByToolPath[source] ?? [source]
+            #endif
+            for path in mapped {
                 result[path] = tags
             }
         }
@@ -344,7 +475,7 @@ public enum ExifTool {
                     "-MWG:Creator", "-MWG:Copyright", "-MWG:DateTimeOriginal",
                     "-MWG:Rating", "-GPSLatitude", "-GPSLongitude",
                     ExternalToolRunner.toolArgument(for: url)]
-        let data = try ExternalToolRunner.run(exe, args)
+        let data = try ExifTool.run(exe, args)
         guard let root = try JSONSerialization.jsonObject(with: data) as? [[String: Any]],
               let dict = root.first
         else { return (ImageCoreFields(), []) }
@@ -443,7 +574,7 @@ public enum ExifTool {
     /// geraten.
     public static func writableExtensions() throws -> Set<String> {
         let exe = try locateExecutable()
-        let data = try ExternalToolRunner.run(exe, ["-listwf"])
+        let data = try ExifTool.run(exe, ["-listwf"])
         let text = ExternalToolText.decodeLossyPlainText(data)
         var result: Set<String> = []
         for line in text.split(whereSeparator: \.isNewline) {
@@ -657,7 +788,7 @@ public enum ExifTool {
         // legt exiftool selbst an (eine fehlende .xmp entsteht beim Schreiben).
         // -overwrite_original: kein "_original"-Duplikat; -m: kleinere Warnungen tolerieren
         let mutate: (URL) throws -> Void = { temp in
-            _ = try ExternalToolRunner.run(
+            _ = try ExifTool.run(
                 exe,
                 ["-use", "MWG", "-overwrite_original", "-m"] + args
                     + [ExternalToolRunner.toolArgument(for: temp)])

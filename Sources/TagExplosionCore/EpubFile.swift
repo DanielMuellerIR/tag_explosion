@@ -89,18 +89,25 @@ enum EpubFile {
     }
 
     static func inspectorMetadata(source: InspectorSource) throws -> (EbookCoreFields, String?, InspectorMember?) {
-        let archive = try InspectorZip.open(source)
-        let (document, opfPath) = try loadOpf(in: archive, path: source.displayName, forInspection: true)
-        let version = document.rootElement().flatMap { attribute($0, "version") }
-        let member = coverEntry(in: document, opfPath: opfPath, archive: archive)
-            .flatMap { entry in
-                InspectorZip.safePath(entry.path) ? ZipContainer.inspectorImageMember(entry, source: source, id: "cover") : nil
-            }
-        return (coreFields(in: document), version, member)
+        try InspectorZip.withArchive(source) { archive in
+            let (document, opfPath) = try loadOpf(in: archive, path: source.displayName, forInspection: true)
+            let version = document.rootElement().flatMap { attribute($0, "version") }
+            let member = coverEntry(in: document, opfPath: opfPath, archive: archive)
+                .flatMap { entry in
+                    InspectorZip.safePath(entry.path) ? ZipContainer.inspectorImageMember(entry, source: source, id: "cover") : nil
+                }
+            return (coreFields(in: document), version, member)
+        }
+    }
+
+    private enum CoverDeclaration {
+        case none
+        case href(String)
+        case broken
     }
 
     private static func coverEntry(in document: XMLDocument, opfPath: String, archive: Archive) -> Entry? {
-        guard let href = coverHref(in: document),
+        guard case .href(let href) = coverDeclaration(in: document),
               let path = resolve(href, from: opfPath), let entry = archive[path], entry.type == .file else {
             return nil
         }
@@ -109,10 +116,22 @@ enum EpubFile {
 
     private static func cover(in document: XMLDocument, opfPath: String,
                               archive: Archive) throws -> Artwork? {
-        guard let entry = coverEntry(in: document, opfPath: opfPath, archive: archive) else { return nil }
-        let data = try ZipContainer.data(of: entry, in: archive, maximumSize: ZipContainer.artworkSizeLimit)
-        let mime = Artwork.sniffMimeType(from: data) ?? ""
-        return Artwork(data: data, mimeType: mime, pictureType: "Front Cover")
+        switch coverDeclaration(in: document) {
+        case .none:
+            return nil
+        case .broken:
+            // Deklariertes, aber kaputtes Cover niemals still als "kein Cover" melden:
+            // Sonst erzeugt ein Tag-Archiv-Export einen Löschauftrag (`artworks: []`).
+            throw TagError.cannotOpen(path: archive.url.path)
+        case .href(let href):
+            guard let path = resolve(href, from: opfPath),
+                  let entry = archive[path], entry.type == .file else {
+                throw TagError.cannotOpen(path: archive.url.path)
+            }
+            let data = try ZipContainer.data(of: entry, in: archive, maximumSize: ZipContainer.artworkSizeLimit)
+            let mime = Artwork.sniffMimeType(from: data) ?? ""
+            return Artwork(data: data, mimeType: mime, pictureType: "Front Cover")
+        }
     }
 
     // MARK: - Schreiben
@@ -288,10 +307,15 @@ enum EpubFile {
     /// Vollkopie (doppelter Platzbedarf auf Datenträgern ohne Klonen), und ein
     /// Platzmangel nennte den versteckten Temp-Pfad statt der gewählten Datei.
     /// Für Einzelaufrufe bleiben die atomaren Wege oben zuständig.
-    static func mutateContents(url: URL, fields: EbookCoreFields,
-                               original: EbookCoreFields,
-                               coverUpdate: EbookCoverUpdate) throws {
-        let (document, opfPath, archive) = try loadOpf(url: url, accessMode: .update)
+    private static func prepareReplacements(
+        in document: XMLDocument,
+        opfPath: String,
+        archive: Archive,
+        url: URL,
+        fields: EbookCoreFields,
+        original: EbookCoreFields,
+        coverUpdate: EbookCoverUpdate
+    ) throws -> [String: Data] {
         var replacements: [String: Data] = [:]
         var opfChanged = fields != original
         if fields != original {
@@ -299,9 +323,10 @@ enum EpubFile {
         }
         switch coverUpdate {
         case .unchanged:
-            guard fields != original else { return }
+            guard fields != original else { return [:] }
         case .set(let data):
-            let (path, coverDeclarationChanged) = try updateCover(in: document, opfPath: opfPath, archive: archive, url: url, data: data)
+            let (path, coverDeclarationChanged) = try updateCover(
+                in: document, opfPath: opfPath, archive: archive, url: url, data: data)
             guard path != opfPath, path != "mimetype", path != "META-INF/container.xml" else {
                 throw TagError.saveFailed(path: url.path)
             }
@@ -312,6 +337,30 @@ enum EpubFile {
             opfChanged = true
         }
         if opfChanged { replacements[opfPath] = document.xmlData(options: .nodePrettyPrint) }
+        return replacements
+    }
+
+    static func mutateContents(url: URL, fields: EbookCoreFields,
+                               original: EbookCoreFields,
+                               coverUpdate: EbookCoverUpdate) throws {
+        #if os(Windows)
+        // ZIPFoundation.Archive.remove ersetzt das Archiv bei offenem FILE*-Handle,
+        // was unter Windows an Dateisperren scheitert. Stattdessen erst lesen,
+        // Handle schließen und sauber über ZipContainer.rewrite neu aufbauen.
+        let replacements: [String: Data] = try {
+            let (document, opfPath, archive) = try loadOpf(url: url, accessMode: .read)
+            return try prepareReplacements(
+                in: document, opfPath: opfPath, archive: archive, url: url,
+                fields: fields, original: original, coverUpdate: coverUpdate)
+        }()
+        guard !replacements.isEmpty else { return }
+        try ZipContainer.rewrite(url: url, replacing: replacements)
+        #else
+        let (document, opfPath, archive) = try loadOpf(url: url, accessMode: .update)
+        let replacements = try prepareReplacements(
+            in: document, opfPath: opfPath, archive: archive, url: url,
+            fields: fields, original: original, coverUpdate: coverUpdate)
+        guard !replacements.isEmpty else { return }
         // ZIPFoundation kopiert bei remove die unveränderten komprimierten
         // Einträge. Ein kompletter Neuaufbau würde alle Buchinhalte erneut
         // komprimieren und war im Vergleich deutlich langsamer. Alle Feld-
@@ -319,6 +368,7 @@ enum EpubFile {
         for path in replacements.keys.sorted() {
             try replaceEntry(path: path, data: replacements[path]!, in: archive)
         }
+        #endif
     }
 
     // MARK: - Container/OPF
@@ -390,7 +440,12 @@ enum EpubFile {
         guard String(decoding: mimetype, as: UTF8.self) == "application/epub+zip" else {
             throw TagError.cannotOpen(path: archive.url.path)
         }
-        if let href = coverHref(in: document) {
+        switch coverDeclaration(in: document) {
+        case .none:
+            break
+        case .broken:
+            throw TagError.cannotOpen(path: archive.url.path)
+        case .href(let href):
             guard let path = resolve(href, from: opfPath), archive[path] != nil else {
                 throw TagError.cannotOpen(path: archive.url.path)
             }
@@ -415,22 +470,33 @@ enum EpubFile {
         }
     }
 
-    /// Cover-href aus dem Manifest: EPUB 3 `properties="cover-image"`,
-    /// sonst EPUB 2 `<meta name="cover" content="<item-id>">`.
-    private static func coverHref(in document: XMLDocument) -> String? {
+    /// Cover-Deklaration aus dem Manifest: EPUB 3 `properties="cover-image"`,
+    /// sonst EPUB 2 `<meta name="cover" content="<item-id>">`. Unterscheidet
+    /// fehlende Deklaration (`.none`) von einer fehlerhaften Deklaration (`.broken`).
+    private static func coverDeclaration(in document: XMLDocument) -> CoverDeclaration {
         let items = manifestItems(in: document)
         if let item = items.first(where: {
             (attribute($0, "properties") ?? "").split(separator: " ").contains("cover-image")
         }) {
-            return attribute(item, "href")
+            guard let href = attribute(item, "href"), !href.isEmpty else { return .broken }
+            return .href(href)
         }
         guard let root = document.rootElement(),
               let metadata = firstElement(named: "metadata", in: root),
               let meta = elements(named: "meta", in: metadata)
-                  .first(where: { attribute($0, "name") == "cover" }),
-              let coverId = attribute(meta, "content") else { return nil }
-        return items.first(where: { attribute($0, "id") == coverId })
-            .flatMap { attribute($0, "href") }
+                  .first(where: { attribute($0, "name") == "cover" }) else { return .none }
+        guard let coverId = attribute(meta, "content"), !coverId.isEmpty,
+              let item = items.first(where: { attribute($0, "id") == coverId }),
+              let href = attribute(item, "href"), !href.isEmpty else {
+            return .broken
+        }
+        return .href(href)
+    }
+
+    /// Cover-href aus dem Manifest (nur auflösbare Href-Werte).
+    private static func coverHref(in document: XMLDocument) -> String? {
+        if case .href(let href) = coverDeclaration(in: document) { return href }
+        return nil
     }
 
     private static func manifestItems(in document: XMLDocument) -> [XMLElement] {
@@ -440,10 +506,23 @@ enum EpubFile {
     }
 
     /// Relative EPUB-Verweise dürfen das Archiv auch nach der URL-Dekodierung nicht verlassen.
+    /// URL-Schemata (`http:`, `file:`, …) und Laufwerkspräfixe (`C:`) werden abgewiesen,
+    /// während Prozent-kodierte Doppelpunkte in späteren Pfadsegmenten (z. B. `Images/cover%3Afront.jpg`)
+    /// gültig bleiben. `InspectorZip.safePath` sperrt zusätzlich Doppelpunkte im ersten Archivsegment.
     static func resolve(_ href: String, from base: String) -> String? {
-        let path = href.prefix { $0 != "#" && $0 != "?" }
-        guard !path.isEmpty, let decoded = String(path).removingPercentEncoding,
-              !decoded.hasPrefix("/"), !decoded.contains(":"), decoded.utf8.count <= 1024 else { return nil }
+        let rawPath = href.prefix { $0 != "#" && $0 != "?" }
+        guard !rawPath.isEmpty else { return nil }
+        // Schema vor dem ersten "/" im un-dekodierten href ablehnen (z. B. "http:...", "data:...").
+        let rawFirstSegment = rawPath.prefix { $0 != "/" }
+        guard !rawFirstSegment.contains(":") else { return nil }
+        guard let decoded = String(rawPath).removingPercentEncoding,
+              !decoded.hasPrefix("/"), !decoded.contains("\\"),
+              decoded.utf8.count <= 1024 else { return nil }
+        // Schema- oder Laufwerkspräfix im ersten Pfadsegment nach Dekodierung
+        // (z. B. "file%3Abild", "C%3A/...") ablehnen; kodierte Doppelpunkte in
+        // späteren Pfadsegmenten (z. B. "Images/cover%3Afront.jpg") bleiben erlaubt.
+        let decodedFirstSegment = decoded.prefix { $0 != "/" }
+        guard !decodedFirstSegment.contains(":") else { return nil }
         var parts = Array(base.split(separator: "/").dropLast())
         for part in decoded.split(separator: "/") where part != "." {
             if part == ".." {

@@ -26,6 +26,33 @@ struct PreviewDecoderTests {
         #expect(tracks[3].endTime(relativeTo: 1) == 3)
     }
 
+    @Test("Ein veraltetes DURATION-Tag verkürzt die Wiedergabe ohne Paketbestätigung nicht")
+    func metadataDurationRequiresPacketConfirmation() {
+        // Veraltetes kurzes Tag, aber Pakete nach Tag-Ende -> Containerdauer bleibt maßgeblich.
+        #expect(PreviewDecoder.resolveTrackDuration(
+            containerDuration: 10, streamEnd: nil, tagEnd: 2,
+            hasPacketAfterTagEnd: true, scanCompletedToEnd: true
+        ) == 10)
+        // Unklarer/abgebrochener Scan -> Containerdauer bleibt maßgeblich.
+        #expect(PreviewDecoder.resolveTrackDuration(
+            containerDuration: 10, streamEnd: nil, tagEnd: 2,
+            hasPacketAfterTagEnd: false, scanCompletedToEnd: false
+        ) == 10)
+        // Vollständig bis Containerende ohne spätere Pakete bestätigt -> tatsächlich kürzere Spur.
+        #expect(PreviewDecoder.resolveTrackDuration(
+            containerDuration: 10, streamEnd: nil, tagEnd: 2,
+            hasPacketAfterTagEnd: false, scanCompletedToEnd: true
+        ) == 2)
+        // Verlässliche Stream-Dauer aus Containerfeldern gilt direkt.
+        #expect(PreviewDecoder.resolveTrackDuration(
+            containerDuration: 10, streamEnd: 4, tagEnd: 2,
+            hasPacketAfterTagEnd: nil, scanCompletedToEnd: false
+        ) == 4)
+        // Paketzeitstempel-Parser zieht origin korrekt ab.
+        let csv = Data("1.500,1.500\n4.250,N/A\nN/A,6.000\n".utf8)
+        #expect(PreviewDecoder.parsePacketTimestamps(csv, origin: 1.0) == [0.5, 3.25, 5.0])
+    }
+
     @Test("Nur vollständige lokale Installationen im selben Verzeichnis verwenden")
     func installedTools() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

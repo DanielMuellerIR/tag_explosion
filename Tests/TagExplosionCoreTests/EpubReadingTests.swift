@@ -6,7 +6,8 @@ struct EpubReadingTests {
     @Test("Kapitel und Cover dürfen die Archivwurzel nicht verlassen")
     func archivePaths() {
         #expect(EpubFile.resolve("../Bild%201.jpg?x#y", from: "OPS/book.opf") == "Bild 1.jpg")
-        for path in ["../../bild", "%2e%2e/../bild", "/bild", "file%3Abild", "a%5Cb", "a%00b", "bad%"] {
+        #expect(EpubFile.resolve("Images/cover%3Afront.jpg", from: "OPS/book.opf") == "OPS/Images/cover:front.jpg")
+        for path in ["../../bild", "%2e%2e/../bild", "/bild", "file%3Abild", "C%3A/bild.jpg", "http://example.org/a.jpg", "a%5Cb", "a%00b", "bad%"] {
             #expect(EpubFile.resolve(path, from: "OPS/book.opf") == nil)
         }
     }
@@ -27,6 +28,20 @@ struct EpubReadingTests {
         try ZipContainer.rewrite(url: url, replacing: ["OEBPS/text.xhtml": Data(withRules.utf8)])
         let unsafe = try EpubReading.open(url, expecting: #require(FileStamp.current(of: url)))
         #expect(try unsafe.pages().isEmpty)
+    }
+
+    @Test("Gültige XML-Verarbeitungsanweisungen mit <! im Inhalt werden unverändert gelesen")
+    func processingInstructionContainingDeclarationPrefix() throws {
+        let url = try Fixtures.workingCopy("book2.epub")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let text = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <?probe <!example ?>
+            <html xmlns="http://www.w3.org/1999/xhtml"><body><p>Kapitel nach PI &copy;</p></body></html>
+            """
+        try ZipContainer.rewrite(url: url, replacing: ["OEBPS/text.xhtml": Data(text.utf8)])
+        let book = try EpubReading.open(url, expecting: #require(FileStamp.current(of: url)))
+        #expect(try book.pages() == ["Kapitel nach PI ©"])
     }
 
     @Test("EPUB 2 und 3 lösen Kapitelziele relativ zur Navigation auf", arguments: [false, true])

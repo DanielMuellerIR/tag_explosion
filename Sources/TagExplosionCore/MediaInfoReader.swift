@@ -50,12 +50,22 @@ public enum MediaInfoReader {
     }
 
     /// Kandidaten-Pfade für das mediainfo-Binary (PATH zuerst, dann übliche Orte).
-    public static let executableCandidates: [String] = [
-        "mediainfo",
-        "/opt/homebrew/bin/mediainfo",
-        "/usr/local/bin/mediainfo",
-        "/usr/bin/mediainfo",
-    ]
+    public static let executableCandidates: [String] = {
+        #if os(Windows)
+        return ExternalToolRunner.windowsToolCandidates("mediainfo", extra: [
+            "MediaInfo.exe",
+            #"C:\Program Files\MediaInfo\MediaInfo.exe"#,
+            #"C:\Program Files (x86)\MediaInfo\MediaInfo.exe"#,
+        ])
+        #else
+        return [
+            "mediainfo",
+            "/opt/homebrew/bin/mediainfo",
+            "/usr/local/bin/mediainfo",
+            "/usr/bin/mediainfo",
+        ]
+        #endif
+    }()
 
     public static let executablePathDefaultsKey = "mediaInfoExecutablePath"
     public static let executablePathEnvironmentKey = "TAGX_MEDIAINFO"
@@ -86,18 +96,55 @@ public enum MediaInfoReader {
         try resolveExecutable(configuredPath: configuredPath).path
     }
 
+    /// Die Windows-GUI und die CLI heißen beide MediaInfo.exe. Die GUI wartet
+    /// auf Eingaben und würde die Inspektion bis zur Zeitgrenze blockieren.
+    private static func acceptsTool(_ path: String) -> Bool {
+        #if os(Windows)
+        guard let header = try? LocalFile.prefix(of: URL(fileURLWithPath: path), limit: 65536) else { return false }
+        return isWindowsConsoleExecutable(header)
+        #else
+        return true
+        #endif
+    }
+
+    static func isWindowsConsoleExecutable(_ header: Data) -> Bool {
+        guard header.count >= 64, header.starts(with: [0x4d, 0x5a]) else { return false }
+        // e_lfanew im DOS-Header, danach PE-Signatur, COFF-Header und
+        // Optional Header. Subsystem steht bei PE32 und PE32+ an Offset 68.
+        return header.withUnsafeBytes { bytes in
+            let pe = Int(UInt32(littleEndian: bytes.loadUnaligned(fromByteOffset: 60, as: UInt32.self)))
+            guard pe >= 64, pe <= bytes.count - 94 else { return false }
+            func word(_ offset: Int) -> UInt16 {
+                UInt16(littleEndian: bytes.loadUnaligned(fromByteOffset: pe + offset, as: UInt16.self))
+            }
+            return word(0) == 0x4550 && word(2) == 0 && word(20) >= 70
+                && (word(24) == 0x10b || word(24) == 0x20b) && word(92) == 3
+        }
+    }
+
     /// Liefert Pfad und Herkunft der aktiven MediaInfo-Auflösung.
     public static func resolveExecutable(
         configuredPath: String = effectiveConfiguredExecutablePath,
         environmentPath: String? = environmentExecutablePath
     ) throws -> (path: String, source: ExecutableSource) {
         guard !configuredPath.isEmpty else {
-            let found = try ExternalToolRunner.locateTool(candidates: executableCandidates, name: "mediainfo")
+            let found = try ExternalToolRunner.locateTool(candidates: executableCandidates, name: "mediainfo", accepting: acceptsTool)
             return (found, .auto)
         }
-        guard configuredPath.hasPrefix("/"), !configuredPath.utf8.contains(0),
+        let isAbsoluteConfigured: Bool = {
+            #if os(Windows)
+            let chars = Array(configuredPath)
+            if chars.count >= 3, chars[0].isLetter, chars[1] == ":", (chars[2] == "\\" || chars[2] == "/") {
+                return true
+            }
+            return configuredPath.hasPrefix("\\\\")
+            #else
+            return configuredPath.hasPrefix("/")
+            #endif
+        }()
+        guard isAbsoluteConfigured, !configuredPath.utf8.contains(0),
               (try? LocalFile.requireReadable(URL(fileURLWithPath: configuredPath))) != nil,
-              FileManager.default.isExecutableFile(atPath: configuredPath) else {
+              FileManager.default.isExecutableFile(atPath: configuredPath), acceptsTool(configuredPath) else {
             throw TagError.toolNotFound(name: "MediaInfo (\(configuredPath))")
         }
         let source: ExecutableSource = (environmentPath == configuredPath) ? .environment : .configured

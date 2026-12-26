@@ -1,7 +1,7 @@
 import Foundation
 #if canImport(Darwin)
 import Darwin
-#else
+#elseif canImport(Glibc)
 import Glibc
 #endif
 
@@ -13,9 +13,14 @@ extension TagArchiveIO {
         var entries: [TagArchive.Entry] = []
         for url in files {
             guard let format = try MediaFormats.detect(url), format.allowsArchiving else { continue }
+            guard let archivePath = tryRelativePath(of: url, to: baseDirectory) else {
+                throw TagArchiveError.inconsistentEntry(
+                    path: url.path,
+                    detail: "target file lies on a different drive or network share than the archive directory"
+                )
+            }
             let kind = format.kind
-            var entry = TagArchive.Entry(
-                path: relativePath(of: url, to: baseDirectory), kind: kind)
+            var entry = TagArchive.Entry(path: archivePath, kind: kind)
             switch kind {
             case .audio:
                 let data = try FileSnapshot.capture(at: url) {
@@ -115,11 +120,15 @@ extension TagArchiveIO {
         formatter.dateFormat = "yyyy-MM-dd'T'HHmmss"
         let stamp = formatter.string(from: Date())
 
+        #if os(Windows)
+        return try writeBackups(files: files, stamp: stamp, linkFile: nil)
+        #else
         return try writeBackups(files: files, stamp: stamp, linkFile: { link($0, $1) })
+        #endif
     }
 
     static func writeBackups(files: [URL], stamp: String,
-                             linkFile: (String, String) -> Int32) throws -> [URL] {
+                             linkFile: ((String, String) -> Int32)?) throws -> [URL] {
         var written: [URL] = []
         for (folder, urls) in Dictionary(grouping: files, by: { $0.deletingLastPathComponent() }) {
             let target = try writeBackup(files: urls, in: folder, stamp: stamp,
@@ -133,7 +142,7 @@ extension TagArchiveIO {
     /// bleibt exklusiv und erkennt auch nachträgliche Kollisionen.
     private static func writeBackup(files: [URL], in folder: URL,
                                     stamp: String,
-                                    linkFile: (String, String) -> Int32) throws -> URL {
+                                    linkFile: ((String, String) -> Int32)?) throws -> URL {
         for counter in 1...1000 {
             let candidate = backupURL(in: folder, stamp: stamp, counter: counter)
             if FileStamp.current(of: candidate) != nil

@@ -21,14 +21,18 @@ public struct PreviewDecoder: Sendable {
         let start_time: String?
         let duration: String?
 
-        // ffprobe meldet bei Matroska oft nur das absolute Spurende als
-        // DURATION-Tag (HH:MM:SS.s), bei anderen Formaten Start und Länge.
-        func endTime(relativeTo origin: Double) -> Double? {
-            if let length = PreviewDecoder.timestamp(duration), length > 0 {
-                let start = PreviewDecoder.timestamp(start_time) ?? origin
-                let end = start + length - origin
-                if end.isFinite, end > 0 { return end }
-            }
+        // Verlässliches Spurende aus den Container-/Stream-Feldern (`duration`).
+        func streamEndTime(relativeTo origin: Double) -> Double? {
+            guard let length = PreviewDecoder.timestamp(duration), length > 0 else { return nil }
+            let start = PreviewDecoder.timestamp(start_time) ?? origin
+            let end = start + length - origin
+            return end.isFinite && end > 0 ? end : nil
+        }
+
+        // Frei änderbares Metadaten-Tag (`DURATION`, HH:MM:SS.s, oft in Matroska).
+        // Allein ist dieser Wert nicht verbindlich und muss bei Verkürzung gegen
+        // echte Paketzeitstempel bestätigt werden.
+        func metadataTagEndTime(relativeTo origin: Double) -> Double? {
             guard let tag = tags?.first(where: { $0.key.lowercased() == "duration" })?.value else { return nil }
             let parts = tag.split(separator: ":", omittingEmptySubsequences: false)
             guard parts.count == 3, let h = Int(parts[0]), h >= 0,
@@ -36,6 +40,12 @@ public struct PreviewDecoder: Sendable {
                   let s = Double(parts[2]), s >= 0, s < 60 else { return nil }
             let end = Double(h) * 3600 + Double(m) * 60 + s - origin
             return end.isFinite && end > 0 ? end : nil
+        }
+
+        // ffprobe meldet bei Matroska oft nur das absolute Spurende als
+        // DURATION-Tag (HH:MM:SS.s), bei anderen Formaten Start und Länge.
+        func endTime(relativeTo origin: Double) -> Double? {
+            streamEndTime(relativeTo: origin) ?? metadataTagEndTime(relativeTo: origin)
         }
     }
 
@@ -54,9 +64,118 @@ public struct PreviewDecoder: Sendable {
     private let input: [String]
     private let origin: Double
     public let duration: Double
+    private let confirmedTrackDurations: [Int: Double]
 
     public func duration(of track: Track) -> Double {
-        min(duration, track.endTime(relativeTo: origin) ?? duration)
+        if let confirmed = confirmedTrackDurations[track.index] {
+            return confirmed
+        }
+        return Self.resolveTrackDuration(
+            containerDuration: duration,
+            streamEnd: track.streamEndTime(relativeTo: origin),
+            tagEnd: track.metadataTagEndTime(relativeTo: origin),
+            hasPacketAfterTagEnd: nil,
+            scanCompletedToEnd: false
+        )
+    }
+
+    /// Entscheidet konservativ über das verbindliche Spurende:
+    /// - `streamEnd` aus Containerfeldern ist verbindlich.
+    /// - Ein nur aus dem `DURATION`-Tag abgeleitetes kürzeres Ende gilt nur,
+    ///   wenn ein vollständiger, begrenzter Paket-Check bis zum Containerende
+    ///   keine späteren Pakete fand. Bei Zweifel bleibt `containerDuration` maßgeblich.
+    static func resolveTrackDuration(
+        containerDuration: Double,
+        streamEnd: Double?,
+        tagEnd: Double?,
+        hasPacketAfterTagEnd: Bool?,
+        scanCompletedToEnd: Bool
+    ) -> Double {
+        if let streamEnd, streamEnd.isFinite, streamEnd > 0 {
+            return min(containerDuration, streamEnd)
+        }
+        guard let tagEnd, tagEnd.isFinite, tagEnd > 0, tagEnd < containerDuration else {
+            return containerDuration
+        }
+        if hasPacketAfterTagEnd == false, scanCompletedToEnd {
+            return tagEnd
+        }
+        return containerDuration
+    }
+
+    private static let maxPacketConfirmationSpan: Double = 30
+    private static let packetConfirmationOutputLimit: Int = 256 << 10
+
+    /// Bestätigt bei fehlender `stream.duration`, ob ein kürzeres `DURATION`-Tag
+    /// tatsächlich das Spurende beschreibt oder durch spätere Medienpakete
+    /// widerlegt wird. Bei Fehlern oder zu großem Restintervall bleibt die
+    /// Containerdauer unverändert (kein vorzeitiges Abschneiden).
+    private static func confirmMetadataTrackDuration(
+        ffprobe: String,
+        input: [String],
+        url: URL,
+        stamp: FileStamp,
+        track: Track,
+        origin: Double,
+        containerDuration: Double
+    ) async -> Double {
+        let streamEnd = track.streamEndTime(relativeTo: origin)
+        let tagEnd = track.metadataTagEndTime(relativeTo: origin)
+        guard streamEnd == nil, let tagEnd, tagEnd > 0, tagEnd < containerDuration - 0.25 else {
+            return resolveTrackDuration(
+                containerDuration: containerDuration,
+                streamEnd: streamEnd,
+                tagEnd: tagEnd,
+                hasPacketAfterTagEnd: nil,
+                scanCompletedToEnd: false
+            )
+        }
+        let remaining = containerDuration - tagEnd
+        guard remaining <= maxPacketConfirmationSpan else {
+            // Großes Restintervall nicht blind abschneiden und nicht voll scannen.
+            return containerDuration
+        }
+        let seekStart = max(0, origin + tagEnd - 0.5)
+        let interval = String(format: "%.3f%%+%.3f", seekStart, remaining + 2.0)
+        do {
+            let output = try await run(
+                ffprobe,
+                [
+                    "-select_streams", String(track.index),
+                    "-read_intervals", interval,
+                    "-show_entries", "packet=pts_time,dts_time",
+                    "-of", "csv=p=0"
+                ] + input,
+                url: url,
+                stamp: stamp,
+                limit: packetConfirmationOutputLimit
+            )
+            let hasLaterPacket = parsePacketTimestamps(output, origin: origin)
+                .contains { $0 >= tagEnd + 0.05 }
+            return resolveTrackDuration(
+                containerDuration: containerDuration,
+                streamEnd: nil,
+                tagEnd: tagEnd,
+                hasPacketAfterTagEnd: hasLaterPacket,
+                scanCompletedToEnd: true
+            )
+        } catch {
+            return containerDuration
+        }
+    }
+
+    static func parsePacketTimestamps(_ data: Data, origin: Double) -> [Double] {
+        String(decoding: data, as: UTF8.self)
+            .split(whereSeparator: \.isNewline)
+            .compactMap { line -> Double? in
+                for field in line.split(separator: ",") {
+                    let trimmed = field.trimmingCharacters(in: .whitespaces)
+                    if let seconds = timestamp(trimmed) {
+                        return seconds - origin
+                    }
+                }
+                return nil
+            }
     }
 
     public let video: Track?
@@ -105,8 +224,24 @@ public struct PreviewDecoder: Sendable {
         }
         guard let time = timestamp(probe.format.duration), time > 0, time <= 604800,
               video != nil || !audio.isEmpty, probe.streams.count <= 256 else { throw CocoaError(.fileReadCorruptFile) }
+        let origin = timestamp(probe.format.start_time) ?? 0
+        var confirmedDurations: [Int: Double] = [:]
+        let playableTracks = (video.map { [$0] } ?? []) + audio
+        for track in playableTracks where track.streamEndTime(relativeTo: origin) == nil
+            && (track.metadataTagEndTime(relativeTo: origin) ?? time) < time - 0.25 {
+            confirmedDurations[track.index] = await confirmMetadataTrackDuration(
+                ffprobe: dir + "/ffprobe",
+                input: input,
+                url: url,
+                stamp: stamp,
+                track: track,
+                origin: origin,
+                containerDuration: time
+            )
+        }
         return Self(executable: dir + "/ffmpeg", url: url, stamp: stamp, input: input,
-                    origin: timestamp(probe.format.start_time) ?? 0, duration: time,
+                    origin: origin, duration: time,
+                    confirmedTrackDurations: confirmedDurations,
                     video: video, audio: audio, subtitles: subtitles)
     }
 

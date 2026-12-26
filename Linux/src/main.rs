@@ -56,14 +56,16 @@ async fn media(
         }
         if let Some(account) = authorization["account"].as_str() {
             let account = account.to_string();
-            let credentials = tauri::async_runtime::spawn_blocking(move || -> Result<Value, String> {
-                let value = match keyring::Entry::new("io.github.danielmuellerir.tagexplosion.online-lookup", &account)
-                    .map_err(|_| text("Schlüsselbund ist nicht verfügbar", "Keyring is unavailable"))?.get_password() {
-                    Ok(value) => Some(value), Err(keyring::Error::NoEntry) => None,
-                    Err(_) => return Err(text("Der Schlüsselbund ist nicht verfügbar oder gesperrt", "The keyring is unavailable or locked").into()),
-                };
-                Ok(json!({if account == "discogs-token" { "discogsToken" } else { "acoustIDKey" }: value}))
-            }).await.map_err(|_| text("Schlüsselbund-Auftrag unterbrochen", "Keyring operation was interrupted"))??;
+            let credentials = tauri::async_runtime::spawn_blocking(move || {
+                tag_explosion_desktop_core::credentials::load_credential_payload(&account)
+            })
+            .await
+            .map_err(|_| {
+                text(
+                    "Schlüsselbund-Auftrag unterbrochen",
+                    "Keyring operation was interrupted",
+                )
+            })??;
             params
                 .as_object_mut()
                 .ok_or(text("Ungültige Parameter", "Invalid parameters"))?
@@ -121,14 +123,16 @@ async fn choose(
 
 #[tauri::command]
 async fn save_credential(account: String, value: String) -> Result<(), String> {
-    if !["discogs-token", "acoustid-client-key"].contains(&account.as_str()) {
-        return Err(text("Unbekannter Dienst", "Unknown service").into());
-    }
     tauri::async_runtime::spawn_blocking(move || {
-        let entry = keyring::Entry::new("io.github.danielmuellerir.tagexplosion.online-lookup", &account).map_err(|_| text("Schlüsselbund nicht verfügbar", "Keyring is unavailable"))?;
-        let result = if value.is_empty() { entry.delete_credential() } else { entry.set_password(&value) };
-        match result { Ok(()) | Err(keyring::Error::NoEntry) => Ok(()), Err(_) => Err(text("Schlüsselbund ist gesperrt oder nicht verfügbar. Zugangsdaten wurden nicht gespeichert.", "The keyring is locked or unavailable. The credentials were not saved.").into()) }
-    }).await.map_err(|_| text("Schlüsselbund-Auftrag unterbrochen", "Keyring operation was interrupted"))?
+        tag_explosion_desktop_core::credentials::save_credential(&account, &value)
+    })
+    .await
+    .map_err(|_| {
+        text(
+            "Schlüsselbund-Auftrag unterbrochen",
+            "Keyring operation was interrupted",
+        )
+    })?
 }
 
 #[tauri::command]

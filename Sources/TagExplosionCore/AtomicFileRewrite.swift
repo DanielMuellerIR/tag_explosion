@@ -3,8 +3,10 @@
 import Foundation
 #if canImport(Darwin)
 import Darwin
-#else
+#elseif canImport(Glibc)
 import Glibc
+#elseif os(Windows)
+import ucrt
 #endif
 
 enum AtomicFileRewrite {
@@ -49,7 +51,12 @@ enum AtomicFileRewrite {
         try withWriteError(at: url) {
             try fileManager.copyItem(at: destination, to: temp)
         }
-        defer { try? fileManager.removeItem(at: temp) }
+        var preserveTempForRecovery = false
+        defer {
+            if !preserveTempForRecovery {
+                try? fileManager.removeItem(at: temp)
+            }
+        }
 
         try withWriteError(at: url) {
             try mutate(temp)
@@ -68,11 +75,32 @@ enum AtomicFileRewrite {
         try requireWritable(destination, reportedAt: url)
         try FileStamp.requireUnchanged(stamp, at: destination)
 
+        #if os(Windows)
+        do {
+            try WindowsPlatform.replaceFile(
+                source: temp,
+                destination: destination,
+                reportedAt: url,
+                allowMissingDestination: false,
+                preserveSourceOnPartialFailure: true,
+                beforeRetry: {
+                    try requireWritable(destination, reportedAt: url)
+                    try FileStamp.requireUnchanged(stamp, at: destination)
+                }
+            )
+        } catch let failure as WindowsPlatform.ReplaceFailure {
+            if failure.preserveSourceForRecovery {
+                preserveTempForRecovery = true
+            }
+            throw failure.error
+        }
+        #else
         // Beide Pfade liegen im selben Verzeichnis. POSIX rename ersetzt
         // das Ziel in genau einem atomaren Dateisystem-Schritt.
         guard rename(temp.path, destination.path) == 0 else {
             throw systemWriteError(at: url, code: errno)
         }
+        #endif
     }
 
     /// Legt eine NEUE Datei an, die es noch nicht gibt (etwa eine erste
@@ -87,7 +115,7 @@ enum AtomicFileRewrite {
         url: URL,
         replacingOriginal: Bool,
         allowStreamingBackup: Bool = false,
-        linkFile: (String, String) -> Int32 = { link($0, $1) },
+        linkFile: ((String, String) -> Int32)? = nil,
         beforeReplace: () throws -> Void,
         mutate: (URL) throws -> Void,
         validate: (URL) throws -> Void
@@ -105,7 +133,23 @@ enum AtomicFileRewrite {
         try synchronize(temp, reportedAt: url)
 
         try beforeReplace()
-        guard linkFile(temp.path, destination.path) == 0 else {
+        #if os(Windows)
+        if let linkFile {
+            guard linkFile(temp.path, destination.path) == 0 else {
+                let code = errno
+                if allowStreamingBackup && (code == ENOTSUP || code == EOPNOTSUPP || code == EPERM) {
+                    try WindowsPlatform.moveExclusive(source: temp, destination: destination, reportedAt: url)
+                    return
+                }
+                if code == EEXIST { throw TagError.fileChangedOnDisk(path: url.path) }
+                throw systemWriteError(at: url, code: code)
+            }
+            return
+        }
+        try WindowsPlatform.moveExclusive(source: temp, destination: destination, reportedAt: url)
+        #else
+        let linker = linkFile ?? { link($0, $1) }
+        guard linker(temp.path, destination.path) == 0 else {
             let code = errno
             // Linux meldet fehlende Hardlinks (etwa exFAT) auch als EPERM.
             // open prüft die Schreibrechte erneut und bleibt exklusiv.
@@ -120,8 +164,10 @@ enum AtomicFileRewrite {
             }
             throw systemWriteError(at: url, code: code)
         }
+        #endif
     }
 
+    #if !os(Windows)
     // Nur automatische Archive dürfen auf Dateisystemen ohne Hardlinks direkt
     // exklusiv angelegt werden. Der Batch beginnt erst nach vollständigem Write
     // und fsync; keine leere Datei läuft durch TrashBackup oder das Journal.
@@ -176,8 +222,17 @@ enum AtomicFileRewrite {
         }
         complete = true
     }
+    #endif
 
     private static func requireWritable(_ destination: URL, reportedAt url: URL) throws {
+        #if os(Windows)
+        guard let readOnly = WindowsPlatform.isReadOnly(destination.path) else {
+            throw TagError.cannotOpen(path: url.path)
+        }
+        if readOnly {
+            throw TagError.readOnly(path: url.path)
+        }
+        #else
         let attributes = try withWriteError(at: url) {
             try FileManager.default.attributesOfItem(atPath: destination.path)
         }
@@ -195,9 +250,13 @@ enum AtomicFileRewrite {
             }
             throw systemWriteError(at: url, code: code)
         }
+        #endif
     }
 
     private static func synchronize(_ temporary: URL, reportedAt url: URL) throws {
+        #if os(Windows)
+        try WindowsPlatform.flushFile(temporary, reportedAt: url)
+        #else
         // Schreibfehler der Kopie melden, solange das Original noch existiert.
         // Der atomare Austausch selbst ist keine Stromausfallgarantie.
         try withWriteError(at: url) {
@@ -207,6 +266,7 @@ enum AtomicFileRewrite {
             try file.synchronize()
             try file.close()
         }
+        #endif
     }
 
     static func systemWriteError(at url: URL, code: Int32) -> TagError {
@@ -278,8 +338,19 @@ enum VolumeSpace {
     }
 
     static func availableBytes(at url: URL) -> Int64? {
-        let directory = url.deletingLastPathComponent()
-        #if !canImport(Darwin)
+        let directory = url.hasDirectoryPath ? url : url.deletingLastPathComponent()
+        #if os(Windows)
+        // Falls das Zielverzeichnis noch nicht existiert (z. B. beim ersten Lauf),
+        // auf das nächste bestehende Elternverzeichnis ausweichen.
+        var probe = directory
+        let fileManager = FileManager.default
+        while !fileManager.fileExists(atPath: probe.path) {
+            let parent = probe.deletingLastPathComponent()
+            if parent.path == probe.path { break }
+            probe = parent
+        }
+        return WindowsPlatform.availableBytes(at: probe)
+        #elseif !canImport(Darwin)
         // Linux-Foundation kennt die Volume-Schlüssel von `resourceValues`
         // nicht; `attributesOfFileSystem` (statvfs) liefert den freien Platz.
         guard let attributes = try? FileManager.default.attributesOfFileSystem(forPath: directory.path),

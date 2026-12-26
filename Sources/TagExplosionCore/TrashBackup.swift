@@ -37,17 +37,21 @@ public final class TrashBackup: @unchecked Sendable {
     /// wird bei nil automatisch mit den Standardpfaden benutzt; unter macOS
     /// dient der Parameter den Tests, die den Linux-Weg mit einem
     /// Temp-Verzeichnis als Datenverzeichnis durchspielen.
-    public convenience init(journal: BackupJournal? = nil, xdgTrash: XDGTrash? = nil) {
-        self.init(journal: journal, xdgTrash: xdgTrash, copyFile: Self.clone)
+    public convenience init(journal: BackupJournal? = nil, xdgTrash: XDGTrash? = nil,
+                            windowsBackupRoot: URL? = nil) {
+        self.init(journal: journal, xdgTrash: xdgTrash, windowsBackupRoot: windowsBackupRoot,
+                  copyFile: Self.clone)
     }
 
     /// Austauschbarer Kopierer für deterministische Tests fremder Änderungen
     /// während einer Sicherung. Der öffentliche Weg verwendet immer clone.
     init(journal: BackupJournal?, xdgTrash: XDGTrash?,
+         windowsBackupRoot: URL? = nil,
          copyFile: @escaping (URL, URL) throws -> Void) {
         self.journal = journal
+        self.windowsBackupRoot = windowsBackupRoot
         self.copyFile = copyFile
-        #if os(macOS)
+        #if os(macOS) || os(Windows)
         self.xdgTrash = xdgTrash
         #else
         self.xdgTrash = xdgTrash ?? XDGTrash()
@@ -58,8 +62,11 @@ public final class TrashBackup: @unchecked Sendable {
     /// nil = keine Historie, nur die Kopie im Papierkorb.
     public let journal: BackupJournal?
 
-    /// Papierkorb nach freedesktop-Konvention; nil = System-Papierkorb (macOS).
+    /// Papierkorb nach freedesktop-Konvention; nil = System-Papierkorb (macOS)
+    /// bzw. Windows-Sitzungsspeicher (`%LOCALAPPDATA%\TagExplosion\Backups`).
     public let xdgTrash: XDGTrash?
+    /// Optionales Wurzelverzeichnis für den Windows-Sicherungsspeicher (Tests).
+    public let windowsBackupRoot: URL?
     private let copyFile: (URL, URL) throws -> Void
 
     private let lock = NSLock()
@@ -76,6 +83,7 @@ public final class TrashBackup: @unchecked Sendable {
     private var enabled = false
     private var label = "Tag Explosion Backup"
     private var stamp: String?
+    private var windowsSessionID: String?
     /// Datenträger-Kennung → bereits im Papierkorb liegender Sicherungsordner.
     private var folders: [String: URL] = [:]
     /// Kanonischer Quellordner → Name seines Unterordners in der Sicherung.
@@ -152,9 +160,16 @@ public final class TrashBackup: @unchecked Sendable {
 
         for url in urls {
             let canonical = MediaFormats.canonicalFileURL(url)
+            var isDirectory: ObjCBool = false
             guard seen.insert(canonical.path).inserted,
-                  fileManager.fileExists(atPath: canonical.path),
-                  let state = FileStamp.current(of: canonical) else { continue }
+                  fileManager.fileExists(atPath: canonical.path, isDirectory: &isDirectory),
+                  !isDirectory.boolValue else { continue }
+            // Ein existierendes Original ohne lesbaren Dateistempel darf die
+            // Sicherung niemals still überspringen.
+            guard let state = FileStamp.current(of: canonical) else {
+                throw TagError.backupFailed(path: canonical.path,
+                                            reason: "cannot read file metadata for backup")
+            }
             // Überspringen nur, wenn der Stand gesichert ist UND die Kopie noch
             // existiert — nach einem geleerten Papierkorb muss neu gesichert
             // werden, sonst liefe ein zweiter Schreibversuch ohne Sicherung.
@@ -172,11 +187,28 @@ public final class TrashBackup: @unchecked Sendable {
         // GESAMTE Bedarf des Stapels — jede Datei einzeln gegen denselben
         // freien Platz zu prüfen, ließe einen zu großen Stapel erst mitten in
         // den Kopien scheitern.
+        #if os(Windows)
+        if xdgTrash == nil {
+            // Unter Windows landen alle Sicherungen im Sitzungsspeicher unter
+            // `%LOCALAPPDATA%\TagExplosion\Backups` — der Gesamtbedarf wird
+            // daher am tatsächlichen Ziel-Volume geprüft, nicht an den Quellvolumes.
+            let backupRoot = resolvedWindowsBackupRoot()
+            let totalNeeded = pending.reduce(into: Int64(0)) { $0 += max(0, $1.state.size) }
+            try VolumeSpace.requireRoom(for: backupRoot, bytes: totalNeeded)
+        } else {
+            let byVolume = Dictionary(grouping: pending.map(\.url), by: volumeKey(for:))
+            for volumeURLs in byVolume.values {
+                try VolumeSpace.requireRoom(for: volumeURLs[0],
+                                            extraFiles: Array(volumeURLs.dropFirst()))
+            }
+        }
+        #else
         let byVolume = Dictionary(grouping: pending.map(\.url), by: volumeKey(for:))
         for volumeURLs in byVolume.values {
             try VolumeSpace.requireRoom(for: volumeURLs[0],
                                         extraFiles: Array(volumeURLs.dropFirst()))
         }
+        #endif
 
         for (url, state) in pending {
             do {
@@ -212,6 +244,7 @@ public final class TrashBackup: @unchecked Sendable {
         operationLock.withLock {
             lock.withLock {
                 stamp = nil
+                windowsSessionID = nil
                 folders = [:]
                 subfolderNames = [:]
                 savedStates = [:]
@@ -219,6 +252,55 @@ public final class TrashBackup: @unchecked Sendable {
                 createdCount = 0
             }
         }
+    }
+
+    /// Räumt die in dieser Sitzung angelegten Sicherungsordner im Windows-
+    /// Sitzungsspeicher (E1) beim regulären Beenden der Desktop-App auf.
+    /// Bei einem Absturz wird diese Methode nicht aufgerufen, sodass die
+    /// Sicherungen erhalten bleiben. Die CLI ruft sie bewusst nicht auf.
+    /// Auf macOS und Linux (System-/XDG-Papierkorb) ist der Aufruf ein No-op.
+    @discardableResult
+    public func cleanUpSessionOnExit() -> Int {
+        #if os(Windows)
+        guard xdgTrash == nil else { return 0 }
+        return operationLock.withLock {
+            let root = resolvedWindowsBackupRoot().standardizedFileURL
+            var rootKey = BackupJournal.comparablePath(root.path)
+            while rootKey.hasSuffix("\\") || rootKey.hasSuffix("/") { rootKey.removeLast() }
+            let sessionFolders = lock.withLock { Array(folders.values) }
+            let fileManager = FileManager.default
+            var removed = 0
+            for folder in sessionFolders {
+                let candidate = folder.standardizedFileURL
+                var parentKey = BackupJournal.comparablePath(candidate.deletingLastPathComponent().path)
+                while parentKey.hasSuffix("\\") || parentKey.hasSuffix("/") { parentKey.removeLast() }
+                // Sicherheitsgrenze: ausschließlich direkte Unterordner im
+                // eigenen Windows-Backup-Wurzelverzeichnis entfernen.
+                guard parentKey == rootKey else {
+                    continue
+                }
+                if fileManager.fileExists(atPath: candidate.path) {
+                    if (try? fileManager.removeItem(at: candidate)) != nil {
+                        removed += 1
+                    }
+                }
+            }
+            lock.withLock {
+                stamp = nil
+                windowsSessionID = nil
+                folders = [:]
+                subfolderNames = [:]
+                savedStates = [:]
+                bytesWritten = 0
+                createdCount = 0
+            }
+            // Verwaiste Journal-Verweise auf die soeben aufgeräumte Sitzung filtern.
+            _ = try? journal?.prune(olderThan: nil, windowsBackupRoot: nil)
+            return removed
+        }
+        #else
+        return 0
+        #endif
     }
 
     // MARK: - Intern
@@ -303,6 +385,34 @@ public final class TrashBackup: @unchecked Sendable {
         }
         lock.withLock { folders[key] = result }
         return result
+        #elseif os(Windows)
+        let backupsRoot = resolvedWindowsBackupRoot()
+        try fileManager.createDirectory(at: backupsRoot, withIntermediateDirectories: true)
+        // Exklusive Sitzungsordner-Anlage mit eindeutiger Session-ID
+        // (`<Zeitstempel>_<PID>_<UUID>`): Parallele Prozesse teilen niemals
+        // denselben Ordner, sodass `cleanUpSessionOnExit` nie fremde Daten trifft.
+        var lastError: Error?
+        for attempt in 0..<64 {
+            let sessionID = nextWindowsSessionID(forceFresh: attempt > 0)
+            let candidate = backupsRoot.appendingPathComponent(sessionID, isDirectory: true)
+            do {
+                let created = try WindowsPlatform.createExclusiveDirectory(
+                    at: candidate, restrictToOwner: true)
+                if created == .created {
+                    lock.withLock {
+                        windowsSessionID = sessionID
+                        folders[key] = candidate
+                    }
+                    return candidate
+                }
+            } catch {
+                lastError = error
+                break
+            }
+        }
+        throw TagError.backupFailed(
+            path: url.path,
+            reason: lastError?.localizedDescription ?? "cannot allocate exclusive Windows backup session folder")
         #else
         // Ohne System-Papierkorb gibt es hier nur den XDG-Weg oben.
         throw TagError.backupFailed(path: url.path, reason: "no trash available")
@@ -312,6 +422,9 @@ public final class TrashBackup: @unchecked Sendable {
     /// Kennung des Datenträgers — externe Platten brauchen ihren eigenen
     /// Papierkorb, sonst würde die Kopie quer über Datenträger geschrieben.
     private func volumeKey(for url: URL) -> String {
+        #if os(Windows)
+        if xdgTrash == nil { return "windows-session" }
+        #endif
         // Der XDG-Weg rechnet mit Einhängepunkten (Linux-Foundation kennt
         // `volumeURLKey` nicht).
         if xdgTrash != nil { return XDGTrash.mountPoint(of: url).path }
@@ -321,6 +434,24 @@ public final class TrashBackup: @unchecked Sendable {
         }
         return "/"
     }
+
+    #if os(Windows)
+    private func resolvedWindowsBackupRoot() -> URL {
+        windowsBackupRoot ?? WindowsPlatform.backupsRootDirectory()
+    }
+
+    private func nextWindowsSessionID(forceFresh: Bool) -> String {
+        if !forceFresh, let existing = lock.withLock({ windowsSessionID }) {
+            return existing
+        }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
+        let pid = ProcessInfo.processInfo.processIdentifier
+        let suffix = UUID().uuidString.prefix(8).lowercased()
+        return "\(formatter.string(from: Date()))_\(pid)_\(suffix)"
+    }
+    #endif
 
     private func sessionStamp() -> String {
         lock.withLock {

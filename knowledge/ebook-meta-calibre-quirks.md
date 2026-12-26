@@ -27,12 +27,13 @@ die Serie nicht mit. Konsequenz im Code:
 `EbookTool.writeCalibre` reine Datumsangaben immer als `T00:00:00+00:00`
 (UTC-Mitternacht); gelesen wird nur das Datums-Präfix.
 
-Ein **leeres** `--date ""` speichert bei Calibre 7.7 kein echtes Nullfeld,
-sondern den in der CLI-Ausgabe beobachtbaren Undefined-Date-Sentinel
-`0101-01-01T00:00:00+00:00`. `EbookTool.readCoreFields` bildet genau diesen
-Sentinel auf `date == ""` ab. Der Roundtrip-Test kontrolliert zusätzlich die
-direkte `ebook-meta`-Ausgabe, damit ein alter realer Datumswert nicht nur im
-eigenen Parser verschwindet.
+Calibre 7.7 und 9.9 zeigen bei `--date ""` den Leerwert
+`0101-01-01T00:00:00+00:00`. Unter Windows ließ Calibre 9.21 dagegen
+das alte Datum trotz Exit-Code 0 unverändert. Tag Explosion übergibt den
+Leerwert daher ausdrücklich. Beim AZW3-Probebuch entfiel damit die Zeile
+`Published` unter 9.9 und 9.21. Unter 9.9 enthielt auch der OPF-Export
+kein Datum mehr. Der Roundtrip-Test prüft die direkte Calibre-Ausgabe,
+den erhaltenen Titel und das leere Datumsfeld in Tag Explosion.
 
 ## Serienindex: kein indexloser Serienzustand
 
@@ -81,3 +82,11 @@ ein coverfreies FB2 bleibt nach Export, Dry-run und Import byte- und inodegleich
 Seit 0.47.4 werden Serienänderungen bei AZW3 vor dem Schreiben abgelehnt.
 App-Felder bleiben ausgeblendet; Änderungen über CLI, Muster und Regeln werden
 ebenfalls abgewiesen. Unveränderte Bestandswerte blockieren andere Felder nicht.
+
+## Windows-Zeilenenden
+
+Calibre 9.21 liefert auf Windows bei umgeleiteter Ausgabe UTF-8 mit CRLF.
+Swift fasst CRLF als ein Zeichen auf. Wer nur an LF trennt, liest dann
+Autor und weitere Felder als Teil des Titels. Der Leser behandelt CRLF
+und LF vor der Auswertung der Cover-Meldung als Zeilengrenzen und erhält
+Leerzeilen im Buchtext. Der Test `calibreLineEndings` deckt beide Fälle ab.

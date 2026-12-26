@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 import shutil
 import tempfile
+import time
+import urllib.error
 import urllib.request
 import zipfile
 
@@ -49,19 +51,34 @@ def fetch(artifact, cache):
             raise ComplianceError("Beschädigter Download-Cache: " + destination.name)
         return destination
     request = urllib.request.Request(artifact["url"], headers={"User-Agent": "TagExplosion-validation-package"})
-    with tempfile.NamedTemporaryFile(dir=cache, delete=False) as temporary:
-        staging = Path(temporary.name)
+    for attempt in range(1, 4):
+        staging = None
         try:
-            with urllib.request.urlopen(request, timeout=60) as response:
-                while chunk := response.read(1024 * 1024):
-                    temporary.write(chunk)
-            temporary.flush()
+            with tempfile.NamedTemporaryFile(dir=cache, delete=False) as temporary:
+                staging = Path(temporary.name)
+                with urllib.request.urlopen(request, timeout=60) as response:
+                    while chunk := response.read(1024 * 1024):
+                        temporary.write(chunk)
+                temporary.flush()
+            # Unter Windows darf eine noch geoeffnete Datei nicht ersetzt werden.
             if digest(staging) != artifact["sha256"]:
                 raise ComplianceError("Download-Prüfsumme stimmt nicht: " + artifact["url"])
             staging.replace(destination)
+            staging = None
+            return destination
+        except urllib.error.HTTPError as error:
+            if error.code in (429, 500, 502, 503, 504) and attempt < 3:
+                time.sleep(attempt * 2)
+                continue
+            raise
+        except (urllib.error.URLError, TimeoutError):
+            if attempt < 3:
+                time.sleep(attempt * 2)
+                continue
+            raise
         finally:
-            if staging.exists():
-                staging.unlink()
+            if staging is not None and staging.exists():
+                staging.unlink(missing_ok=True)
     return destination
 
 
@@ -104,13 +121,13 @@ def prepare_legal_files(bundle, sources, policy, policy_path, archives):
 def write_inventories(bundle, sources, binary_metadata):
     source_index = sources / "sources-manifest.json"
     source_manifest = {"policySHA256": binary_metadata["policySHA256"], "files": files_in(sources)}
-    source_index.write_text(json.dumps(source_manifest, indent=2) + "\n", encoding="utf-8")
+    source_index.write_text(json.dumps(source_manifest, indent=2) + "\n", encoding="utf-8", newline="\n")
     compliance = {
         **binary_metadata,
         "sourceManifestSHA256": digest(source_index),
         "files": files_in(bundle),
     }
-    (bundle / "compliance.json").write_text(json.dumps(compliance, indent=2) + "\n", encoding="utf-8")
+    (bundle / "compliance.json").write_text(json.dumps(compliance, indent=2) + "\n", encoding="utf-8", newline="\n")
 
 
 def verify_inventories(bundle, sources, compliance, source_manifest, *, allow_binary_symlinks=False):

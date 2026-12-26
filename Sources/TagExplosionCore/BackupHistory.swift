@@ -57,22 +57,24 @@ public enum BackupHistory {
     public static func versions(of url: URL,
                                 journal: BackupJournal = .standard) -> [BackupVersion] {
         let canonical = MediaFormats.canonicalFileURL(url)
-        var paths: Set<String> = [canonical.path]
+        var paths: Set<String> = [BackupJournal.comparablePath(canonical.path)]
         let ext = canonical.pathExtension.lowercased()
         if MediaFormats.kind(of: canonical) == .image, !MediaFormats.isXMPSidecar(canonical) {
-            paths.insert(MediaFormats.canonicalFileURL(MediaFormats.sidecarURL(for: canonical)).path)
+            paths.insert(BackupJournal.comparablePath(
+                MediaFormats.canonicalFileURL(MediaFormats.sidecarURL(for: canonical)).path))
         }
         if MediaFormats.audio.contains(ext) {
-            paths.insert(MediaFormats.canonicalFileURL(LRC.sidecarURL(for: canonical)).path)
+            paths.insert(BackupJournal.comparablePath(
+                MediaFormats.canonicalFileURL(LRC.sidecarURL(for: canonical)).path))
         }
         if MediaFormats.nfoVideo.contains(ext) {
             let nfo = canonical.deletingPathExtension().appendingPathExtension(SidecarTool.nfoExtension)
-            paths.insert(MediaFormats.canonicalFileURL(nfo).path)
+            paths.insert(BackupJournal.comparablePath(MediaFormats.canonicalFileURL(nfo).path))
         }
         // Jüngste zuerst; bei gleicher Zeit entscheidet die Journal-Reihenfolge
         // (später angehängt = neuer).
         let entries = journal.liveEntries().enumerated()
-            .filter { paths.contains($0.element.originalPath) }
+            .filter { paths.contains(BackupJournal.comparablePath($0.element.originalPath)) }
             .sorted { lhs, rhs in
                 lhs.element.date != rhs.element.date
                     ? lhs.element.date > rhs.element.date
@@ -292,7 +294,9 @@ public enum BackupHistory {
     }
 
     /// Entfernt Journal-Einträge ohne Kopie und — falls angegeben — alle,
-    /// die älter als `days` Tage sind. Fasst den Papierkorb nie an.
+    /// die älter als `days` Tage sind. Auf macOS und Linux bleibt der
+    /// Papierkorb unberührt; unter Windows (E1) werden die abgelaufenen
+    /// Sicherungsdateien im Sitzungsspeicher mit bereinigt.
     @discardableResult
     public static func prune(olderThanDays days: Int? = nil,
                              journal: BackupJournal = .standard) throws -> Int {

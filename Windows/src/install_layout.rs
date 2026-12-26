@@ -1,0 +1,576 @@
+use serde::{Deserialize, Serialize};
+use std::{
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+pub const CURRENT_POINTER_FILE: &str = "current.json";
+pub const VERSIONS_DIR: &str = "versions";
+#[allow(dead_code)]
+pub const INSTALL_MARKER_FILE: &str = ".tagx-install-marker";
+#[allow(dead_code)]
+pub const VERSION_MARKER_FILE: &str = ".tagx-version-marker";
+#[allow(dead_code)]
+pub const GUI_BINARY_NAME: &str = "TagExplosion.exe";
+#[allow(dead_code)]
+pub const ENGINE_BINARY_NAME: &str = "tagx-engine.exe";
+#[allow(dead_code)]
+pub const CLI_BINARY_NAME: &str = "tagx.exe";
+
+static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+#[cfg(windows)]
+mod win32_atomic {
+    use std::os::windows::ffi::OsStrExt;
+    use std::path::Path;
+
+    const MOVEFILE_REPLACE_EXISTING: u32 = 0x1;
+    const MOVEFILE_WRITE_THROUGH: u32 = 0x8;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn MoveFileExW(
+            lpExistingFileName: *const u16,
+            lpNewFileName: *const u16,
+            dwFlags: u32,
+        ) -> i32;
+    }
+
+    pub fn replace_file(src: &Path, dst: &Path) -> Result<(), String> {
+        let src_w: Vec<u16> = src.as_os_str().encode_wide().chain(Some(0)).collect();
+        let dst_w: Vec<u16> = dst.as_os_str().encode_wide().chain(Some(0)).collect();
+        // Einzelner atomarer Win32-Ersatz ohne Zwischenzustand mit fehlender Zieldatei.
+        let ok = unsafe {
+            MoveFileExW(
+                src_w.as_ptr(),
+                dst_w.as_ptr(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+            )
+        };
+        if ok == 0 {
+            let err = std::io::Error::last_os_error();
+            return Err(format!("MoveFileExW fehlgeschlagen: {err}"));
+        }
+        Ok(())
+    }
+}
+
+/// Versionierter Zeiger im Installationsstamm `%LOCALAPPDATA%\Programs\TagExplosion\current.json`.
+/// `previous` bleibt für sofortigen Rollback erhalten, falls `current` beschädigt ist.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CurrentPointer {
+    pub schema_version: u32,
+    pub current: String,
+    #[serde(default)]
+    pub previous: Option<String>,
+    #[serde(default)]
+    pub installed_at: Option<String>,
+}
+
+/// Akzeptiert ausschließlich saubere Semver-Segmente (`0.61.2` oder `0.62.0-rc.1`),
+/// niemals Pfadtrenner, `..` oder Laufwerkspräfixe.
+pub fn is_safe_version_segment(version: &str) -> bool {
+    if version.is_empty() || version.len() > 48 {
+        return false;
+    }
+    if version.contains("..")
+        || version.contains('/')
+        || version.contains('\\')
+        || version.contains(':')
+    {
+        return false;
+    }
+    let (core, pre) = match version.split_once('-') {
+        Some((c, p)) => (c, Some(p)),
+        None => (version, None),
+    };
+    let parts: Vec<&str> = core.split('.').collect();
+    if parts.len() != 3 {
+        return false;
+    }
+    if !parts
+        .iter()
+        .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return false;
+    }
+    if let Some(pre) = pre {
+        if pre.is_empty()
+            || !pre
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+        {
+            return false;
+        }
+    }
+    true
+}
+
+pub fn version_dir(install_root: &Path, version: &str) -> Result<PathBuf, String> {
+    if !is_safe_version_segment(version) {
+        return Err(format!("Ungültige Versionskennung: {version}"));
+    }
+    Ok(install_root.join(VERSIONS_DIR).join(version))
+}
+
+pub fn read_current_pointer(install_root: &Path) -> Result<CurrentPointer, String> {
+    let path = install_root.join(CURRENT_POINTER_FILE);
+    let raw = fs::read_to_string(&path)
+        .map_err(|e| format!("current.json konnte nicht gelesen werden: {e}"))?;
+    let pointer: CurrentPointer =
+        serde_json::from_str(&raw).map_err(|e| format!("current.json ist beschädigt: {e}"))?;
+    if pointer.schema_version != 1 {
+        return Err(format!(
+            "Unbekannte current.json-Schema-Version: {}",
+            pointer.schema_version
+        ));
+    }
+    if !is_safe_version_segment(&pointer.current) {
+        return Err("current.json enthält ungültige current-Version".into());
+    }
+    if let Some(prev) = &pointer.previous {
+        if !is_safe_version_segment(prev) {
+            return Err("current.json enthält ungültige previous-Version".into());
+        }
+    }
+    Ok(pointer)
+}
+
+/// Schreibt `current.json` atomar über Geschwisterdatei + Flush + einzelnen Austausch
+/// (`MoveFileExW` mit `MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH` unter Windows).
+pub fn write_current_pointer(install_root: &Path, pointer: &CurrentPointer) -> Result<(), String> {
+    if !is_safe_version_segment(&pointer.current) {
+        return Err("Ungültige current-Version".into());
+    }
+    if let Some(prev) = &pointer.previous {
+        if !is_safe_version_segment(prev) {
+            return Err("Ungültige previous-Version".into());
+        }
+    }
+    fs::create_dir_all(install_root)
+        .map_err(|e| format!("Installationsverzeichnis konnte nicht erstellt werden: {e}"))?;
+    let payload = serde_json::to_string_pretty(pointer)
+        .map_err(|e| format!("current.json konnte nicht serialisiert werden: {e}"))?
+        + "\n";
+    let target = install_root.join(CURRENT_POINTER_FILE);
+    let seq = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let tmp = install_root.join(format!(".current.json.tmp.{}.{seq}", std::process::id()));
+    {
+        let mut file = fs::File::create(&tmp)
+            .map_err(|e| format!("Temporäre current.json konnte nicht angelegt werden: {e}"))?;
+        if let Err(err) = file
+            .write_all(payload.as_bytes())
+            .and_then(|_| file.sync_all())
+        {
+            let _ = fs::remove_file(&tmp);
+            return Err(format!(
+                "Temporäre current.json konnte nicht geschrieben werden: {err}"
+            ));
+        }
+    }
+    #[cfg(windows)]
+    {
+        if let Err(err) = win32_atomic::replace_file(&tmp, &target) {
+            let _ = fs::remove_file(&tmp);
+            return Err(format!(
+                "current.json konnte unter Windows nicht atomar aktiviert werden: {err}"
+            ));
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        fs::rename(&tmp, &target).map_err(|e| {
+            let _ = fs::remove_file(&tmp);
+            format!("current.json konnte nicht atomar aktiviert werden: {e}")
+        })
+    }
+}
+
+/// Aktiviert eine vollständig bereitgestellte neue Version und sichert die bisherige als `previous`.
+#[allow(dead_code)]
+pub fn activate_staged_version(
+    install_root: &Path,
+    new_version: &str,
+    installed_at: Option<String>,
+) -> Result<CurrentPointer, String> {
+    let dir = version_dir(install_root, new_version)?;
+    let gui = dir.join(GUI_BINARY_NAME);
+    let engine = dir.join(ENGINE_BINARY_NAME);
+    let cli = dir.join(CLI_BINARY_NAME);
+    if !gui.is_file() || !engine.is_file() || !cli.is_file() {
+        return Err(format!(
+            "Bereitgestellte Version {new_version} ist unvollständig ({GUI_BINARY_NAME}/{ENGINE_BINARY_NAME}/{CLI_BINARY_NAME} fehlt)"
+        ));
+    }
+    let existing = read_current_pointer(install_root).ok();
+    let previous = match existing {
+        Some(p) if p.current == new_version => p.previous,
+        Some(p) => Some(p.current),
+        None => None,
+    };
+    let next = CurrentPointer {
+        schema_version: 1,
+        current: new_version.to_owned(),
+        previous,
+        installed_at,
+    };
+    write_current_pointer(install_root, &next)?;
+    Ok(next)
+}
+
+/// Leitet den Installationsstamm aus `<root>\versions\<ver>\<binary>` ab, falls die
+/// Anwendung aus dem versionierten Layout heraus läuft.
+#[allow(dead_code)]
+pub fn infer_install_root_from_exe(exe_path: &Path) -> Option<PathBuf> {
+    let version_folder = exe_path.parent()?;
+    let version_name = version_folder.file_name()?.to_str()?;
+    if !is_safe_version_segment(version_name) {
+        return None;
+    }
+    let versions_parent = version_folder.parent()?;
+    if !versions_parent
+        .file_name()?
+        .to_str()?
+        .eq_ignore_ascii_case(VERSIONS_DIR)
+    {
+        return None;
+    }
+    let root = versions_parent.parent()?;
+    if root.join(CURRENT_POINTER_FILE).is_file() {
+        Some(root.to_path_buf())
+    } else {
+        None
+    }
+}
+
+#[allow(dead_code)]
+fn version_is_launchable(dir: &Path, binary_name: &str) -> bool {
+    if !dir.join(binary_name).is_file() {
+        return false;
+    }
+    // GUI benötigt zusätzlich tagx-engine.exe im selben Versionsordner.
+    if binary_name.eq_ignore_ascii_case(GUI_BINARY_NAME) {
+        return dir.join(ENGINE_BINARY_NAME).is_file();
+    }
+    true
+}
+
+/// Erkennt Windows-NTSTATUS-Ladefehler (fehlende DLL, beschädigte EXE, fehlender Einstiegspunkt).
+/// Gewöhnliche CLI-Exit-Codes (1, 2, 3 …) lösen ausdrücklich KEINEN Rollback aus.
+#[allow(dead_code)]
+pub fn is_windows_loader_failure_code(code: i32) -> bool {
+    matches!(
+        code as u32,
+        0xC000_0135 // STATUS_DLL_NOT_FOUND
+        | 0xC000_007B // STATUS_INVALID_IMAGE_FORMAT
+        | 0xC000_012F // STATUS_INVALID_IMAGE_NOT_MZ
+        | 0xC000_0139 // STATUS_ENTRYPOINT_NOT_FOUND
+        | 0xC000_0142 // STATUS_DLL_INIT_FAILED
+    )
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedLaunch {
+    pub version: String,
+    pub version_dir: PathBuf,
+    pub binary_path: PathBuf,
+    pub rolled_back_from: Option<String>,
+}
+
+/// Schaltet atomar auf `previous` zurück, falls `current` defekt ist oder beim Laden scheitert.
+#[allow(dead_code)]
+pub fn rollback_to_previous(
+    install_root: &Path,
+    binary_name: &str,
+) -> Result<ResolvedLaunch, String> {
+    let pointer = read_current_pointer(install_root)?;
+    let Some(prev) = pointer.previous.clone() else {
+        return Err(format!(
+            "Kein Rollback-Ziel (previous) für defekte Version {} vorhanden",
+            pointer.current
+        ));
+    };
+    let prev_dir = version_dir(install_root, &prev)?;
+    let prev_bin = prev_dir.join(binary_name);
+    if !version_is_launchable(&prev_dir, binary_name) {
+        return Err(format!(
+            "Vorgängerversion {prev} ist ebenfalls unvollständig ({binary_name} fehlt)"
+        ));
+    }
+    let rolled = CurrentPointer {
+        schema_version: 1,
+        current: prev.clone(),
+        previous: None,
+        installed_at: pointer.installed_at,
+    };
+    write_current_pointer(install_root, &rolled)?;
+    Ok(ResolvedLaunch {
+        version: prev,
+        version_dir: prev_dir,
+        binary_path: prev_bin,
+        rolled_back_from: Some(pointer.current),
+    })
+}
+
+/// Ermittelt die ausführbare Zielbinary für `launcher.exe` / `bin\tagx.exe`.
+/// Fehlt die aktive Version (oder bei GUI die Engine), schaltet die Funktion automatisch
+/// und atomar auf `previous` zurück.
+#[allow(dead_code)]
+pub fn resolve_launch_target(
+    install_root: &Path,
+    binary_name: &str,
+) -> Result<ResolvedLaunch, String> {
+    let pointer = read_current_pointer(install_root)?;
+    let primary_dir = version_dir(install_root, &pointer.current)?;
+    let primary_bin = primary_dir.join(binary_name);
+    if version_is_launchable(&primary_dir, binary_name) {
+        return Ok(ResolvedLaunch {
+            version: pointer.current,
+            version_dir: primary_dir,
+            binary_path: primary_bin,
+            rolled_back_from: None,
+        });
+    }
+
+    // Automatischer Rollback auf `previous`, falls die aktive Version unvollständig/defekt ist.
+    if pointer.previous.is_some() {
+        return rollback_to_previous(install_root, binary_name);
+    }
+
+    Err(format!(
+        "Keine startfähige Version unter {} gefunden (current={}, binary={})",
+        install_root.display(),
+        pointer.current,
+        binary_name
+    ))
+}
+
+/// Löscht nur eigene Versionen. Bei einem Abbruch bleibt der Marker für einen
+/// erneuten Versuch erhalten, auch wenn bereits einzelne Dateien entfernt wurden.
+#[allow(dead_code)]
+pub fn remove_owned_version_dirs(install_root: &Path) -> Result<usize, String> {
+    if is_redirected_dir(install_root)? {
+        return Err("Umgeleiteter Installationsordner".into());
+    }
+    let owner = fs::read_to_string(install_root.join(INSTALL_MARKER_FILE))
+        .map_err(|e| format!("Installationsmarker nicht lesbar: {e}"))?;
+    if owner.trim_end() != "tag-explosion-install-v1" {
+        return Err("Fremder Installationsordner".into());
+    }
+    let versions_root = install_root.join(VERSIONS_DIR);
+    let entries = match fs::read_dir(&versions_root) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(e) => return Err(format!("Versionsverzeichnis nicht lesbar: {e}")),
+    };
+    if is_redirected_dir(&versions_root)? {
+        return Err("Umgeleitetes Versionsverzeichnis".into());
+    }
+    let mut removed = 0;
+    for entry in entries {
+        let path = entry.map_err(|e| e.to_string())?.path();
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if !is_safe_version_segment(name) || !path.is_dir() || is_redirected_dir(&path)? {
+            continue;
+        }
+        let marker = path.join(VERSION_MARKER_FILE);
+        match fs::read_to_string(&marker) {
+            Ok(value) if value.trim_end() == name => {}
+            Ok(_) => continue,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(format!("Versionsmarker nicht lesbar: {e}")),
+        }
+        // Den Marker bis zum Schluss behalten, insbesondere bei einer noch geladenen DLL.
+        for child in fs::read_dir(&path).map_err(|e| e.to_string())? {
+            let child = child.map_err(|e| e.to_string())?;
+            if child.path() == marker {
+                continue;
+            }
+            if child.file_type().map_err(|e| e.to_string())?.is_dir() {
+                fs::remove_dir_all(child.path())
+            } else {
+                fs::remove_file(child.path())
+            }
+            .map_err(|e| format!("Fehler beim Entfernen von Version {name}: {e}"))?;
+        }
+        fs::remove_file(&marker).map_err(|e| e.to_string())?;
+        fs::remove_dir(&path).map_err(|e| e.to_string())?;
+        removed += 1;
+    }
+    Ok(removed)
+}
+
+#[allow(dead_code)]
+fn is_redirected_dir(path: &Path) -> Result<bool, String> {
+    let info = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        // Auch NTFS-Junctions tragen FILE_ATTRIBUTE_REPARSE_POINT.
+        Ok(info.file_attributes() & 0x400 != 0)
+    }
+    #[cfg(not(windows))]
+    Ok(info.is_symlink())
+}
+
+/// Erzeugt die Prozess-Umgebung für eine aufgelöste Version (DLL-PATH + Validator-Bundles).
+#[allow(dead_code)]
+pub fn launch_environment(version_dir: &Path) -> Vec<(String, String)> {
+    let mut vars = Vec::new();
+    let mut path_entries = vec![version_dir.to_string_lossy().into_owned()];
+    if let Ok(existing) = std::env::var("PATH") {
+        if !existing.is_empty() {
+            path_entries.push(existing);
+        }
+    }
+    let sep = if cfg!(windows) { ";" } else { ":" };
+    vars.push(("PATH".into(), path_entries.join(sep)));
+
+    let xrechnung = version_dir.join("validators").join("xrechnung");
+    if xrechnung.is_dir() {
+        let value = xrechnung.to_string_lossy().into_owned();
+        // DesktopService/Engine erwartet TAGX_VALIDATION_BUNDLE, CLI tagx erwartet TAGX_VALIDATOR_BUNDLE.
+        for key in ["TAGX_VALIDATION_BUNDLE", "TAGX_VALIDATOR_BUNDLE"] {
+            if std::env::var_os(key).is_none() {
+                vars.push((key.into(), value.clone()));
+            }
+        }
+    }
+    let pdf = version_dir.join("validators").join("pdf");
+    if pdf.is_dir() {
+        let value = pdf.to_string_lossy().into_owned();
+        for key in ["TAGX_PDF_VALIDATION_BUNDLE", "TAGX_PDF_VALIDATOR_BUNDLE"] {
+            if std::env::var_os(key).is_none() {
+                vars.push((key.into(), value.clone()));
+            }
+        }
+    }
+    vars
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn seed_version(root: &Path, ver: &str) {
+        let dir = root.join(VERSIONS_DIR).join(ver);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(GUI_BINARY_NAME), b"MZ-gui").unwrap();
+        fs::write(dir.join(ENGINE_BINARY_NAME), b"MZ-engine").unwrap();
+        fs::write(dir.join(CLI_BINARY_NAME), b"MZ-cli").unwrap();
+        fs::write(dir.join(VERSION_MARKER_FILE), ver).unwrap();
+    }
+
+    #[test]
+    fn rejects_path_traversal_and_malformed_versions() {
+        assert!(is_safe_version_segment("0.61.2"));
+        assert!(is_safe_version_segment("1.0.0-rc.1"));
+        assert!(!is_safe_version_segment("../evil"));
+        assert!(!is_safe_version_segment("0.61.2\\..\\x"));
+        assert!(!is_safe_version_segment("C:\\Temp"));
+        assert!(!is_safe_version_segment("0.61"));
+        assert!(!is_safe_version_segment(""));
+    }
+
+    #[test]
+    fn activates_version_and_rolls_back_automatically_when_broken() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        seed_version(root, "0.61.2");
+        let p1 =
+            activate_staged_version(root, "0.61.2", Some("2026-12-26T10:00:00Z".into())).unwrap();
+        assert_eq!(p1.current, "0.61.2");
+        assert_eq!(p1.previous, None);
+
+        seed_version(root, "0.62.0");
+        let p2 =
+            activate_staged_version(root, "0.62.0", Some("2026-12-26T11:00:00Z".into())).unwrap();
+        assert_eq!(p2.current, "0.62.0");
+        assert_eq!(p2.previous.as_deref(), Some("0.61.2"));
+
+        let normal = resolve_launch_target(root, GUI_BINARY_NAME).unwrap();
+        assert_eq!(normal.version, "0.62.0");
+        assert_eq!(normal.rolled_back_from, None);
+
+        // Defekte neue Version simulieren (TagExplosion.exe fehlt) -> automatischer Rollback!
+        fs::remove_file(root.join(VERSIONS_DIR).join("0.62.0").join(GUI_BINARY_NAME)).unwrap();
+        let rolled = resolve_launch_target(root, GUI_BINARY_NAME).unwrap();
+        assert_eq!(rolled.version, "0.61.2");
+        assert_eq!(rolled.rolled_back_from.as_deref(), Some("0.62.0"));
+
+        let after = read_current_pointer(root).unwrap();
+        assert_eq!(after.current, "0.61.2");
+        assert_eq!(after.previous, None);
+    }
+
+    #[test]
+    fn reinstalling_same_version_preserves_previous_rollback_target() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        seed_version(root, "0.61.2");
+        activate_staged_version(root, "0.61.2", None).unwrap();
+        seed_version(root, "0.62.0");
+        activate_staged_version(root, "0.62.0", None).unwrap();
+        // Erneute Aktivierung derselben Version 0.62.0 darf previous=0.61.2 NICHT löschen!
+        let reinstalled = activate_staged_version(root, "0.62.0", None).unwrap();
+        assert_eq!(reinstalled.current, "0.62.0");
+        assert_eq!(reinstalled.previous.as_deref(), Some("0.61.2"));
+    }
+
+    #[test]
+    fn refuses_incomplete_staged_version_without_touching_current() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        seed_version(root, "0.61.2");
+        activate_staged_version(root, "0.61.2", None).unwrap();
+
+        let broken_dir = root.join(VERSIONS_DIR).join("0.62.0");
+        fs::create_dir_all(&broken_dir).unwrap();
+        fs::write(broken_dir.join(GUI_BINARY_NAME), b"MZ").unwrap(); // tagx.exe fehlt!
+
+        assert!(activate_staged_version(root, "0.62.0", None).is_err());
+        assert_eq!(read_current_pointer(root).unwrap().current, "0.61.2");
+    }
+
+    #[test]
+    fn detects_only_windows_loader_failure_codes_not_cli_exit_codes() {
+        assert!(is_windows_loader_failure_code(0xC000_0135_u32 as i32));
+        assert!(is_windows_loader_failure_code(0xC000_007B_u32 as i32));
+        assert!(is_windows_loader_failure_code(0xC000_012F_u32 as i32));
+        assert!(is_windows_loader_failure_code(0xC000_0139_u32 as i32));
+        assert!(!is_windows_loader_failure_code(0));
+        assert!(!is_windows_loader_failure_code(1));
+        assert!(!is_windows_loader_failure_code(3));
+    }
+
+    #[test]
+    fn uninstall_cleanup_removes_only_owned_version_dirs_and_preserves_foreign_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        seed_version(root, "0.61.2");
+        let foreign_dir = root.join(VERSIONS_DIR).join("foreign-data");
+        fs::create_dir_all(&foreign_dir).unwrap();
+        fs::write(foreign_dir.join("keep.txt"), b"important").unwrap();
+        let foreign_semver = root.join(VERSIONS_DIR).join("9.9.9");
+        fs::create_dir_all(&foreign_semver).unwrap();
+        fs::write(foreign_semver.join("other-app.exe"), b"other").unwrap();
+
+        fs::write(foreign_semver.join(VERSION_MARKER_FILE), "0.61.2").unwrap();
+        fs::write(foreign_semver.join(GUI_BINARY_NAME), b"other").unwrap();
+        fs::write(foreign_semver.join("THIRD-PARTY-NOTICES.md"), b"other").unwrap();
+        assert!(remove_owned_version_dirs(root).is_err());
+        fs::write(root.join(INSTALL_MARKER_FILE), "tag-explosion-install-v1").unwrap();
+        let removed = remove_owned_version_dirs(root).unwrap();
+        assert_eq!(removed, 1);
+        assert!(!root.join(VERSIONS_DIR).join("0.61.2").exists());
+        assert!(foreign_dir.join("keep.txt").is_file());
+        assert!(foreign_semver.join("other-app.exe").is_file());
+    }
+}

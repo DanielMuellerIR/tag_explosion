@@ -109,7 +109,7 @@ public enum CoverToolError: Error, LocalizedError, Sendable, Equatable {
         case .unsupportedImage:
             return "Cover data is not a supported image (JPEG, PNG, GIF, BMP, WebP)"
         case .conversionUnavailable:
-            return "Cover conversion requires ImageIO on macOS or ImageMagick on Linux"
+            return "Cover conversion requires ImageIO on macOS, WIC/ImageMagick on Windows, or ImageMagick on Linux"
         case .conversionFailed(let reason):
             return "Cover conversion failed: \(reason)"
         case .targetExists(let path):
@@ -125,7 +125,7 @@ public enum CoverTools {
     /// Verkleinern und Format wechseln brauchen ImageIO oder ImageMagick.
     /// Anzeigen, Prüfen, Metadaten entfernen und Ordner-Cover gehen überall.
     public static var isConversionAvailable: Bool {
-        #if canImport(ImageIO)
+        #if canImport(ImageIO) || os(Windows)
         return true
         #elseif os(Linux)
         return LinuxCoverCodec.executable != nil
@@ -175,6 +175,15 @@ public enum CoverTools {
             }
             #elseif os(Linux)
             if let size = ImagePixelSize.read(from: data) {
+                analysis = CoverAnalysis(mimeType: mime, format: formatName(for: mime), bytes: data.count,
+                    pixelWidth: size.width, pixelHeight: size.height, colorModel: nil, hasAlpha: nil, isProgressiveJPEG: nil)
+            }
+            #elseif os(Windows)
+            if !mime.isEmpty, let wic = WindowsPlatform.wicProbe(data) {
+                analysis = CoverAnalysis(mimeType: mime, format: formatName(for: mime), bytes: data.count,
+                    pixelWidth: wic.width, pixelHeight: wic.height, colorModel: "RGB",
+                    hasAlpha: wic.hasAlpha, isProgressiveJPEG: nil)
+            } else if let size = ImagePixelSize.read(from: data) {
                 analysis = CoverAnalysis(mimeType: mime, format: formatName(for: mime), bytes: data.count,
                     pixelWidth: size.width, pixelHeight: size.height, colorModel: nil, hasAlpha: nil, isProgressiveJPEG: nil)
             }
@@ -389,6 +398,8 @@ public enum CoverTools {
         return output as Data
         #elseif os(Linux)
         return try LinuxCoverCodec.convert(data, maxPixelSize: maxPixelSize, format: format, quality: jpegQuality, cancellation: cancellation)
+        #elseif os(Windows)
+        return try WindowsCoverCodec.convert(data, maxPixelSize: maxPixelSize, format: format, quality: jpegQuality, cancellation: cancellation)
         #else
         throw CoverToolError.conversionUnavailable
         #endif

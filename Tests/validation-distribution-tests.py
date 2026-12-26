@@ -127,5 +127,27 @@ class DistributionTests(unittest.TestCase):
             with self.assertRaises(distribution.core.ComplianceError):
                 distribution.unpack_sources(archive, destination)
 
+    def test_taglib_source_archive_verification(self):
+        archive_name, expected_sha = distribution.expected_taglib_source()
+        self.assertTrue(archive_name.startswith('taglib-') and archive_name.endswith('.tar.gz'))
+        self.assertEqual(len(expected_sha), 64)
+        with tempfile.TemporaryDirectory() as temporary:
+            artifacts = Path(temporary)
+            with self.assertRaisesRegex(distribution.core.ComplianceError, 'TagLib-Quellenarchiv fehlt'):
+                distribution.verify_taglib_source(artifacts)
+            target = artifacts / archive_name
+            target.write_bytes(b'corrupted')
+            with self.assertRaisesRegex(distribution.core.ComplianceError, 'SHA-256'):
+                distribution.verify_taglib_source(artifacts)
+            with mock.patch.object(distribution.core, 'digest', return_value=expected_sha):
+                verified = distribution.verify_taglib_source(artifacts)
+                self.assertEqual(verified, {'file': archive_name, 'sha256': expected_sha})
+            real_file = artifacts / 'real.tar.gz'
+            real_file.write_bytes(b'dummy')
+            target.unlink()
+            target.symlink_to(real_file)
+            with self.assertRaisesRegex(distribution.core.ComplianceError, 'TagLib-Quellenarchiv fehlt'):
+                distribution.verify_taglib_source(artifacts)
+
 
 unittest.main(argv=[sys.argv[0]], verbosity=2)

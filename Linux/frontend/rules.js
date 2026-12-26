@@ -504,7 +504,18 @@ export async function editRules(api) {
             node(
               "tr",
               {},
-              node("td", {}, plan.path.split("/").pop()),
+              node(
+                "td",
+                {},
+                (() => {
+                  const value = String(plan.path || "");
+                  const isWin =
+                    /^([A-Za-z]:[\\/]|\\\\)/.test(value) ||
+                    (typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || ""));
+                  const parts = (isWin ? value.split(/[\\/]/) : value.split("/")).filter(Boolean);
+                  return parts.length ? parts[parts.length - 1] : value;
+                })(),
+              ),
               node("td", {}, change.field),
               node(
                 "td",

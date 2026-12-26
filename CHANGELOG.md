@@ -11,6 +11,19 @@ jeder Entscheidung steht im jeweiligen Commit.
 Die Versionsabschnitte dokumentieren Quellstände. Veröffentlichte Builds und
 ihre Plattformen stehen unter [Releases](https://github.com/DanielMuellerIR/tag_explosion/releases).
 
+## 0.61.2 für Windows — 2026-12-26
+
+- Die Desktop-App und `tagx` sind für Windows 11 x64 verfügbar.
+  Die lokale Rechnungsprüfung enthält KoSIT, veraPDF und eine eigene Java-Laufzeit.
+- Der unsignierte Installer richtet Tag Explosion pro Benutzer ein. Der CLI-Pfad und
+  das Explorer-Kontextmenü sind wählbar. Bei einem Ladefehler können
+  Launcher und CLI zur vorigen Installation zurückkehren.
+- Bei E-Books mit Calibre liest Tag Explosion auch unter Windows Titel,
+  Autoren und mehrzeilige Beschreibung als getrennte Felder. Auch mit
+  Calibre 9.21 lässt sich das Veröffentlichungsdatum wieder löschen.
+- Die [Windows-Anleitung](docs/windows.md) erklärt Installation,
+  Sicherungen, optionale Werkzeuge und den Stand des Updatekanals.
+
 ## 0.61.2 — 2026-12-25
 
 - Die Anleitung vergleicht Quick Look, Finder-Dienst und Leertastenhelfer.

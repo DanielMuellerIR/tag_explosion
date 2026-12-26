@@ -41,7 +41,7 @@ Technische Hintergründe zu Dateiformaten, Schreibpfaden, Oberfläche und Auslie
 - [taglib-shim.md](taglib-shim.md) — Bei Arbeit am CTagShim/TagLib-Upgrade:
   Encoding-Default, C-API-Grenzen, PropertyMap-Verhalten, Format-Toleranzen.
 - [mediainfo-exiftool-wrapper.md](mediainfo-exiftool-wrapper.md) — Bei kaputten
-  Umlauten in Reports oder exiftool-Schreibfehlern: Surrogate-Escapes, MWG-Modul.
+  Umlauten in Reports, exiftool-Schreibfehlern oder Verwechslung von Windows-GUI und CLI.
 - [gui-selbsttests.md](gui-selbsttests.md) — Bei GUI-/AX-Tests der App:
   was funktioniert (Maus, AX-Setzen), was nicht (synthetische Tastatur).
 - [ladeauftraege.md](ladeauftraege.md) — Bei Öffnen, Abbrechen und erneutem
@@ -57,7 +57,7 @@ Technische Hintergründe zu Dateiformaten, Schreibpfaden, Oberfläche und Auslie
   Identifier, refines und neue XML-IDs müssen konsistent nachgeführt werden.
 - [ebook-meta-calibre-quirks.md](ebook-meta-calibre-quirks.md) — Beim
   E-Book-Backend mobi/azw3/fb2: azw3 verliert Serien, Datums-/Index-Semantik,
-  nicht sicher löschbare Cover und LC_ALL=C.
+  nicht sicher löschbare Cover, LC_ALL=C und Windows-Zeilenenden.
 - [e-rechnung-anzeige.md](e-rechnung-anzeige.md) — Bei Arbeit an EInvoiceCore,
   `tagx invoice` oder der Rechnungsansicht: Profil-URNs (BT-24), ambige
   BT-Zuordnungen (Nachlass/Zuschlag, VA/FC, BT-110/111), Dokumentart,
@@ -65,7 +65,7 @@ Technische Hintergründe zu Dateiformaten, Schreibpfaden, Oberfläche und Auslie
   Toleranz, Währungsfalle), CGPDF-Extraktion samt
   Budgets/Dekompressions-Restrisiko, XMP-Präfix-Falle.
 - [xrechnung-kosit-prototyp.md](xrechnung-kosit-prototyp.md) — KoSIT-/Java-Paket,
-  strukturierte XSD-/Schematron-Berichte, Jansi-Notarisierungsfalle,
+  Inventarprüfung im Windows-Build, XSD-/Schematron-Berichte, Jansi-Notarisierungsfalle,
   Offline-/Verpackungsnachweis und Grenzen der Gewährleistung.
 - [validierung-lizenzpaket.md](validierung-lizenzpaket.md) — Java-Klasseninventar,
   Original-Notices, passende Quellen, Auslieferungsprüfung und abweichende

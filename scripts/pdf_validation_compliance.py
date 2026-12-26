@@ -18,7 +18,7 @@ LICENSES = {"MPL-2.0", "Apache-2.0", "BSD-3-Clause", "CDDL-1.1", "MPL-2.0 AND BS
 
 
 def load_policy():
-    policy = json.loads(POLICY.read_text())
+    policy = json.loads(POLICY.read_text(encoding="utf-8"))
     if policy.get("schemaVersion") != 1 or policy.get("engineVersion") != ENGINE_VERSION:
         raise ComplianceError("Unbekanntes PDF-Lizenzinventar")
     for component in policy["javaComponents"]:
@@ -76,22 +76,23 @@ def prepare(bundle, sources, cache):
     shutil.copytree(bundle / "legal", sources / "legal")
     policy_sha = digest(POLICY)
     (bundle / "manifest.json").write_text(json.dumps({"schemaVersion": 1, "engineVersion": ENGINE_VERSION,
-        "packaging": PACKAGING, "policySHA256": policy_sha}, indent=2) + "\n")
+        "packaging": PACKAGING, "policySHA256": policy_sha}, indent=2) + "\n", encoding="utf-8", newline="\n")
     (bundle / "legal/README.txt").write_text(
         f"Unveränderte veraPDF CLI {ENGINE_VERSION}. Eigene Integration: MIT. Fremdcode behält seine Lizenzen.\n"
         "Für veraPDF, Saxon und Rhino wird MPL-2.0 gewählt; ältere JAXB-Teile nutzen CDDL-1.1.\n"
         "Originale zusätzliche BSD-/Apache-Lizenzen und sämtliche Quellkopfhinweise bleiben erhalten.\n"
         "XMP: MPL für veraPDF-Anteile und BSD für die Adobe-Basis; auch der ursprüngliche Hersteller-Lizenztext bleibt erhalten.\n"
-        "Das passende PDF-Sources-Paket muss gemeinsam mit diesem Binärstand bereitgestellt werden.\n")
+        "Das passende PDF-Sources-Paket muss gemeinsam mit diesem Binärstand bereitgestellt werden.\n",
+        encoding="utf-8", newline="\n")
     write_inventories(bundle, sources, {"policySHA256": policy_sha})
     verify(bundle, sources)
 
 
 def verify(bundle, sources):
     policy = load_policy()
-    compliance = json.loads((bundle / "compliance.json").read_text())
-    source_manifest = json.loads((sources / "sources-manifest.json").read_text())
-    manifest = json.loads((bundle / "manifest.json").read_text())
+    compliance = json.loads((bundle / "compliance.json").read_text(encoding="utf-8"))
+    source_manifest = json.loads((sources / "sources-manifest.json").read_text(encoding="utf-8"))
+    manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
     policy_sha = digest(POLICY)
     if any(data.get("policySHA256") != policy_sha for data in [compliance, source_manifest, manifest]):
         raise ComplianceError("PDF-Inventar passt nicht zum geprüften Stand")

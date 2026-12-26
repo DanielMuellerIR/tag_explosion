@@ -15,8 +15,17 @@ struct FileIntegrityTests {
 
     // MARK: - Nutzdaten
 
-    private static let ffmpegPath = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/usr/bin/ffmpeg"]
-        .first { FileManager.default.isExecutableFile(atPath: $0) }
+    private static let ffmpegPath: String? = {
+        #if os(Windows)
+        return try? ExternalToolRunner.locateTool(
+            candidates: ExternalToolRunner.windowsToolCandidates("ffmpeg"),
+            name: "ffmpeg"
+        )
+        #else
+        return ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/usr/bin/ffmpeg"]
+            .first { FileManager.default.isExecutableFile(atPath: $0) }
+        #endif
+    }()
 
     /// Nur ein fehlendes Werkzeug darf Prüfungen deaktivieren. Ein installiertes
     /// ffmpeg, das die Datei nicht dekodieren kann, lässt die Prüfung scheitern.
@@ -75,11 +84,9 @@ struct FileIntegrityTests {
     func readOnlyFileIsRejected() throws {
         let url = try Fixtures.workingCopy("sample.mp3")
         let before = try Data(contentsOf: url)
-        try FileManager.default.setAttributes([.posixPermissions: 0o444],
-                                              ofItemAtPath: url.path)
+        try TestFiles.setReadOnly(url, true)
         defer {
-            try? FileManager.default.setAttributes([.posixPermissions: 0o644],
-                                                   ofItemAtPath: url.path)
+            try? TestFiles.setReadOnly(url, false)
         }
 
         #expect(throws: TagError.self) {
@@ -111,11 +118,11 @@ struct FileIntegrityTests {
     func permissionsChangeBeforeReplace() throws {
         let url = try Fixtures.workingCopy("sample.mp3")
         let before = try Data(contentsOf: url)
-        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path) }
+        defer { try? TestFiles.setReadOnly(url, false) }
 
         #expect(throws: TagError.readOnly(path: url.path)) {
             try AtomicFileRewrite.run(url: url, replacingOriginal: true) {
-                try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: url.path)
+                try TestFiles.setReadOnly(url, true)
             } mutate: { temporary in
                 try Data("geprüfte Ersatzbytes".utf8).write(to: temporary)
             } validate: { _ in }
@@ -123,6 +130,7 @@ struct FileIntegrityTests {
         #expect(try Data(contentsOf: url) == before)
     }
 
+    #if !os(Windows)
     @Test("Schreibgeschützter Ordner bricht vor jeder Änderung ab")
     func readOnlyDirectoryIsRejected() throws {
         let url = try Fixtures.workingCopy("sample.mp3")
@@ -142,6 +150,7 @@ struct FileIntegrityTests {
         }
         #expect(try Data(contentsOf: url) == before)
     }
+    #endif
 
     @Test("Voller Datenträger bricht ab, statt die Datei zu beschädigen",
           .enabled(if: TestVolume.isSupported, "hdiutil nicht verfügbar"))
@@ -256,7 +265,13 @@ struct FileIntegrityTests {
 
         // exiftool würde ein Argument mit führendem "-" als Option lesen. Der
         // Core übergibt deshalb immer den absoluten Pfad.
-        #expect(MediaInfoReader.toolArgument(for: url).hasPrefix("/"))
+        let toolArg = MediaInfoReader.toolArgument(for: url)
+        #if os(Windows)
+        #expect(!toolArg.hasPrefix("-"))
+        #expect(toolArg.count >= 3 && toolArg[toolArg.index(after: toolArg.startIndex)] == ":")
+        #else
+        #expect(toolArg.hasPrefix("/"))
+        #endif
         var fields = try ExifTool.readCoreFields(url: url)
         fields.title = "Bindestrich"
         try ExifTool.writeCoreFields(url: url, fields: fields,
@@ -335,7 +350,7 @@ struct FileIntegrityTests {
     func atomicRewriteLeavesSecondHardlinkOnPreviousVersion() throws {
         let url = try Fixtures.workingCopy("sample.mp3")
         let link = url.deletingLastPathComponent().appendingPathComponent("zweiter-link.mp3")
-        try FileManager.default.linkItem(at: url, to: link)
+        try TestFiles.createHardLink(at: link, to: url)
         let linkedBytesBefore = try Data(contentsOf: link)
         let sharedStamp = try #require(FileStamp.current(of: url))
         #expect(FileStamp.current(of: link)?.hasSameFileIdentity(as: sharedStamp) == true)
@@ -375,8 +390,8 @@ struct FileIntegrityTests {
         #expect(try TagFile.read(at: link).firstValue(for: "ARTIST") == "Über Verweis")
         // Geschrieben wurde die Zieldatei; die Verknüpfung bleibt eine.
         #expect(try TagFile.read(at: real).firstValue(for: "ARTIST") == "Über Verweis")
-        #expect(try FileManager.default.destinationOfSymbolicLink(atPath: link.path)
-                == real.path)
+        let linkTarget = try FileManager.default.destinationOfSymbolicLink(atPath: link.path)
+        #expect(URL(fileURLWithPath: linkTarget).standardizedFileURL == real.standardizedFileURL)
     }
 
     @Test("Fremde Änderung während des Schreibvorgangs bricht vor dem Austausch ab")

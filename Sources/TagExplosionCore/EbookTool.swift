@@ -92,13 +92,22 @@ public enum EbookTool {
 
     // MARK: - Calibre auffinden
 
-    public static let calibreCandidates: [String] = [
-        "ebook-meta",
-        "/opt/homebrew/bin/ebook-meta",
-        "/usr/local/bin/ebook-meta",
-        "/usr/bin/ebook-meta",
-        "/Applications/calibre.app/Contents/MacOS/ebook-meta",
-    ]
+    public static let calibreCandidates: [String] = {
+        #if os(Windows)
+        return ExternalToolRunner.windowsToolCandidates("ebook-meta", extra: [
+            #"C:\Program Files\Calibre2\ebook-meta.exe"#,
+            #"C:\Program Files (x86)\Calibre2\ebook-meta.exe"#,
+        ])
+        #else
+        return [
+            "ebook-meta",
+            "/opt/homebrew/bin/ebook-meta",
+            "/usr/local/bin/ebook-meta",
+            "/usr/bin/ebook-meta",
+            "/Applications/calibre.app/Contents/MacOS/ebook-meta",
+        ]
+        #endif
+    }()
 
     /// Einmal pro Prozess gesucht — eine Calibre-Installation ändert sich zur
     /// Laufzeit nicht, und der Pfad-Scan liefe sonst bei jeder Datei-Operation.
@@ -446,8 +455,8 @@ public enum EbookTool {
                     "-XMP-dc:Description", "-PDF:Subject", "-XMP-dc:Subject", "-PDF:Keywords",
                     "-XMP-dc:Publisher", "-XMP-dc:Language", "-XMP-dc:Date",
                     "-XMP-prism:ISBN", ExternalToolRunner.toolArgument(for: url)]
-        let data = try ExternalToolRunner.run(exe, args, processTimeout: outputLimit == nil ? nil : 15,
-                                              outputLimit: outputLimit, cancellation: cancellation)
+        let data = try ExifTool.run(exe, args, processTimeout: outputLimit == nil ? nil : 15,
+                                    outputLimit: outputLimit, cancellation: cancellation)
         guard let root = try JSONSerialization.jsonObject(with: data) as? [[String: Any]],
               let dict = root.first
         else { return EbookCoreFields() }
@@ -511,7 +520,7 @@ public enum EbookTool {
 
         guard !args.isEmpty else { return }
         let exe = try ExifTool.locateExecutable()
-        _ = try ExternalToolRunner.run(exe, ["-overwrite_original", "-m"] + args + [ExternalToolRunner.toolArgument(for: url)])
+        _ = try ExifTool.run(exe, ["-overwrite_original", "-m"] + args + [ExternalToolRunner.toolArgument(for: url)])
     }
 
     // MARK: - mobi/azw3/fb2 via Calibre ebook-meta
@@ -546,15 +555,8 @@ public enum EbookTool {
         var args = [ExternalToolRunner.toolArgument(for: input)]
         if includeCover { args += ["--get-cover", temp.path] }
         let output = try runCalibre(exe, args, outputLimit: outputLimit, cancellation: cancellation)
-        var lines = ExternalToolText.decodeLossyPlainText(output).components(separatedBy: "\n")
-        // Calibre hängt nach den Metadaten eine lokalisierte Cover-Meldung an.
-        // Nur die Schlusszeile mit unserem einmaligen Zielpfad abtrennen;
-        // ähnlich formulierter Buchtext muss unverändert bleiben.
-        if includeCover, let last = lines.lastIndex(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }),
-           lines[last].trimmingCharacters(in: .whitespaces).hasSuffix(" " + temp.path) {
-            lines.remove(at: last)
-        }
-        let fields = calibreFields(from: lines.joined(separator: "\n"))
+        let fields = calibreFields(from: ExternalToolText.decodeLossyPlainText(output),
+                                   coverPath: includeCover ? temp.path : nil)
         try betweenReads()
         var cover: Artwork?
         if includeCover {
@@ -602,11 +604,22 @@ public enum EbookTool {
         try FileManager.default.setAttributes([.posixPermissions: 0o400], ofItemAtPath: input.path)
     }
 
-    private static func calibreFields(from output: String) -> EbookCoreFields {
+    static func calibreFields(from output: String, coverPath: String?) -> EbookCoreFields {
         var values: [String: String] = [:]
         var currentKey: String?
+        // Swift behandelt CRLF als ein Zeichen. Ein Split nur an LF würde
+        // unter Windows alle folgenden Felder an den ersten Wert anhängen.
+        var lines = output.split(omittingEmptySubsequences: false) {
+            $0 == "\n" || $0 == "\r\n"
+        }.map(String.init)
+        // Calibre hängt nach den Metadaten eine lokalisierte Cover-Meldung an.
+        // Nur die Schlusszeile mit unserem einmaligen Zielpfad abtrennen;
+        // ähnlich formulierter Buchtext muss unverändert bleiben.
+        if let coverPath, let last = lines.lastIndex(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }),
+           lines[last].trimmingCharacters(in: .whitespaces).hasSuffix(" " + coverPath) {
+            lines.remove(at: last)
+        }
         // Nur der abschließende Datensatztrenner ist kein Metadateninhalt.
-        var lines = output.components(separatedBy: "\n")
         if lines.last == "" { lines.removeLast() }
         for line in lines {
             // Label-Zeilen: "Title               : Wert"
@@ -692,9 +705,9 @@ public enum EbookTool {
         if fields.date != original.date {
             // Reines Datum als UTC-Mitternacht übergeben — sonst interpretiert
             // Calibre lokal und die Ausgabe (UTC) rutscht einen Tag zurück.
-            // Ein leerer Wert wird intern als Undefined-Date-Sentinel gespeichert
-            // und beim Lesen oben wieder als leer abgebildet.
-            let date = fields.date.isEmpty ? ""
+            // Bei einem leeren Argument behält Calibre 9.21 den alten Wert
+            // trotz Erfolgsmeldung. Das explizite Undefined-Datum löscht ihn.
+            let date = fields.date.isEmpty ? "0101-01-01T00:00:00+00:00"
                 : (fields.date.count == 10 ? fields.date + "T00:00:00+00:00" : fields.date)
             args += ["--date", date]
         }
@@ -725,9 +738,22 @@ public enum EbookTool {
     /// ebook-meta mit stabiler englischer Ausgabe (Labels sind lokalisiert).
     private static func runCalibre(_ executable: String, _ arguments: [String], outputLimit: Int? = nil,
                                    cancellation: ExternalToolRunner.Cancellation? = nil) throws -> Data {
-        try ExternalToolRunner.run("/usr/bin/env", ["LC_ALL=C", executable] + arguments,
-                                   processTimeout: outputLimit == nil ? nil : 15,
-                                   outputLimit: outputLimit, cancellation: cancellation)
+        #if os(Windows)
+        var environment = ExternalToolRunner.utf8Environment()
+        environment["LC_ALL"] = "C"
+        environment["CALIBRE_OVERRIDE_LANG"] = "en"
+        environment["PYTHONIOENCODING"] = "utf-8"
+        environment["PYTHONUTF8"] = "1"
+        return try ExternalToolRunner.run(executable, arguments,
+                                          processTimeout: outputLimit == nil ? nil : 15,
+                                          outputLimit: outputLimit,
+                                          environment: environment,
+                                          cancellation: cancellation)
+        #else
+        return try ExternalToolRunner.run("/usr/bin/env", ["LC_ALL=C", executable] + arguments,
+                                          processTimeout: outputLimit == nil ? nil : 15,
+                                          outputLimit: outputLimit, cancellation: cancellation)
+        #endif
     }
 
     // MARK: - Intern

@@ -48,16 +48,25 @@ final class FinderSelection: Sendable {
     private let mediaContext = OSAllocatedUnfairLock<MediaContext?>(initialState: nil)
 
     // Nur das Panel entscheidet, welche Beobachtung tatsächlich sichtbar wird.
+    /// Übernimmt den sichtbaren Kontext; bei gleicher Fensterkennung verwirft ein
+    /// bloßer `AXDocument`-Timeout (`.unknown`) den zuletzt bekannten Ordner nicht.
+    /// `nil` setzt den Kontext beim Schließen vollständig zurück.
     func setVisibleContext(_ context: MediaContext?) {
-        mediaContext.withLock { $0 = context }
+        mediaContext.withLock { previous in
+            guard let context else {
+                previous = nil
+                return
+            }
+            if previous?.window != context.window || context.document != .unknown {
+                previous = context
+            }
+        }
     }
 
     /// Auch dieselbe Datei kann in einem anderen Fenster oder einer Suche
     /// ausgewählt sein. Ein Timeout allein verwirft den bekannten Ordner nicht.
     func confirmVisibleContext(_ context: MediaContext) {
-        mediaContext.withLock { previous in
-            if previous?.window != context.window || context.document != .unknown { previous = context }
-        }
+        setVisibleContext(context)
     }
 
     func contextChanged(_ candidate: MediaContext) -> Bool {

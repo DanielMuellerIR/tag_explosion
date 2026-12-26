@@ -2,6 +2,7 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
+import TagExplosionTestSupport
 import Testing
 @testable import TagExplosionCore
 
@@ -131,8 +132,8 @@ struct LookupHTTPTests {
         #expect(data == Data("status".utf8))
     }
 
-    #if os(Linux)
-    @Test("Linux lehnt eine übergebene Session mit Delegate vor dem Lookup ab")
+    #if os(Linux) || os(Windows)
+    @Test("Linux/Windows lehnt eine übergebene Session mit Delegate vor dem Lookup ab")
     func rejectsUnsupportedSuppliedDelegate() async {
         let session = URLSession(configuration: configuration(), delegate: LookupSessionPolicy(), delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
@@ -434,9 +435,16 @@ private struct LookupLoopbackServer {
         completed.enter()
         DispatchQueue.global(qos: .utility).async {
             defer { completed.leave() }
+            #if os(Windows)
+            guard let python = TestProcessTools.pythonExecutable() else { return }
+            _ = try? ExternalToolRunner.run(python,
+                ["-c", Self.script, String(connectStatus), addressFile.path],
+                processTimeout: 60, cancellation: cancellation)
+            #else
             _ = try? ExternalToolRunner.run("/usr/bin/python3",
                 ["-c", Self.script, String(connectStatus), addressFile.path],
                 processTimeout: 60, cancellation: cancellation)
+            #endif
         }
         let deadline = DispatchTime.now() + .seconds(8)
         var address = try? String(contentsOf: addressFile, encoding: .utf8)

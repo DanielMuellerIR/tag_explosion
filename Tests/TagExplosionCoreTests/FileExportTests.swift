@@ -1,4 +1,5 @@
 import Foundation
+import TagExplosionTestSupport
 import Testing
 @testable import TagExplosionCore
 
@@ -16,13 +17,17 @@ struct FileExportTests {
         try withDirectory { root in
             let target = root.appendingPathComponent("cover.bin")
             let alias = root.appendingPathComponent("original.bin")
+            #if os(Windows)
+            let backup = TrashBackup(windowsBackupRoot: root.appendingPathComponent("trash"))
+            #else
             let backup = TrashBackup(xdgTrash: XDGTrash(dataHome: root.appendingPathComponent("trash")))
+            #endif
             backup.isEnabled = true
             let old = Data([1, 2, 3]), new = Data([4, 5])
             try FileExport.write(old, to: target, backup: backup)
             #expect(try Data(contentsOf: target) == old)
             #expect(backup.currentFolders.isEmpty)
-            try FileManager.default.linkItem(at: target, to: alias)
+            try TestFiles.createHardLink(at: alias, to: target)
             try FileExport.write(new, to: target, backup: backup)
             #expect(try Data(contentsOf: target) == new)
             #expect(try Data(contentsOf: alias) == old)

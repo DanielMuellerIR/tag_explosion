@@ -40,17 +40,62 @@ public final class DesktopService {
     }
     private var coverJobs: [String: CoverJob] = [:]
     private let convertArtwork: @Sendable (Artwork, CoverTools.Conversion, ExternalToolRunner.Cancellation) throws -> Artwork
+    private let engineVersion: String
 
-    public init() {
+    public init(version: String = "") {
+        self.engineVersion = version
         convertArtwork = { try CoverTools.convert($0, $1, cancellation: $2) }
         AppModel.applySafeMode()
     }
 
     // Headless-Tests arbeiten ausschließlich mit selbst erzeugten Puffern.
-    init(models: [String: AppModel], convertArtwork: @escaping @Sendable (Artwork, CoverTools.Conversion, ExternalToolRunner.Cancellation) throws -> Artwork) {
+    init(models: [String: AppModel], version: String = "", convertArtwork: @escaping @Sendable (Artwork, CoverTools.Conversion, ExternalToolRunner.Cancellation) throws -> Artwork) {
         self.models = models
         self.revisions = models.mapValues { _ in 0 }
+        self.engineVersion = version
         self.convertArtwork = convertArtwork
+    }
+
+    private static var platformName: String {
+        #if os(Windows)
+        return "windows"
+        #elseif os(macOS)
+        return "macos"
+        #elseif os(Linux)
+        return "linux"
+        #else
+        return "unknown"
+        #endif
+    }
+
+    private static var architectureName: String {
+        #if arch(x86_64)
+        return "x86_64"
+        #elseif arch(arm64)
+        return "arm64"
+        #elseif arch(i386)
+        return "x86"
+        #elseif arch(arm)
+        return "arm"
+        #else
+        return "unknown"
+        #endif
+    }
+
+    private static var usesSessionBackup: Bool {
+        #if os(Windows)
+        return true
+        #else
+        return false
+        #endif
+    }
+
+    private var canSuspendForLifecycleAction: Bool {
+        !writing && !updating && closingSessions.isEmpty && coverJobs.isEmpty
+            && validation.isEmpty && infoJobs.isEmpty && models.values.allSatisfy {
+                !$0.hasDirtyEntries && !$0.hasSavingEntries && !$0.hasRunningExports
+                    && !$0.isLoading && !$0.isDestructiveActionLocked
+            }
     }
 
     public func handle(_ request: DesktopRequest) async -> DesktopResponse {
@@ -165,17 +210,28 @@ public final class DesktopService {
     private func perform(_ request: DesktopRequest) async throws -> DesktopValue {
         let p = request.params
         if request.method == "hello" {
-            return .object(["protocolVersion": .number(1), "pdfExtraction": .bool(EInvoiceReader.isPDFExtractionAvailable),
-                            "coverConversion": .bool(CoverTools.isConversionAvailable)])
+            return .object([
+                "protocolVersion": .number(1),
+                "pdfExtraction": .bool(EInvoiceReader.isPDFExtractionAvailable),
+                "coverConversion": .bool(CoverTools.isConversionAvailable),
+                "platform": .string(Self.platformName),
+                "architecture": .string(Self.architectureName),
+                "version": .string(engineVersion),
+                "sessionBackup": .bool(Self.usesSessionBackup),
+            ])
         }
         if request.method == "endUpdate" { updating = false; return .bool(true) }
         if request.method == "prepareUpdate" || request.method == "beginUpdate" {
-            let allowed = !writing && !updating && closingSessions.isEmpty && coverJobs.isEmpty
-                && validation.isEmpty && infoJobs.isEmpty && models.values.allSatisfy {
-                    !$0.hasSavingEntries && !$0.hasRunningExports && !$0.isLoading && !$0.isDestructiveActionLocked
-                }
+            let allowed = canSuspendForLifecycleAction
             if request.method == "beginUpdate", allowed { updating = true }
             return .bool(allowed)
+        }
+        if request.method == "shutdown" {
+            guard canSuspendForLifecycleAction else {
+                return .object(["ok": .bool(false), "cleanedSessions": .number(0)])
+            }
+            let cleaned = TrashBackup.shared.cleanUpSessionOnExit()
+            return .object(["ok": .bool(true), "cleanedSessions": .number(Double(cleaned))])
         }
         if request.method == "lookupAuthorization" {
             let allowed = preferences.onlineLookupEnabled

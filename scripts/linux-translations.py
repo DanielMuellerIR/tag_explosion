@@ -54,7 +54,7 @@ output += 'const english = ' + json.dumps(translations, ensure_ascii=False, inde
 output += "let language = navigator.language;\nexport function setLanguage(value) { language = value; }\nexport function translate(text) { return language.toLowerCase().startsWith('de') ? text : (english[text] || text); }\n"
 write_or_check('Linux/frontend/translations.js', output)
 
-output = "// Generiert aus dem gemeinsamen String-Catalog; nicht von Hand bearbeiten.\n#if os(Linux)\nenum ApplicationTranslations {\n    static let english: [String: String] = [\n"
+output = "// Generiert aus dem gemeinsamen String-Catalog; nicht von Hand bearbeiten.\n#if os(Linux) || os(Windows)\nenum ApplicationTranslations {\n    static let english: [String: String] = [\n"
 output += ",\n".join("        " + json.dumps(key, ensure_ascii=False) + ": " + json.dumps(value, ensure_ascii=False) for key, value in translations.items())
 output += "\n    ]\n}\n#endif\n"
 write_or_check('Sources/TagExplosionApplication/ApplicationTranslations.swift', output)

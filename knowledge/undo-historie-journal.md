@@ -91,6 +91,11 @@ fest: Originalpfad (kanonisch), Sicherungspfad, Zeit, Größe, SHA-256, Auslöse
   gibt es Export/Import (`TagArchive`).
 - Linux: Ohne Papierkorb entsteht keine Sicherung und damit kein Journal-
   Eintrag (AP16).
+- Windows-Prune (`deleteWindowsBackupCopies`): Vor der No-Follow-Prüfung
+  ausschließlich das Elternverzeichnis kanonisieren und den letzten
+  Pfadbestandteil unverändert prüfen, damit ein abgelaufener Symlink keine
+  weiterhin benötigte Sicherung trifft. Hinweis: Ein macOS-Symlinktest deckt
+  Windows-Reparse-Points nicht ab.
 
 ## Tests
 

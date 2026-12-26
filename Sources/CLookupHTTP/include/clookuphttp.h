@@ -19,14 +19,14 @@ typedef struct {
     const uint8_t *body;
     size_t body_count;
     bool has_body;
-    long connect_timeout_ms;
+    int64_t connect_timeout_ms;
     void *context;
     tagx_lookup_receive receive_header;
     tagx_lookup_receive receive_body;
     tagx_lookup_cancelled is_cancelled;
 } tagx_lookup_transfer;
 
-int tagx_lookup_perform(const tagx_lookup_transfer *transfer, long *status, bool *can_try_next_proxy);
+int tagx_lookup_perform(const tagx_lookup_transfer *transfer, int64_t *status, bool *can_try_next_proxy);
 const char *tagx_lookup_error_description(int code);
 bool tagx_lookup_is_timeout(int code);
 

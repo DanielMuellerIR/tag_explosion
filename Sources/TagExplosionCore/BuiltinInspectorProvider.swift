@@ -209,7 +209,7 @@ struct BuiltinInspectorProvider: InspectorProvider {
             }
         }
         let executable = try ExifTool.locateExecutable()
-        let data = try ExternalToolRunner.run(executable,
+        let data = try ExifTool.run(executable,
             ["-use", "MWG", "-j", "-G1", "-s", ExternalToolRunner.toolArgument(for: url)],
             processTimeout: 15, outputLimit: metadataBytes, cancellation: cancellation)
         let groups = try ExifTool.parseGroups(data)
@@ -468,10 +468,11 @@ extension ZipContainer {
         let item = InspectorEmbeddedItem(memberID: id, displayName: name, formatID: format.subformat,
                                          byteSize: size, mimeType: mime)
         return InspectorMember(item: item, format: format) { limit, cancellation in
-            let archive = try InspectorZip.open(source)
-            guard let entry = archive[path], entry.type == .file else { throw InspectorError.unavailableMember(id) }
-            guard entry.uncompressedSize <= limit else { throw InspectorError.limitExceeded }
-            return try data(of: entry, in: archive, maximumSize: limit, cancellation: cancellation)
+            try InspectorZip.withArchive(source) { archive in
+                guard let entry = archive[path], entry.type == .file else { throw InspectorError.unavailableMember(id) }
+                guard entry.uncompressedSize <= limit else { throw InspectorError.limitExceeded }
+                return try data(of: entry, in: archive, maximumSize: limit, cancellation: cancellation)
+            }
         }
     }
 }

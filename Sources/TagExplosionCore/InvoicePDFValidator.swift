@@ -73,22 +73,37 @@ enum InvoicePDFValidator {
         guard let pdf = input.pdf else { throw Failure.invalidReport }
         try inspect(bundle)
         _ = try InvoiceValidationPackage.inspect(kositBundle, cancellation: cancellation)
+        #if os(Windows)
+        let temporary = try WindowsPlatform.createASCIISafeTempDirectory(prefix: "tagx-pdfa")
+        #else
         let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("tagx-pdfa-\(UUID())")
         try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true,
             attributes: [.posixPermissions: 0o700])
+        #endif
         defer { try? FileManager.default.removeItem(at: temporary) }
         let snapshot = temporary.appendingPathComponent("invoice.pdf")
         try pdf.write(to: snapshot)
-        var environment = ExternalToolRunner.utf8Environment()
-        for key in ["JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS", "CLASSPATH"] { environment.removeValue(forKey: key) }
+        let environment = ExternalToolRunner.removingEnvironmentVariables(
+            namedCaseInsensitive: ["JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS", "CLASSPATH"],
+            from: ExternalToolRunner.utf8Environment()
+        )
         let java = ValidationRuntime.java(in: kositBundle)
+        #if os(Windows)
+        let tempArg = WindowsPlatform.asciiSafeToolPath(for: temporary)
+        let jarArg = WindowsPlatform.asciiSafeToolPath(for: bundle.appendingPathComponent("validator.jar"))
+        let snapshotArg = WindowsPlatform.asciiSafeToolPath(for: snapshot)
+        #else
+        let tempArg = temporary.path
+        let jarArg = bundle.appendingPathComponent("validator.jar").path
+        let snapshotArg = snapshot.path
+        #endif
         let completion = try ExternalToolRunner.runResult(java.path, [
             "-Xmx512m", "-Djava.awt.headless=true", "-Dfile.encoding=UTF-8",
             "-Djavax.xml.accessExternalDTD=", "-Djavax.xml.accessExternalSchema=",
-            "-Djavax.xml.accessExternalStylesheet=", "-Duser.home=\(temporary.path)",
-            "-jar", bundle.appendingPathComponent("validator.jar").path,
+            "-Djavax.xml.accessExternalStylesheet=", "-Duser.home=\(tempArg)",
+            "-jar", jarArg,
             "--format", "xml", "--flavour", "0", "--defaultflavour", "3b",
-            "--maxfailuresdisplayed", "5", snapshot.path,
+            "--maxfailuresdisplayed", "5", snapshotArg,
         ], processTimeout: timeout, outputLimit: 8 * 1024 * 1024, environment: environment, cancellation: cancellation)
         guard case .exited(let exitCode) = completion.termination,
               [0, 1].contains(exitCode) else { throw Failure.invalidReport }

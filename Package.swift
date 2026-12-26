@@ -11,9 +11,40 @@ let pdfTargets: [Target] = [
     .systemLibrary(name: "CQPDF", pkgConfig: "libqpdf", providers: [.apt(["libqpdf-dev"])]),
     .target(name: "CPDFShim", dependencies: ["CQPDF"]),
 ]
+#elseif os(Windows)
+let pdfDependencies: [Target.Dependency] = ["CPDFShim"]
+let pdfTargets: [Target] = [
+    .systemLibrary(name: "CQPDF"),
+    .target(name: "CPDFShim", dependencies: ["CQPDF"], linkerSettings: [.linkedLibrary("qpdf")]),
+]
 #else
 let pdfDependencies: [Target.Dependency] = []
 let pdfTargets: [Target] = []
+#endif
+
+#if os(Windows)
+let cTagLibTarget: Target = .systemLibrary(name: "CTagLib")
+let cTagShimLinkerSettings: [LinkerSetting] = [.linkedLibrary("tag"), .linkedLibrary("tag_c")]
+let curlLinkedLibrary = "libcurl_imp"
+let win32Dependencies: [Target.Dependency] = ["CWin32Shim"]
+let win32Targets: [Target] = [
+    .target(name: "CWin32Shim", linkerSettings: [
+        .linkedLibrary("Advapi32"),
+        .linkedLibrary("Ole32"),
+        .linkedLibrary("Windowscodecs"),
+        .linkedLibrary("Winhttp"),
+    ]),
+]
+#else
+let cTagLibTarget: Target = .systemLibrary(
+    name: "CTagLib",
+    pkgConfig: "taglib_c",
+    providers: [.brew(["taglib"]), .apt(["libtag-dev", "libtag1-dev"])]
+)
+let cTagShimLinkerSettings: [LinkerSetting] = []
+let curlLinkedLibrary = "curl"
+let win32Dependencies: [Target.Dependency] = []
+let win32Targets: [Target] = []
 #endif
 
 let package = Package(
@@ -33,30 +64,27 @@ let package = Package(
     dependencies: [
         // Apache-2.0, MIT-kompatibel
         .package(url: "https://github.com/apple/swift-argument-parser", from: "1.3.0"),
-        // MIT — ZIP-Container-Zugriff für EPUB (läuft auch unter Linux)
-        .package(url: "https://github.com/weichsel/ZIPFoundation", from: "0.9.19"),
+        // MIT — ZIP-Container-Zugriff für EPUB (läuft auf macOS, Linux und Windows ab 0.9.21)
+        .package(url: "https://github.com/weichsel/ZIPFoundation", from: "0.9.21"),
     ],
     targets: [
-        // System-TagLib (Homebrew: `brew install taglib`, Debian/Ubuntu: libtag-dev).
-        // Liefert Include-/Linker-Flags über pkg-config an abhängige Targets.
-        .systemLibrary(
-            name: "CTagLib",
-            pkgConfig: "taglib_c",
-            providers: [.brew(["taglib"]), .apt(["libtag-dev", "libtag1-dev"])]
-        ),
+        // System-TagLib (Homebrew: `brew install taglib`, Debian/Ubuntu: libtag-dev, Windows: gepinnte tag.dll).
+        // Liefert Include-/Linker-Flags über pkg-config (macOS/Linux) bzw. Build-Flags (Windows).
+        cTagLibTarget,
         // Eigener C++-Shim (MIT): einziger Berührungspunkt mit der TagLib-C++-API.
         .target(
             name: "CTagShim",
-            dependencies: ["CTagLib"]
+            dependencies: ["CTagLib"],
+            linkerSettings: cTagShimLinkerSettings
         ),
         // E-Rechnungs-Leser (nur Anzeige): ZUGFeRD/Factur-X/XRechnung/Peppol.
         // Bewusst ohne TagLib-/ZIP-Abhängigkeit; die PDF-Extraktion nutzt
-        // CoreGraphics auf macOS und QPDF auf Linux.
+        // CoreGraphics auf macOS und QPDF auf Linux/Windows.
         .target(
             name: "EInvoiceCore",
             dependencies: pdfDependencies
         ),
-        .target(name: "CLookupHTTP", linkerSettings: [.linkedLibrary("curl")]),
+        .target(name: "CLookupHTTP", linkerSettings: [.linkedLibrary(curlLinkedLibrary)]),
         .target(name: "CXZShim", linkerSettings: [.linkedLibrary("lzma")]),
         // Portabler Kern: Datenmodell, Tag-IO, MediaInfo-Wrapper. Kein AppKit/SwiftUI.
         .target(
@@ -67,10 +95,14 @@ let package = Package(
                 "CXZShim",
                 "EInvoiceCore",
                 .product(name: "ZIPFoundation", package: "ZIPFoundation"),
-            ]
+            ] + win32Dependencies
         ),
         .target(name: "TagExplosionApplication", dependencies: ["TagExplosionCore", "EInvoiceCore"]),
-        .executableTarget(name: "TagExplosionDesktopEngine", dependencies: ["TagExplosionApplication"]),
+        .executableTarget(
+            name: "TagExplosionDesktopEngine",
+            dependencies: ["TagExplosionApplication"],
+            plugins: ["TagxVersionPlugin"]
+        ),
         // CLI für Headless-Betrieb, Tests und Batch-Skripting.
         .executableTarget(
             name: "tagx",
@@ -80,9 +112,14 @@ let package = Package(
             ],
             plugins: ["TagxVersionPlugin"]
         ),
+        .executableTarget(
+            name: "TagxVersionGenerator",
+            path: "Plugins/TagxVersionGenerator"
+        ),
         .plugin(
             name: "TagxVersionPlugin",
             capability: .buildTool(),
+            dependencies: ["TagxVersionGenerator"],
             path: "Plugins/TagxVersionPlugin"
         ),
         // Nur von Tests verwendet; nicht Bestandteil des App-Bundles.
@@ -99,6 +136,6 @@ let package = Package(
             name: "TagxTests",
             dependencies: ["TagExplosionCore", "TagExplosionTestSupport", "tagx"]
         ),
-    ] + pdfTargets,
+    ] + pdfTargets + win32Targets,
     cxxLanguageStandard: .cxx17
 )

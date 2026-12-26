@@ -130,14 +130,19 @@ struct DocumentFileSignaturesTests {
     }
 
     private func sniffArchive(_ files: [(String, Data)]) throws -> String? {
-        let archive = try Archive(data: Data(), accessMode: .create)
-        for (path, bytes) in files {
-            try archive.addEntry(with: path, type: .file, uncompressedSize: Int64(bytes.count),
-                                 compressionMethod: .none) { position, count in
-                bytes.subdata(in: Int(position)..<(Int(position) + count))
+        let zipURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("tagx-sniff-zip-\(UUID().uuidString).zip")
+        defer { try? FileManager.default.removeItem(at: zipURL) }
+        do {
+            let archive = try Archive(url: zipURL, accessMode: .create)
+            for (path, bytes) in files {
+                try archive.addEntry(with: path, type: .file, uncompressedSize: Int64(bytes.count),
+                                     compressionMethod: .none) { position, count in
+                    bytes.subdata(in: Int(position)..<(Int(position) + count))
+                }
             }
         }
-        return try sniffFile(#require(archive.data))
+        return try sniffFile(try Data(contentsOf: zipURL))
     }
 
     private func sniffFile(_ bytes: Data) throws -> String? {

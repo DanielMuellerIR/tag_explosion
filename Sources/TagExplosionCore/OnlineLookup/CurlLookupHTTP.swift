@@ -2,8 +2,10 @@ import CLookupHTTP
 import Foundation
 #if canImport(Darwin)
 import Darwin
-#else
+#elseif canImport(Glibc)
 import Glibc
+#elseif canImport(ucrt)
+import ucrt
 #endif
 
 struct CurlLookupProxy: Sendable, Equatable {
@@ -22,6 +24,8 @@ enum CurlLookupHTTP {
     static func send(_ request: LookupHTTPRequest) async throws -> LookupHTTPResponse {
         #if os(macOS)
         try await send(request, resolvingProxies: MacLookupProxy.systemRoutes)
+        #elseif os(Windows)
+        try await send(request, resolvingProxies: WindowsLookupProxy.systemRoutes)
         #else
         try await send(request, resolvingProxies: { _, _ in [CurlLookupProxy(address: nil)] })
         #endif
@@ -173,6 +177,14 @@ enum CurlLookupHTTP {
             self.cancellation = cancellation
         }
 
+        private static func duplicateCString(_ value: String) -> UnsafeMutablePointer<CChar>? {
+            #if os(Windows)
+            return _strdup(value)
+            #else
+            return strdup(value)
+            #endif
+        }
+
         func perform(_ request: LookupHTTPRequest, proxy: CurlLookupProxy,
                      connectTimeoutMilliseconds: Int) throws -> LookupHTTPResponse {
             guard Self.isToken(request.method),
@@ -180,14 +192,14 @@ enum CurlLookupHTTP {
                 throw URLError(.badURL)
             }
             let lines = request.headers.map { name, value in
-                strdup(value.isEmpty ? "\(name);" : "\(name): \(value)")
+                Self.duplicateCString(value.isEmpty ? "\(name);" : "\(name): \(value)")
             }
             defer { lines.forEach { free($0) } }
             guard lines.allSatisfy({ $0 != nil }) else { throw URLError(.resourceUnavailable) }
             let headerPointers = lines.map { UnsafePointer($0) }
-            let proxyAddress = proxy.address.flatMap { strdup($0) }
-            let proxyUsername = proxy.username.flatMap { strdup($0) }
-            let proxyPassword = proxy.password.flatMap { strdup($0) }
+            let proxyAddress = proxy.address.flatMap { Self.duplicateCString($0) }
+            let proxyUsername = proxy.username.flatMap { Self.duplicateCString($0) }
+            let proxyPassword = proxy.password.flatMap { Self.duplicateCString($0) }
             defer {
                 free(proxyAddress)
                 free(proxyUsername)
@@ -197,7 +209,7 @@ enum CurlLookupHTTP {
                   proxy.username == nil || proxyUsername != nil,
                   proxy.password == nil || proxyPassword != nil else { throw URLError(.resourceUnavailable) }
             let requestBody = request.body ?? Data()
-            var responseStatus = 0
+            var responseStatus: Int64 = 0
             var canTryNextProxy = false
             let code = request.url.absoluteString.withCString { url in
                 request.method.withCString { method in
@@ -209,7 +221,7 @@ enum CurlLookupHTTP {
                                 proxy_password: UnsafePointer(proxyPassword), headers: headers.baseAddress,
                                 header_count: headers.count,
                                 body: bytes.bindMemory(to: UInt8.self).baseAddress, body_count: bytes.count,
-                                has_body: request.body != nil, connect_timeout_ms: connectTimeoutMilliseconds,
+                                has_body: request.body != nil, connect_timeout_ms: Int64(connectTimeoutMilliseconds),
                                 context: Unmanaged.passUnretained(self).toOpaque(),
                                 receive_header: { context, bytes, count in
                                     Unmanaged<Transfer>.fromOpaque(context!).takeUnretainedValue()
@@ -234,7 +246,7 @@ enum CurlLookupHTTP {
                 if tagx_lookup_is_timeout(code), !canTryNextProxy { throw URLError(.timedOut) }
                 guard code == 0 else { throw TransferError(code: code, canTryNextProxy: canTryNextProxy) }
             }
-            return LookupHTTPResponse(statusCode: redirectLocation == nil ? responseStatus : status,
+            return LookupHTTPResponse(statusCode: redirectLocation == nil ? Int(responseStatus) : status,
                                       headers: headers, body: body)
         }
 

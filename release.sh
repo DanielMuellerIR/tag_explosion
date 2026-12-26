@@ -45,7 +45,21 @@ dist="$here/dist"
 dmg="$dist/TagExplosion-$version.dmg"
 [ -f "$dmg" ] || { echo "✗ DMG fehlt: $dmg" >&2; exit 1; }
 
-# Beweisen, dass das ausgelieferte DMG wirklich gestapelt ist.
+# Zugehöriges TagLib-Originalarchiv (LGPL-2.1) für den Release bereitstellen.
+taglib_version="$(sed -n 's/^version="\([^"]*\)"/\1/p' "$here/scripts/prepare-portable-taglib.sh" | head -n 1)"
+taglib_name="taglib-$taglib_version.tar.gz"
+taglib_cache="${TAGX_PORTABLE_TAGLIB_CACHE:-$here/build/vendor}/$taglib_name"
+if [ ! -f "$dist/$taglib_name" ]; then
+    mkdir -p "$(dirname "$taglib_cache")"
+    if [ ! -f "$taglib_cache" ]; then
+        curl -fsSL -o "$taglib_cache.tmp.$$" "https://taglib.org/releases/$taglib_name"
+        mv "$taglib_cache.tmp.$$" "$taglib_cache"
+    fi
+    cp "$taglib_cache" "$dist/$taglib_name"
+fi
+
+# Beweisen, dass das ausgelieferte DMG wirklich gestapelt ist und alle
+# verpflichtenden Quellenarchive (KoSIT, veraPDF, TagLib) passen.
 xcrun stapler validate "$dmg"
 python3 "$here/scripts/verify-validation-distribution.py" "$dmg" --artifacts "$dist" --version "$version"
 

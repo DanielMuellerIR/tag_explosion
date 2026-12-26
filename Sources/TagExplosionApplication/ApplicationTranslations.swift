@@ -1,5 +1,5 @@
 // Generiert aus dem gemeinsamen String-Catalog; nicht von Hand bearbeiten.
-#if os(Linux)
+#if os(Linux) || os(Windows)
 enum ApplicationTranslations {
     static let english: [String: String] = [
         "%@ existiert bereits in diesem Ordner.": "%@ already exists in this folder.",

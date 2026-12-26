@@ -6,8 +6,17 @@ import TagExplosionTestSupport
 import Testing
 @testable import TagExplosionCore
 
-private let ffprobePath = ["/opt/homebrew/bin/ffprobe", "/usr/local/bin/ffprobe", "/usr/bin/ffprobe"]
-    .first { FileManager.default.isExecutableFile(atPath: $0) }
+private let ffprobePath: String? = {
+    #if os(Windows)
+    return try? ExternalToolRunner.locateTool(
+        candidates: ExternalToolRunner.windowsToolCandidates("ffprobe"),
+        name: "ffprobe"
+    )
+    #else
+    return ["/opt/homebrew/bin/ffprobe", "/usr/local/bin/ffprobe", "/usr/bin/ffprobe"]
+        .first { FileManager.default.isExecutableFile(atPath: $0) }
+    #endif
+}()
 
 /// Kapitel, wie ffprobe sie sieht — der externe Beweis, dass andere Programme
 /// unsere Kapitel lesen können (nicht nur TagLib selbst).

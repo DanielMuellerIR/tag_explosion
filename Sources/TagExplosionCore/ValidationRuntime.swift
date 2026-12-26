@@ -6,6 +6,8 @@ enum ValidationRuntime {
     static var operatingSystem: String {
         #if os(Linux)
         "linux"
+        #elseif os(Windows)
+        "windows"
         #else
         "macos"
         #endif
@@ -21,6 +23,12 @@ enum ValidationRuntime {
     }
     static var target: String { operatingSystem + "-" + architecture }
     static func java(in package: URL) -> URL {
-        package.appendingPathComponent(operatingSystem == "linux" ? "runtime/bin/java" : "runtime/Contents/Home/bin/java")
+        #if os(Windows)
+        package.appendingPathComponent("runtime/bin/java.exe")
+        #elseif os(Linux)
+        package.appendingPathComponent("runtime/bin/java")
+        #else
+        package.appendingPathComponent("runtime/Contents/Home/bin/java")
+        #endif
     }
 }

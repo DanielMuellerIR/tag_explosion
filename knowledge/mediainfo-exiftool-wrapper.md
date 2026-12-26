@@ -1,4 +1,14 @@
-# mediainfo/exiftool-Wrapper: Fallen (Stand 2026-08-29)
+# mediainfo/exiftool-Wrapper: Fallen (Stand 2026-12-26)
+
+## Windows: gleichnamige Programme
+
+Die GUI und die Kommandozeile heißen beide `MediaInfo.exe`. Bei automatischer
+Suche kann auch ohne PATH-Eintrag die GUI im Programme-Ordner auftauchen.
+Sie wartet auf Eingaben, bis der Inspektor nach 15 Sekunden abbricht.
+`MediaInfoReader` prüft deshalb vor dem Aufruf das Subsystem im PE-Header.
+Nur Konsolenprogramme kommen infrage, auch bei expliziter Pfadangabe.
+Der [WinGet-Eintrag für die CLI](https://github.com/microsoft/winget-pkgs/tree/master/manifests/m/MediaArea/MediaInfo/26.12)
+heißt `MediaArea.MediaInfo`.
 
 ## mediainfo (26.05)
 

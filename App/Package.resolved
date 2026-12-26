@@ -1,5 +1,5 @@
 {
-  "originHash" : "da51f035bbe9d98885f16ebfb1a62af14e13309bba8090f7d1b2f813a6765da5",
+  "originHash" : "7230eeb12ca0363ef038122c523997f651040bba78519aa9da4e3d2d0bff3165",
   "pins" : [
     {
       "identity" : "sparkle",
@@ -24,8 +24,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/weichsel/ZIPFoundation",
       "state" : {
-        "revision" : "22787ffb59de99e5dc1fbfe80b19c97a904ad48d",
-        "version" : "0.9.20"
+        "revision" : "e7048f0569f0ba37df26f8357f560b9d25e9a284",
+        "version" : "0.9.21"
       }
     }
   ],

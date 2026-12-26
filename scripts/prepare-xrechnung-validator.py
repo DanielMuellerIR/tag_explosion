@@ -67,14 +67,21 @@ def package_validator(source, destination):
 
 
 def main():
+    default_arch = {
+        "amd64": "x86_64",
+        "x86_64": "x86_64",
+        "arm64": "arm64",
+        "aarch64": "arm64",
+    }.get(platform.machine().lower(), platform.machine())
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--arch", choices=RUNTIMES, default=platform.machine())
+    parser.add_argument("--arch", choices=RUNTIMES, default=default_arch)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--sources-output", type=Path, help="Passendes Quellenpaket; Standard: <output>-sources")
-    parser.add_argument("--os", choices=["macos", "linux"], default="macos" if platform.system() == "Darwin" else "linux")
+    parser.add_argument("--os", choices=["macos", "linux", "windows"],
+                        default="macos" if platform.system() == "Darwin" else ("windows" if platform.system() == "Windows" else "linux"))
     args = parser.parse_args()
-    if args.arch not in RUNTIMES or (args.os == "linux" and args.arch != "x86_64"):
-        parser.error("Unterstützt werden macOS arm64/x86_64 und Linux x86_64.")
+    if args.arch not in RUNTIMES or (args.os in ("linux", "windows") and args.arch != "x86_64"):
+        parser.error("Unterstützt werden macOS arm64/x86_64 sowie Linux und Windows x86_64.")
     root = Path(__file__).resolve().parent.parent
     destination = (args.output or root / ".build" / ("xrechnung-validator-" + (args.os + "-" if args.os != "macos" else "") + args.arch)).resolve()
     source_destination = (args.sources_output or Path(str(destination) + "-sources")).resolve()
@@ -89,10 +96,17 @@ def main():
     java_arch, java_hash = RUNTIMES[args.arch]
     if args.os == "linux":
         java_hash = "2413149700df0f7d440500a84a8f764c535f21e5a5e87d38328b64eec2c5b500"
+    elif args.os == "windows":
+        java_hash = "d35f31e712f0fcf6ac5a093edc90204fbff22f720ba3950bd09d331d5e621636"
     artifacts = dict(ARTIFACTS)
-    artifacts["runtime.tar.gz"] = (
-        JAVA_RELEASE + "/OpenJDK21U-jre_" + java_arch + ("_mac" if args.os == "macos" else "_linux") + "_hotspot_21.0.12.1_1.tar.gz", java_hash
-    )
+    if args.os == "windows":
+        artifacts["runtime.zip"] = (
+            JAVA_RELEASE + "/OpenJDK21U-jre_" + java_arch + "_windows_hotspot_21.0.12.1_1.zip", java_hash
+        )
+    else:
+        artifacts["runtime.tar.gz"] = (
+            JAVA_RELEASE + "/OpenJDK21U-jre_" + java_arch + ("_mac" if args.os == "macos" else "_linux") + "_hotspot_21.0.12.1_1.tar.gz", java_hash
+        )
     # Erst nach vollständigem Download und Prüfung veröffentlichen. Ein
     # abgebrochener Lauf hinterlässt kein scheinbar fertiges Prüfpaket.
     with tempfile.TemporaryDirectory(prefix="kosit-prepare-", dir=destination.parent) as temporary:
@@ -108,8 +122,13 @@ def main():
         prepare_facturx(package / "configuration", root / ".validation-build/downloads")
         runtime = work / "runtime"
         runtime.mkdir()
-        subprocess.run(["/usr/bin/tar", "-xzf", str(work / "runtime.tar.gz"), "-C", str(runtime)], check=True)
-        java_bundles = list(runtime.glob("*/Contents")) if args.os == "macos" else list(runtime.glob("*/bin/java"))
+        if args.os == "windows":
+            with zipfile.ZipFile(work / "runtime.zip") as archive:
+                archive.extractall(runtime)
+            java_bundles = list(runtime.glob("*/bin/java.exe"))
+        else:
+            subprocess.run(["/usr/bin/tar", "-xzf", str(work / "runtime.tar.gz"), "-C", str(runtime)], check=True)
+            java_bundles = list(runtime.glob("*/Contents")) if args.os == "macos" else list(runtime.glob("*/bin/java"))
         if len(java_bundles) != 1:
             raise ValueError("Unerwartete Struktur des Java-Archivs")
         runtime_root = java_bundles[0].parent if args.os == "macos" else java_bundles[0].parent.parent
@@ -129,7 +148,7 @@ def main():
             "artifacts": {name: {"url": url, "sha256": sha} for name, (url, sha) in artifacts.items()},
             "javaSource": JAVA_RELEASE + "/OpenJDK21U-jdk-sources_21.0.12.1_1.tar.gz",
         }
-        (package / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        (package / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n")
         # Die vollständige Runtime einschließlich legal/ bleibt unverändert.
         # Die native Produktintegration und deren Abnahme folgen getrennt.
         (package / "PROTOTYPE.txt").write_text(
@@ -137,6 +156,7 @@ def main():
             "Öffentliche Binärdistribution nur zusammen mit dem passenden Quellenpaket "
             "und nach Prüfung der endgültigen App.\n",
             encoding="utf-8",
+            newline="\n",
         )
         source_package = work / "sources"
         prepare_compliance(package, source_package, root / ".build/validation-downloads")

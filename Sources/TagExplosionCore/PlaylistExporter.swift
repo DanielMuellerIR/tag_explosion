@@ -82,11 +82,21 @@ public enum PlaylistExporter {
 
     /// Pfad eines Eintrags, wie er in der Playlist steht.
     static func location(of url: URL, playlist: URL, absolute: Bool, asURI: Bool) -> String {
-        if absolute {
-            let canonical = url.standardizedFileURL
-            return asURI ? canonical.absoluteString : canonical.path
+        let canonical = url.standardizedFileURL
+        let absoluteLocation = {
+            if asURI { return canonical.absoluteString }
+            #if os(Windows)
+            return canonical.path.replacingOccurrences(of: "\\", with: "/")
+            #else
+            return canonical.path
+            #endif
         }
-        var relative = TagArchiveIO.relativePath(of: url, to: playlist.deletingLastPathComponent())
+        if absolute {
+            return absoluteLocation()
+        }
+        guard var relative = TagArchiveIO.tryRelativePath(of: url, to: playlist.deletingLastPathComponent()) else {
+            return absoluteLocation()
+        }
         // Ein lokaler Name darf weder als M3U-Kommentar noch als URI-Schema
         // gelesen werden. ./ bleibt ein relativer Pfad und löst beides auf.
         if relative.hasPrefix("#") || relative.split(separator: "/").first?.contains(":") == true {

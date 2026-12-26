@@ -6,14 +6,38 @@ enum InspectorZip {
     static let probeEntryLimit = 256
     static let openEntryLimit = 2_048
 
-    static func open(_ source: InspectorSource) throws -> Archive {
+    static func withArchive<T>(_ source: InspectorSource, _ body: (Archive) throws -> T) throws -> T {
+        #if os(Windows)
         switch source {
         case .file(let url):
             try LocalFile.requireReadable(url)
-            return try ZipContainer.open(url: url, accessMode: .read)
+            let archive = try ZipContainer.open(url: url, accessMode: .read)
+            return try body(archive)
         case .embedded(_, let data):
-            return try Archive(data: data, accessMode: .read)
+            let workspace = FileManager.default.temporaryDirectory
+                .appendingPathComponent("tagx-zip-\(UUID().uuidString)", isDirectory: true)
+            let created = try WindowsPlatform.createExclusiveDirectory(at: workspace, restrictToOwner: true)
+            guard created == .created else {
+                throw InspectorError.unsupportedFormat
+            }
+            defer { try? FileManager.default.removeItem(at: workspace) }
+            let temp = workspace.appendingPathComponent("embedded.zip")
+            try data.write(to: temp, options: .withoutOverwriting)
+            // Eigener Scope, damit Archive sein FILE*-Handle vor dem Löschen freigibt.
+            return try {
+                let archive = try ZipContainer.open(url: temp, accessMode: .read)
+                return try body(archive)
+            }()
         }
+        #else
+        switch source {
+        case .file(let url):
+            try LocalFile.requireReadable(url)
+            return try body(try ZipContainer.open(url: url, accessMode: .read))
+        case .embedded(_, let data):
+            return try body(try Archive(data: data, accessMode: .read))
+        }
+        #endif
     }
 
     static func verifiedEntries(in archive: Archive, source: InspectorSource,

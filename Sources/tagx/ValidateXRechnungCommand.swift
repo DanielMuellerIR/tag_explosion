@@ -3,7 +3,7 @@ import Foundation
 import TagExplosionCore
 #if canImport(Darwin)
 import Darwin
-#else
+#elseif canImport(Glibc)
 import Glibc
 #endif
 
@@ -73,6 +73,7 @@ private struct InvoiceValidationCLI {
     func run() throws {
         guard !files.isEmpty else { throw ValidationError("Provide at least one invoice file.") }
         let control = ExternalToolRunner.Cancellation()
+        #if !os(Windows)
         let previousInterrupt = signal(SIGINT, SIG_IGN)
         let previousTermination = signal(SIGTERM, SIG_IGN)
         let signalQueue = DispatchQueue(label: "io.github.tagexplosion.invoice-cli-signals")
@@ -87,6 +88,7 @@ private struct InvoiceValidationCLI {
             signal(SIGINT, previousInterrupt)
             signal(SIGTERM, previousTermination)
         }
+        #endif
         switch mode {
         case .legacy:
             try runLegacy(cancellation: control)

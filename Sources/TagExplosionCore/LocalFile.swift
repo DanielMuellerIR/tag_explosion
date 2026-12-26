@@ -1,8 +1,10 @@
 import Foundation
 #if canImport(Darwin)
 import Darwin
-#else
+#elseif canImport(Glibc)
 import Glibc
+#elseif os(Windows)
+import WinSDK
 #endif
 
 /// Prüft Metadaten, bevor eine Probe die Datei öffnet. Dateigröße oder
@@ -19,16 +21,27 @@ public enum LocalFile {
            metadata.st_flags & UInt32(SF_DATALESS) != 0 {
             throw TagError.notLocallyAvailable(path: url.path)
         }
+        #elseif os(Windows)
+        if WindowsPlatform.isCloudPlaceholder(url.path) || WindowsPlatform.isCloudPlaceholder(target.path) {
+            throw TagError.notLocallyAvailable(path: url.path)
+        }
         #endif
     }
 
     public static func requireReadable(_ url: URL) throws {
         try requireAvailable(url)
+        #if os(Windows)
+        let target = MediaFormats.canonicalFileURL(url)
+        guard WindowsPlatform.isRegularFile(target.path) else {
+            throw TagError.cannotOpen(path: url.path)
+        }
+        #else
         var metadata = stat()
         guard fstatat(AT_FDCWD, url.path, &metadata, 0) == 0,
               metadata.st_mode & S_IFMT == S_IFREG else {
             throw TagError.cannotOpen(path: url.path)
         }
+        #endif
     }
 
     static func prefix(of url: URL, limit: Int, offset: UInt64 = 0) throws -> Data {
@@ -41,6 +54,9 @@ public enum LocalFile {
     static func withReadableHandle<Value>(at url: URL, _ read: (FileHandle) throws -> Value) throws -> Value {
         let target = MediaFormats.canonicalFileURL(url)
         try requireReadable(url)
+        #if os(Windows)
+        return try WindowsPlatform.withReadableHandle(at: url, target: target, read)
+        #else
         // Ein zwischenzeitlich eingesetztes FIFO darf hier niemals blockieren.
         let descriptor = open(target.path, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW)
         guard descriptor >= 0 else { throw TagError.cannotOpen(path: url.path) }
@@ -56,6 +72,7 @@ public enum LocalFile {
         }
         #endif
         return try read(handle)
+        #endif
     }
 
     private static func isPlaceholderName(_ url: URL) -> Bool {

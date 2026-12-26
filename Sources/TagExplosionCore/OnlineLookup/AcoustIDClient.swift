@@ -21,12 +21,21 @@ public enum Fpcalc {
     /// Homebrew-Formel, die `fpcalc` mitbringt (für das Installationsangebot).
     public static let homebrewFormula = "chromaprint"
 
-    public static let executableCandidates: [String] = [
-        "fpcalc",
-        "/opt/homebrew/bin/fpcalc",
-        "/usr/local/bin/fpcalc",
-        "/usr/bin/fpcalc",
-    ]
+    public static let executableCandidates: [String] = {
+        #if os(Windows)
+        return ExternalToolRunner.windowsToolCandidates("fpcalc", extra: [
+            #"C:\Program Files\Chromaprint\fpcalc.exe"#,
+            #"C:\ProgramData\chocolatey\bin\fpcalc.exe"#,
+        ])
+        #else
+        return [
+            "fpcalc",
+            "/opt/homebrew/bin/fpcalc",
+            "/usr/local/bin/fpcalc",
+            "/usr/bin/fpcalc",
+        ]
+        #endif
+    }()
 
     public static func locateExecutable() throws -> String {
         try ExternalToolRunner.locateTool(candidates: executableCandidates, name: toolName)
@@ -35,6 +44,7 @@ public enum Fpcalc {
     /// Fingerabdruck einer Datei. Wirft `toolNotFound("fpcalc")`, wenn das
     /// Programm fehlt — App und CLI bieten dann die Installation an.
     public static func fingerprint(of url: URL) throws -> AudioFingerprint {
+        try LocalFile.requireReadable(url)
         let exe = try locateExecutable()
         let output = try ExternalToolRunner.run(exe, ["-json", ExternalToolRunner.toolArgument(for: url)])
         return try parse(output)

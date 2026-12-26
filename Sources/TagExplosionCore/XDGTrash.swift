@@ -23,8 +23,10 @@
 import Foundation
 #if canImport(Darwin)
 import Darwin
-#else
+#elseif canImport(Glibc)
 import Glibc
+#elseif os(Windows)
+import WinSDK
 #endif
 
 public struct XDGTrash: Sendable {
@@ -35,9 +37,13 @@ public struct XDGTrash: Sendable {
     /// Benutzer-ID für die Papierkörbe fremder Datenträger (`.Trash-<uid>`).
     public let uid: UInt32
 
-    public init(dataHome: URL? = nil, uid: UInt32 = UInt32(getuid())) {
+    public init(dataHome: URL? = nil, uid: UInt32? = nil) {
         self.dataHome = dataHome ?? Self.defaultDataHome(environment: ProcessInfo.processInfo.environment)
-        self.uid = uid
+        #if os(Windows)
+        self.uid = uid ?? 0
+        #else
+        self.uid = uid ?? UInt32(getuid())
+        #endif
     }
 
     /// Relative XDG-Werte sind laut Basisverzeichnisspezifikation ungültig;
@@ -114,6 +120,9 @@ public struct XDGTrash: Sendable {
             for directory in [trashDirectory,
                               trashDirectory.appendingPathComponent("files", isDirectory: true),
                               trashDirectory.appendingPathComponent("info", isDirectory: true)] {
+                #if os(Windows)
+                try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+                #else
                 // mkdir übernimmt einen vorhandenen Symlink nicht. Erst nach
                 // der Prüfung der Wurzel werden deren Kinder angefasst.
                 guard mkdir(directory.path, 0o700) == 0 || errno == EEXIST else {
@@ -128,6 +137,7 @@ public struct XDGTrash: Sendable {
                     throw TagError.backupFailed(path: url.path,
                         reason: "trash directory \(directory.path) must be owned by this user, not linked, and not writable by others")
                 }
+                #endif
             }
         } catch let error as TagError {
             throw error
@@ -158,6 +168,63 @@ public struct XDGTrash: Sendable {
             let infoFile = info.appendingPathComponent("\(candidate).trashinfo")
             guard !fileManager.fileExists(atPath: folder.path) else { continue }
 
+            #if os(Windows)
+            // Exklusive Anlage via Win32 CREATE_NEW (analog POSIX O_CREAT|O_EXCL):
+            // Bei Namenskollision wird ausschließlich übersprungen — niemals eine
+            // fremde `.trashinfo` gelöscht.
+            let createResult: (HANDLE?, DWORD) = try WindowsPlatform.withWidePath(infoFile.path) { wide in
+                let h = CreateFileW(
+                    wide,
+                    DWORD(GENERIC_WRITE),
+                    0,
+                    nil,
+                    DWORD(CREATE_NEW),
+                    DWORD(FILE_ATTRIBUTE_NORMAL),
+                    nil
+                )
+                return (h, (h == nil || h == INVALID_HANDLE_VALUE) ? GetLastError() : 0)
+            }
+            guard let infoHandle = createResult.0, infoHandle != INVALID_HANDLE_VALUE else {
+                if createResult.1 == DWORD(ERROR_FILE_EXISTS) || createResult.1 == DWORD(ERROR_ALREADY_EXISTS) {
+                    continue
+                }
+                throw TagError.backupFailed(
+                    path: originalParent.path,
+                    reason: "cannot create \(infoFile.path): Win32 error \(createResult.1)")
+            }
+            let original = originalParent.appendingPathComponent(candidate, isDirectory: true)
+            let content = Data(trashInfo(for: original, topDirectory: location.topDirectory).utf8)
+            var writeError: DWORD = 0
+            content.withUnsafeBytes { raw in
+                guard let base = raw.baseAddress else { return }
+                var writtenTotal = 0
+                while writtenTotal < raw.count {
+                    let remaining = DWORD(min(raw.count - writtenTotal, Int(DWORD.max)))
+                    var written: DWORD = 0
+                    let ok = WriteFile(infoHandle, base.advanced(by: writtenTotal), remaining, &written, nil)
+                    if !ok || written == 0 {
+                        writeError = ok ? DWORD(ERROR_WRITE_FAULT) : GetLastError()
+                        break
+                    }
+                    writtenTotal += Int(written)
+                }
+            }
+            let closed = CloseHandle(infoHandle)
+            if writeError != 0 || !closed {
+                try? fileManager.removeItem(at: infoFile)
+                throw TagError.backupFailed(
+                    path: originalParent.path,
+                    reason: "cannot write \(infoFile.path): Win32 error \(writeError)")
+            }
+            do {
+                try fileManager.createDirectory(at: folder, withIntermediateDirectories: false)
+            } catch {
+                // `infoFile` wurde garantiert exklusiv von uns über CREATE_NEW angelegt.
+                try? fileManager.removeItem(at: infoFile)
+                throw TagError.backupFailed(path: originalParent.path,
+                                            reason: error.localizedDescription)
+            }
+            #else
             let descriptor = open(infoFile.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
             if descriptor < 0 {
                 if errno == EEXIST { continue }
@@ -177,6 +244,7 @@ public struct XDGTrash: Sendable {
                 throw TagError.backupFailed(path: originalParent.path,
                                             reason: error.localizedDescription)
             }
+            #endif
             return folder
         }
         throw TagError.backupFailed(path: originalParent.path,

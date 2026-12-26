@@ -3,6 +3,7 @@
 // absolut, fehlend, Netz), Export-Roundtrip (exportieren → wieder lesen)
 // und `cue apply` gegen die ffmpeg-Fixtures.
 import Foundation
+import TagExplosionTestSupport
 import Testing
 @testable import TagExplosionCore
 
@@ -569,6 +570,20 @@ struct PlaylistTests {
     func unrepresentableTextPaths() throws {
         let dir = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: dir) }
+        #if os(Windows)
+        // Unter Windows sind LF im Dateinamen verboten und Backslashes Pfadtrenner;
+        // die Render-Ablehnung wird direkt an synthetischen Playlist-Eintraegen geprueft.
+        for name in ["line\nbreak.mp3", "trailing.mp3 "] {
+            let input = dir.appendingPathComponent(name)
+            let item = PlaylistExporter.Item(url: input, title: "Test", artist: "", album: "", durationMilliseconds: nil)
+            for format in [PlaylistFormat.m3u, .pls] {
+                let out = dir.appendingPathComponent("list.\(format.rawValue)")
+                #expect(throws: PlaylistExporter.ExportError.self) {
+                    _ = try PlaylistExporter.render(items: [item], format: format, playlist: out, absolutePaths: false, title: "")
+                }
+            }
+        }
+        #else
         for name in ["line\nbreak.mp3", "back\\slash.mp3", "trailing.mp3 "] {
             let input = dir.appendingPathComponent(name)
             try write("kein Audio", to: input)
@@ -584,6 +599,7 @@ struct PlaylistTests {
             try PlaylistExporter.export(files: [input], to: out, format: .xspf)
             #expect(try PlaylistTool.read(url: out).entries.first?.resolvedPath == input.standardizedFileURL.path)
         }
+        #endif
     }
 
     // MARK: - cue apply
@@ -618,7 +634,7 @@ struct PlaylistTests {
         let partialPlan = try CueApply.plan(cueURL: cue)
         // Zweite Datei schreibgeschützt: Der Abbruch muss die erste, bereits
         // geschriebene Datei benennen (Review-Fund 2026-09-10).
-        try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: flac.path)
+        try TestFiles.setReadOnly(flac, true)
         do {
             _ = try CueApply.apply(partialPlan)
             Issue.record("Der schreibgeschützte Track hätte den Lauf stoppen müssen")
@@ -627,7 +643,7 @@ struct PlaylistTests {
             #expect(error.failed == flac.path)
             #expect(error.errorDescription?.contains("01.mp3") == true)
         }
-        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: flac.path)
+        try TestFiles.setReadOnly(flac, false)
         // Für den folgenden Teil den Ausgangsstand der ersten Datei wiederherstellen.
         try TagFile.write(properties: [], to: mp3)
 
@@ -660,7 +676,15 @@ struct PlaylistTests {
         for kind in ["symlink", "hardlink"] {
             let alias = dir.appendingPathComponent(kind + ".mp3")
             if kind == "symlink" {
+                #if os(Windows)
+                // Symlinks unter Windows benötigen Entwicklermodus/Admin-Rechte;
+                // Hardlinks laufen immer auf lokalem NTFS.
+                if (try? FileManager.default.createSymbolicLink(at: alias, withDestinationURL: mp3)) == nil {
+                    continue
+                }
+                #else
                 try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: mp3)
+                #endif
             } else {
                 try FileManager.default.linkItem(at: mp3, to: alias)
             }
@@ -695,6 +719,18 @@ struct PlaylistTests {
 
     @Test("Windows-Pfade in Playlists: Laufwerk und UNC gelten als absolut, nicht als relativ")
     func windowsPathsStayAbsolute() throws {
+        #if os(Windows)
+        let base = URL(fileURLWithPath: #"C:\music\lists"#)
+        let drive = PlaylistTool.resolve(location: "C:\\Musik\\lied.mp3", base: base)
+        #expect(drive.path == URL(fileURLWithPath: #"C:\Musik\lied.mp3"#).standardizedFileURL.path)
+        #expect(!drive.isRemote)
+        let unc = PlaylistTool.resolve(location: "\\\\server\\share\\lied.mp3", base: base)
+        #expect(unc.path == #"\\server\share\lied.mp3"#)
+        #expect(!unc.isRemote)
+        // Relative Windows-Pfade werden weiterhin an den Ordner gehängt.
+        #expect(PlaylistTool.resolve(location: "sub\\lied.mp3", base: base).path == base.appendingPathComponent("sub/lied.mp3").standardizedFileURL.path)
+        #expect(PlaylistTool.resolve(location: "http://example.org/a.mp3", base: base).isRemote)
+        #else
         let base = URL(fileURLWithPath: "/music/lists")
         let drive = PlaylistTool.resolve(location: "C:\\Musik\\lied.mp3", base: base)
         #expect(drive.path == "C:/Musik/lied.mp3")
@@ -705,6 +741,7 @@ struct PlaylistTests {
         // Relative Windows-Pfade werden weiterhin an den Ordner gehängt.
         #expect(PlaylistTool.resolve(location: "sub\\lied.mp3", base: base).path == "/music/lists/sub/lied.mp3")
         #expect(PlaylistTool.resolve(location: "http://example.org/a.mp3", base: base).isRemote)
+        #endif
     }
 
     @Test("m3u/pls: unendliche oder riesige Dauern werden als unbekannt gelesen statt abzustürzen")

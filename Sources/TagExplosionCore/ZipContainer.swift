@@ -13,7 +13,7 @@ import Foundation
 import ZIPFoundation
 #if canImport(Darwin)
 import Darwin
-#else
+#elseif canImport(Glibc)
 import Glibc
 #endif
 
@@ -103,11 +103,19 @@ enum ZipContainer {
     static func rewrite(url: URL, replacing replacements: [String: Data]) throws {
         let workspace = url.deletingLastPathComponent().appendingPathComponent(
             ".\(url.lastPathComponent).zip-rebuild-\(UUID().uuidString)")
+        #if os(Windows)
+        // Exklusive Anlage mit Benutzer-DACL auf NTFS (pragmatisch ohne ACL auf exFAT).
+        let created = try WindowsPlatform.createExclusiveDirectory(at: workspace, restrictToOwner: true)
+        guard created == .created else {
+            throw TagError.fileSystemWriteFailed(path: url.path, reason: "temporary ZIP workspace already exists")
+        }
+        #else
         // Das neue ZIP enthält schon vor der Metadatenübernahme private Daten.
         // Ein exklusiver Ordner schützt deshalb auch den gesamten Zwischenstand.
         guard mkdir(workspace.path, 0o700) == 0 else {
             throw AtomicFileRewrite.systemWriteError(at: url, code: errno)
         }
+        #endif
         defer { try? FileManager.default.removeItem(at: workspace) }
         let content = workspace.appendingPathComponent("content.zip")
         let rebuilt = workspace.appendingPathComponent("replacement.zip")
@@ -117,12 +125,20 @@ enum ZipContainer {
         // eine neue Inode an ihrer Stelle würde die Metadaten wieder verlieren.
         try FileManager.default.copyItem(at: url, to: rebuilt)
         try replaceContents(of: rebuilt, from: content)
+        #if os(Windows)
+        do {
+            try WindowsPlatform.replaceFile(source: rebuilt, destination: url, reportedAt: url)
+        } catch let failure as WindowsPlatform.ReplaceFailure {
+            throw failure.error
+        }
+        #else
         // rename ist auf demselben Datenträger atomar; der alte Stand der
         // Kopie ist danach weg, das Original bleibt bis zum Ende von
         // AtomicFileRewrite unangetastet.
         guard rename(rebuilt.path, url.path) == 0 else {
             throw AtomicFileRewrite.systemWriteError(at: url, code: errno)
         }
+        #endif
     }
 
     private static func replaceContents(of target: URL, from source: URL) throws {

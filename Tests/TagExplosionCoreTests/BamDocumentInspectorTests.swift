@@ -255,14 +255,19 @@ struct BamDocumentInspectorTests {
 
     @Test("Die entpackte XHTML-Grenze gilt beim Drill-down aus BAM")
     func expandedArchiveIsLimited() throws {
-        let archive = try Archive(data: Data(), accessMode: .create)
+        let zipURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("tagx-bam-limit-\(UUID().uuidString).zip")
+        defer { try? FileManager.default.removeItem(at: zipURL) }
         let source = Data(#"<html xmlns="http://www.w3.org/1999/xhtml" xmlns:w="http://www.4D.com"><body>"#.utf8)
             + Data(repeating: 65, count: FourDWriteProXHTML.byteLimit) + Data("</body></html>".utf8)
-        try archive.addEntry(with: "main.html", type: .file, uncompressedSize: Int64(source.count),
-                             compressionMethod: .deflate) { position, length in
-            source.subdata(in: Int(position)..<(Int(position) + length))
+        do {
+            let archive = try Archive(url: zipURL, accessMode: .create)
+            try archive.addEntry(with: "main.html", type: .file, uncompressedSize: Int64(source.count),
+                                 compressionMethod: .deflate) { position, length in
+                source.subdata(in: Int(position)..<(Int(position) + length))
+            }
         }
-        let zip = try #require(archive.data)
+        let zip = try Data(contentsOf: zipURL)
         let bytes = documentContainingArchive(zip.base64EncodedString())
         try withFile("grosses-mitglied.bamdoc", bytes) { url in
             let root = try InspectorSession.open(url: url)

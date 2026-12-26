@@ -19,7 +19,7 @@ public enum FileExport {
     }
 
     static func createArchiveBackup(_ data: Data, at url: URL,
-                                    linkFile: (String, String) -> Int32) throws {
+                                    linkFile: ((String, String) -> Int32)?) throws {
         try AtomicFileRewrite.create(url: url, replacingOriginal: true,
                                      allowStreamingBackup: true, linkFile: linkFile,
                                      beforeReplace: {}, mutate: { try data.write(to: $0) },

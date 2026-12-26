@@ -1,0 +1,40 @@
+[package]
+name = "tag-explosion-windows"
+version = "0.61.2"
+edition = "2021"
+license = "MIT"
+default-run = "tag-explosion-windows"
+
+[[bin]]
+name = "tag-explosion-windows"
+path = "src/main.rs"
+
+[[bin]]
+name = "tagx-launcher"
+path = "src/bin/tagx-launcher.rs"
+
+[[bin]]
+name = "tagx-cli-shim"
+path = "src/bin/tagx-cli-shim.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tag-explosion-desktop-core = { path = "../Desktop/core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = ["image-png"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
+tokio = { version = "1", features = ["macros", "sync", "time"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+strip = true
+lto = "thin"

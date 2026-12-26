@@ -110,21 +110,27 @@ enum OfficeDocumentFile: DocumentBackend {
     }
 
     static func mutate(url: URL, fields: DocumentCoreFields, original: DocumentCoreFields) throws {
-        let archive = try ZipContainer.open(url: url, accessMode: .read)
-        let path = try corePath(in: archive)
-        var replacements: [String: Data] = [:]
+        // Das Lese-Archiv wird vor `ZipContainer.rewrite` geschlossen, damit
+        // Windows die Ziel-Tempdatei ohne Sharing-Violation ersetzen kann.
+        let (path, document, initialReplacements): (String, XMLDocument, [String: Data]) = try {
+            let archive = try ZipContainer.open(url: url, accessMode: .read)
+            let path = try corePath(in: archive)
+            var replacements: [String: Data] = [:]
 
-        let document: XMLDocument
-        if let existing = try ZipContainer.data(at: path, in: archive) {
-            document = try XMLTools.document(from: existing, path: url.path)
-        } else {
-            document = try emptyCoreDocument()
-            // Neu angelegte Teile müssen im Paket registriert sein.
-            replacements["[Content_Types].xml"] = try registerContentType(
-                archive: archive, url: url, partPath: path)
-            replacements["_rels/.rels"] = try registerRelationship(
-                archive: archive, url: url, partPath: path)
-        }
+            let document: XMLDocument
+            if let existing = try ZipContainer.data(at: path, in: archive) {
+                document = try XMLTools.document(from: existing, path: url.path)
+            } else {
+                document = try emptyCoreDocument()
+                // Neu angelegte Teile müssen im Paket registriert sein.
+                replacements["[Content_Types].xml"] = try registerContentType(
+                    archive: archive, url: url, partPath: path)
+                replacements["_rels/.rels"] = try registerRelationship(
+                    archive: archive, url: url, partPath: path)
+            }
+            return (path, document, replacements)
+        }()
+        var replacements = initialReplacements
         guard let root = document.rootElement() else { throw TagError.cannotOpen(path: url.path) }
         let dc = XMLTools.prefix(for: dcURI, preferred: "dc", in: root)
         let cp = XMLTools.prefix(for: cpURI, preferred: "cp", in: root)

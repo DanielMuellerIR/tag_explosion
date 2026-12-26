@@ -5,7 +5,7 @@ import CryptoKit
 #endif
 #if canImport(Darwin)
 import Darwin
-#else
+#elseif canImport(Glibc)
 import Glibc
 #endif
 
@@ -76,10 +76,27 @@ public struct InvoiceValidationInput: Sendable {
 
     static func readBytes(at url: URL, limit: Int,
                           cancellation: ExternalToolRunner.Cancellation? = nil) throws -> Data {
+        try LocalFile.requireAvailable(url)
+        #if os(Windows)
+        guard WindowsPlatform.isRegularFile(url.path) else { throw Failure.notRegularFile }
+        let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
+        let size = (attrs[.size] as? NSNumber)?.int64Value ?? 0
+        guard size <= limit else { throw Failure.tooLarge }
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var data = Data()
+        while data.count <= limit {
+            try cancellation?.check()
+            let chunk = try handle.read(upToCount: min(1024 * 1024, limit + 1 - data.count)) ?? Data()
+            if chunk.isEmpty { break }
+            data.append(chunk)
+        }
+        guard data.count <= limit else { throw Failure.tooLarge }
+        return data
+        #else
         // O_NONBLOCK verhindert ein Hängen auf FIFOs, auch wenn der Pfad
         // zwischen Vorprüfung und open ausgetauscht wird. fstat prüft den
         // tatsächlich geöffneten Deskriptor statt erneut den Dateinamen.
-        try LocalFile.requireAvailable(url)
         let descriptor = open(url.path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
         guard descriptor >= 0 else { throw CocoaError(.fileReadUnknown) }
         let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
@@ -97,6 +114,7 @@ public struct InvoiceValidationInput: Sendable {
         }
         guard data.count <= limit else { throw Failure.tooLarge }
         return data
+        #endif
     }
 }
 

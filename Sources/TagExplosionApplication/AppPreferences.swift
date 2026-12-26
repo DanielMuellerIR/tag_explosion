@@ -34,7 +34,7 @@ public struct AppPreferences {
         }
         guard !settings.isEmpty || mediaInfoExecutablePath != nil else { return }
         let pathKey = MediaInfoReader.executablePathDefaultsKey
-        #if os(Linux)
+        #if os(Linux) || os(Windows)
         var previous: [String: Any?] = [:]
         for (setting, _) in settings where previous[setting.rawValue] == nil {
             previous[setting.rawValue] = defaults.object(forKey: setting.rawValue)
@@ -49,7 +49,7 @@ public struct AppPreferences {
         if let path = mediaInfoExecutablePath {
             defaults.set(path, forKey: pathKey)
         }
-        #if os(Linux)
+        #if os(Linux) || os(Windows)
         // Die Engine kann direkt nach dem Speichern beendet werden. Ohne
         // Synchronisierung bleiben geänderte Schlüssel eventuell nur im Speicher.
         if !defaults.synchronize() {

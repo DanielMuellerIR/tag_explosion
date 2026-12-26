@@ -140,8 +140,38 @@ public enum FileRenamer {
     /// unterscheidet. Unbekannt gilt als „nicht unterscheidend" — das ist die
     /// strengere Annahme und meldet im Zweifel einen Konflikt mehr.
     public static func isCaseSensitive(directory: URL) -> Bool {
-        (try? directory.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey])
+        #if os(Windows)
+        return WindowsPlatform.isCaseSensitiveDirectory(directory)
+        #else
+        return (try? directory.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey])
             .volumeSupportsCaseSensitiveNames) ?? false
+        #endif
+    }
+
+    /// Validiert einen einzelnen Dateinamen gegen Windows-Dateisystemregeln
+    /// (verbotene Zeichen, Steuerzeichen, abschließende Punkte/Leerzeichen,
+    /// reservierte Gerätenamen wie `CON` oder `LPT1.mp3`). Plattformneutral
+    /// aufrufbar für Unit-Tests auf macOS/Linux und aktiv in `plan` unter Windows.
+    public static func windowsFilenameValidationError(for name: String) -> String? {
+        guard !name.isEmpty else { return "Empty filename" }
+        let forbidden: Set<Unicode.Scalar> = ["<", ">", ":", "\"", "/", "\\", "|", "?", "*"]
+        for scalar in name.unicodeScalars {
+            if scalar.value < 0x20 || scalar.value == 0x7F {
+                return "Filename contains control characters: \(name)"
+            }
+            if forbidden.contains(scalar) {
+                return "Filename contains a character forbidden on Windows: \(name)"
+            }
+        }
+        if let last = name.last, last == "." || last == " " {
+            return "Filename must not end with a dot or space on Windows: \(name)"
+        }
+        let stem = name.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
+            .first.map(String.init) ?? name
+        if FilenamePattern.windowsReservedDeviceNames.contains(stem.uppercased()) {
+            return "Filename uses a reserved Windows device name: \(name)"
+        }
+        return nil
     }
 
     /// Plant die Umbenennung. Es wird nichts verändert.
@@ -202,6 +232,12 @@ public enum FileRenamer {
                 item.status = .conflict
                 item.reason = "A file with this name already exists"
             }
+            #if os(Windows)
+            if item.status == .rename, let winError = windowsFilenameValidationError(for: target) {
+                item.status = .conflict
+                item.reason = winError
+            }
+            #endif
 
             // Namensgebundene Sidecar (XMP/LRC/NFO): gleicher Stamm wie das
             // neue Ziel, sonst fände die Mediendatei ihre Werte nicht mehr.
@@ -253,7 +289,23 @@ public enum FileRenamer {
     /// Namensgebundene Sidecars. Sprachsuffixe wie `film.de.srt` bleiben
     /// ausgenommen, weil ihre Zuordnung nicht eindeutig ist.
     static func companionSidecars(of source: URL) -> [URL] {
-        sidecarCandidates(of: source).filter { FileManager.default.fileExists(atPath: $0.path) }
+        #if os(Windows)
+        let directory = source.deletingLastPathComponent()
+        let actualNames = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        var byLower: [String: String] = [:]
+        for entry in actualNames {
+            let key = entry.lowercased()
+            if byLower[key] == nil { byLower[key] = entry }
+        }
+        return sidecarCandidates(of: source).compactMap { candidate in
+            if let actual = byLower[candidate.lastPathComponent.lowercased()] {
+                return directory.appendingPathComponent(actual)
+            }
+            return FileManager.default.fileExists(atPath: candidate.path) ? candidate : nil
+        }
+        #else
+        return sidecarCandidates(of: source).filter { FileManager.default.fileExists(atPath: $0.path) }
+        #endif
     }
 
     /// Auch nach einem fehlgeschlagenen Umzug muss eine inzwischen fehlende
@@ -285,9 +337,21 @@ public enum FileRenamer {
     /// `journal` auf den neuen Pfad — sonst fände „Letzte Änderung
     /// rückgängig“ die Versionen von vor der Umbenennung nicht mehr.
     public static func apply(_ plan: Plan, journal: BackupJournal = .standard) throws -> [Outcome] {
-        try apply(plan, journal: journal) { source, target in
+        #if os(Windows)
+        return try apply(plan, journal: journal) { source, target in
+            let sameDir = source.deletingLastPathComponent().standardizedFileURL.path.lowercased()
+                == target.deletingLastPathComponent().standardizedFileURL.path.lowercased()
+            let caseOnly = sameDir
+                && source.lastPathComponent != target.lastPathComponent
+                && source.lastPathComponent.lowercased() == target.lastPathComponent.lowercased()
+                && !isCaseSensitive(directory: source.deletingLastPathComponent())
+            try WindowsPlatform.renameFile(source: source, destination: target, caseOnlySameFile: caseOnly)
+        }
+        #else
+        return try apply(plan, journal: journal) { source, target in
             try FileManager.default.moveItem(at: source, to: target)
         }
+        #endif
     }
 
     /// Austauschbarer Dateiumzug für deterministische Fehlerprüfungen:
@@ -300,8 +364,9 @@ public enum FileRenamer {
         // Einträge dürfen erst folgen, wenn dieser Umzug gelungen ist.
         var owners: [String: String] = [:]
         for item in renames {
-            for move in item.sidecarMoves where owners[move.source] == nil {
-                owners[move.source] = item.source
+            for move in item.sidecarMoves {
+                let key = BackupJournal.comparablePath(move.source)
+                if owners[key] == nil { owners[key] = item.source }
             }
         }
         var movedSidecars: [String: String] = [:]
@@ -314,8 +379,9 @@ public enum FileRenamer {
                 let sourceStamp = try MediaFormats.requireWritable(sourceURL)
                 var sharedTargets: [String] = []
                 for candidate in sidecarCandidates(of: sourceURL) {
-                    if let owner = owners[candidate.path], owner != item.source {
-                        guard let target = movedSidecars[candidate.path] else {
+                    let key = BackupJournal.comparablePath(candidate.path)
+                    if let owner = owners[key], owner != item.source {
+                        guard let target = movedSidecars[key] else {
                             throw RenameError.sharedSidecarNotRenamed(path: candidate.path)
                         }
                         sharedTargets.append(target)
@@ -330,8 +396,8 @@ public enum FileRenamer {
                     try MediaFormats.requireUnprotectedDestination(source)
                     moves.append((source, move.targetURL, stamp))
                 }
-                for (_, target, stamp) in moves {
-                    try requireFreeTarget(target, for: stamp)
+                for (source, target, stamp) in moves {
+                    try requireFreeTarget(target, from: source, for: stamp)
                 }
                 var completed: [(URL, URL, FileStamp)] = []
                 do {
@@ -360,7 +426,9 @@ public enum FileRenamer {
                     }
                     throw error
                 }
-                for move in item.sidecarMoves { movedSidecars[move.source] = move.targetURL.path }
+                for move in item.sidecarMoves {
+                    movedSidecars[BackupJournal.comparablePath(move.source)] = move.targetURL.path
+                }
                 let targets = item.sidecarMoves.map { $0.targetURL.path } + sharedTargets
                 outcome.sidecarTarget = targets.first
                 outcome.additionalSidecarTargets = targets.count > 1 ? Array(targets.dropFirst()) : nil
@@ -383,8 +451,23 @@ public enum FileRenamer {
     }
 
     /// Das Ziel kann dieselbe Datei in einer anderen Schreibweise sein.
-    private static func requireFreeTarget(_ target: URL, for sourceStamp: FileStamp) throws {
-        let sameFile = FileStamp.current(of: target).map { sourceStamp.hasSameFileIdentity(as: $0) } ?? false
+    /// Unter Windows ohne stabile Datei-ID (exFAT) greift zusätzlich der
+    /// Verzeichnis-/Case-only-Vergleich auf nicht case-sensitiven Volumes.
+    private static func requireFreeTarget(_ target: URL, from source: URL, for sourceStamp: FileStamp) throws {
+        let sameIdentity = FileStamp.current(of: target).map { sourceStamp.hasSameFileIdentity(as: $0) } ?? false
+        #if os(Windows)
+        let sameCaseInsensitiveEntry: Bool = {
+            guard sourceStamp.inode == nil,
+                  !isCaseSensitive(directory: source.deletingLastPathComponent()) else { return false }
+            let srcDir = source.deletingLastPathComponent().standardizedFileURL.path.lowercased()
+            let dstDir = target.deletingLastPathComponent().standardizedFileURL.path.lowercased()
+            return srcDir == dstDir
+                && source.lastPathComponent.lowercased() == target.lastPathComponent.lowercased()
+        }()
+        let sameFile = sameIdentity || sameCaseInsensitiveEntry
+        #else
+        let sameFile = sameIdentity
+        #endif
         if !sameFile, FileManager.default.fileExists(atPath: target.path) {
             throw RenameError.targetExists(path: target.path)
         }

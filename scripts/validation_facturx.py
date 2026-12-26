@@ -52,4 +52,4 @@ def prepare(configuration, cache):
         raise ValueError("Unerwartete oder bereits erweiterte KoSIT-Konfiguration")
     text = text.replace("<noScenarioReport>", "\n".join(additions) + "\n  <noScenarioReport>")
     ET.fromstring(text)
-    scenarios.write_text(text, encoding="utf-8")
+    scenarios.write_text(text, encoding="utf-8", newline="\n")

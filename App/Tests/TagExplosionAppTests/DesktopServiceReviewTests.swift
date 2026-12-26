@@ -216,4 +216,35 @@ struct DesktopServiceReviewTests {
         #expect(await call(service, "state").result?["busy"].flag == false)
         #expect(model.entries.count == (mode == "removed" ? 2 : 3))
     }
+
+    @Test("hello meldet Plattform-, Architektur-, Versions- und Sitzungssicherungsdaten")
+    func helloReportsPlatformMetadata() async {
+        let service = DesktopService(version: "0.61.2")
+        let response = await service.handle(DesktopRequest(id: 1, session: "main", method: "hello", params: .object([:])))
+        #expect(response.error == nil)
+        #expect(response.result?["protocolVersion"].integer == 1)
+        #expect(response.result?["version"].text == "0.61.2")
+        #expect(response.result?["platform"].text == "macos")
+        #expect(response.result?["architecture"].text?.isEmpty == false)
+        #expect(response.result?["sessionBackup"].flag == false)
+    }
+
+    @Test("Ungespeicherte Entwürfe sperren prepareUpdate, beginUpdate und shutdown zuverlässig")
+    func dirtyEntriesBlockUpdateAndShutdown() async {
+        let entry = audio("dirty-check")
+        let (service, _) = setup([entry]) { art, _, _ in art }
+        #expect(await call(service, "prepareUpdate").result == .bool(true))
+        #expect(await call(service, "shutdown").result?["ok"].flag == true)
+
+        entry.setSingleValue("TITLE", "Ungespeicherter Entwurf")
+        #expect(await call(service, "prepareUpdate").result == .bool(false))
+        #expect(await call(service, "beginUpdate").result == .bool(false))
+        #expect(await call(service, "shutdown").result?["ok"].flag == false)
+
+        entry.revert()
+        #expect(await call(service, "prepareUpdate").result == .bool(true))
+        #expect(await call(service, "beginUpdate").result == .bool(true))
+        #expect(await call(service, "endUpdate").result == .bool(true))
+        #expect(await call(service, "shutdown").result?["ok"].flag == true)
+    }
 }

@@ -40,15 +40,18 @@ struct DocumentToolTests {
                       ("docProps/core%20properties.xml", "docProps/core%20properties.xml")])
     func encodedCoreRelationship(item: (String, String)) throws {
         let url = try Fixtures.workingCopy("doc.docx")
-        let archive = try ZipContainer.open(url: url, accessMode: .read)
-        let core = try #require(try ZipContainer.data(at: "docProps/core.xml", in: archive))
-        let relationships = try #require(try ZipContainer.data(at: "_rels/.rels", in: archive))
-        let changed = String(decoding: relationships, as: UTF8.self)
-            .replacingOccurrences(of: "docProps/core.xml", with: item.0)
-        let part = item.1
-        let types = try #require(try ZipContainer.data(at: "[Content_Types].xml", in: archive))
-        let changedTypes = String(decoding: types, as: UTF8.self)
-            .replacingOccurrences(of: "/docProps/core.xml", with: "/" + part)
+        let (core, changed, part, changedTypes): (Data, String, String, String) = try {
+            let archive = try ZipContainer.open(url: url, accessMode: .read)
+            let core = try #require(try ZipContainer.data(at: "docProps/core.xml", in: archive))
+            let relationships = try #require(try ZipContainer.data(at: "_rels/.rels", in: archive))
+            let changed = String(decoding: relationships, as: UTF8.self)
+                .replacingOccurrences(of: "docProps/core.xml", with: item.0)
+            let part = item.1
+            let types = try #require(try ZipContainer.data(at: "[Content_Types].xml", in: archive))
+            let changedTypes = String(decoding: types, as: UTF8.self)
+                .replacingOccurrences(of: "/docProps/core.xml", with: "/" + part)
+            return (core, changed, part, changedTypes)
+        }()
         try ZipContainer.rewrite(url: url, replacing: [part: core, "_rels/.rels": Data(changed.utf8),
                                                       "[Content_Types].xml": Data(changedTypes.utf8)])
         let before = try archiveContents(url)
@@ -114,8 +117,10 @@ struct DocumentToolTests {
         let url = try Fixtures.workingCopy(fixture)
         let path = fixture.hasSuffix("docx") ? "docProps/core.xml" : (fixture.hasSuffix("odt") ? "meta.xml" : "ComicInfo.xml")
         let titleName = fixture.hasSuffix("cbz") ? "Title" : "dc:title"
-        let archive = try ZipContainer.open(url: url, accessMode: .read)
-        let bytes = try #require(try ZipContainer.data(at: path, in: archive))
+        let bytes: Data = try {
+            let archive = try ZipContainer.open(url: url, accessMode: .read)
+            return try #require(try ZipContainer.data(at: path, in: archive))
+        }()
         var xml = String(decoding: bytes, as: UTF8.self)
         let localTitle = fixture.hasSuffix("cbz") ? "Title" : "title"
         let foreign = "<vendor:\(localTitle) xmlns:vendor=\"urn:test:vendor\">Fremder Titel</vendor:\(localTitle)>"
@@ -135,8 +140,10 @@ struct DocumentToolTests {
     @Test("ODF respektiert lokal umgebundene Namensraumpräfixe")
     func odfLocalNamespaceBindings() throws {
         let url = try Fixtures.workingCopy("doc.odt")
-        let archive = try ZipContainer.open(url: url, accessMode: .read)
-        let data = try #require(try ZipContainer.data(at: "meta.xml", in: archive))
+        let data: Data = try {
+            let archive = try ZipContainer.open(url: url, accessMode: .read)
+            return try #require(try ZipContainer.data(at: "meta.xml", in: archive))
+        }()
         var xml = String(decoding: data, as: UTF8.self)
         xml = xml.replacingOccurrences(of: "<dc:", with: "<d:").replacingOccurrences(of: "</dc:", with: "</d:")
         xml = xml.replacingOccurrences(of: "<office:meta>", with:
@@ -249,16 +256,19 @@ struct DocumentToolTests {
     func docxCreatesMissingCore(prefixed: Bool) throws {
         let url = try Fixtures.workingCopy("doc-nocore.docx")
         if prefixed {
-            let archive = try ZipContainer.open(url: url, accessMode: .read)
-            var replacements: [String: Data] = [:]
-            for path in ["[Content_Types].xml", "_rels/.rels"] {
-                let data = try #require(try ZipContainer.data(at: path, in: archive))
-                var xml = String(decoding: data, as: UTF8.self)
-                xml = xml.replacingOccurrences(of: "xmlns=", with: "xmlns:p=")
-                xml = xml.replacingOccurrences(of: "<(/?)(Types|Override|Default|Relationships|Relationship)(?=[ >])",
-                                              with: "<$1p:$2", options: .regularExpression)
-                replacements[path] = Data(xml.utf8)
-            }
+            let replacements: [String: Data] = try {
+                let archive = try ZipContainer.open(url: url, accessMode: .read)
+                var result: [String: Data] = [:]
+                for path in ["[Content_Types].xml", "_rels/.rels"] {
+                    let data = try #require(try ZipContainer.data(at: path, in: archive))
+                    var xml = String(decoding: data, as: UTF8.self)
+                    xml = xml.replacingOccurrences(of: "xmlns=", with: "xmlns:p=")
+                    xml = xml.replacingOccurrences(of: "<(/?)(Types|Override|Default|Relationships|Relationship)(?=[ >])",
+                                                  with: "<$1p:$2", options: .regularExpression)
+                    result[path] = Data(xml.utf8)
+                }
+                return result
+            }()
             try ZipContainer.rewrite(url: url, replacing: replacements)
         }
         let original = try DocumentTool.readCoreFields(url: url)
@@ -696,10 +706,12 @@ struct DocumentToolTests {
     func datePrefixShadowingPreservesForeignAttribute(shadowDatatype: Bool) throws {
         let url = try Fixtures.workingCopy("doc.docx")
         let path = "docProps/core.xml"
-        let archive = try ZipContainer.open(url: url, accessMode: .read)
-        var xml = String(decoding: try #require(try ZipContainer.data(at: path, in: archive)), as: UTF8.self)
-            .replacingOccurrences(of: "<dcterms:created xsi:type=\"dcterms:W3CDTF\">",
-                with: "<dcterms:created xmlns:xsi=\"urn:vendor\" xmlns:good=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:type=\"Privat\" good:type=\"dcterms:W3CDTF\">")
+        var xml: String = try {
+            let archive = try ZipContainer.open(url: url, accessMode: .read)
+            return String(decoding: try #require(try ZipContainer.data(at: path, in: archive)), as: UTF8.self)
+                .replacingOccurrences(of: "<dcterms:created xsi:type=\"dcterms:W3CDTF\">",
+                    with: "<dcterms:created xmlns:xsi=\"urn:vendor\" xmlns:good=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:type=\"Privat\" good:type=\"dcterms:W3CDTF\">")
+        }()
         if shadowDatatype {
             xml = xml.replacingOccurrences(of: "<dcterms:created ", with: "<dt:created xmlns:dt=\"http://purl.org/dc/terms/\" xmlns:dcterms=\"urn:vendor-datatype\" ")
                 .replacingOccurrences(of: "</dcterms:created>", with: "</dt:created>")
