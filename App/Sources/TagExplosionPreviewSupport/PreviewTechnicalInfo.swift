@@ -55,8 +55,11 @@ struct PreviewTechnicalInfo {
         encoder = field("General", "Encoded_Application") ?? field("Audio", "Encoded_Library")
             ?? preview?.tag("ENCODING", "ENCODEDBY", "ENCODER")
         // Bei Filmen kann die Tonspur kürzer als der Film sein.
-        duration = [seconds, field("General", "Duration").flatMap(Double.init)]
-            .compactMap { $0 }.first { $0 > 0 && $0 < Double(Int.max / 1000) }.map { Int($0 * 1000) }
+        let reportedSeconds = field("General", "Duration").flatMap(Double.init)
+        let movieSeconds = [seconds, reportedSeconds].compactMap { $0 }.first {
+            $0 > 0 && $0 < Double(Int.max / 1000)
+        }
+        duration = movieSeconds.map { Int($0 * 1000) }
             ?? (audio?.lengthMilliseconds).flatMap { $0 > 0 ? $0 : nil }
         size = preview?.stamp?.size.formatted(.byteCount(style: .file))
     }

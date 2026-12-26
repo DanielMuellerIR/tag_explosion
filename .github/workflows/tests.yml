@@ -170,6 +170,7 @@ jobs:
       - name: KoSIT-Prüfpaket, Lizenz-Compliance und echten Windows-Validatorlauf prüfen
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           python scripts/prepare-xrechnung-validator.py --os windows --arch x86_64 --output "$env:RUNNER_TEMP\kosit-win" --sources-output "$env:RUNNER_TEMP\kosit-win-sources"
           python scripts/validation_compliance.py "$env:RUNNER_TEMP\kosit-win" --sources "$env:RUNNER_TEMP\kosit-win-sources"
           $binDir = (swift build --build-system native -c debug --triple x86_64-unknown-windows-msvc -Xcc -IC:\tagx-deps\include -Xcc -IC:\tagx-deps\include\taglib -Xcxx -IC:\tagx-deps\include -Xcxx -IC:\tagx-deps\include\taglib -Xlinker -LC:\tagx-deps\lib --show-bin-path).Trim()
@@ -187,8 +188,19 @@ jobs:
             <cbc:BuyerReference>991-12345-12</cbc:BuyerReference>
           </ubl:Invoice>
           '@ | Set-Content -Encoding utf8NoBOM -Path $inv
-          & "$binDir\tagx.exe" validate-xrechnung --bundle "$env:RUNNER_TEMP\kosit-win" --json $inv
-          if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3) { exit $LASTEXITCODE }
+          # Die UBL-Rechnung ist wohlgeformt, aber absichtlich unvollständig.
+          $PSNativeCommandUseErrorActionPreference = $false
+          $json = & "$binDir\tagx.exe" validate-xrechnung --bundle "$env:RUNNER_TEMP\kosit-win" --json $inv
+          if ($LASTEXITCODE -ne 3) { throw "Unerwarteter tagx-Exitcode: $LASTEXITCODE" }
+          $reports = ConvertFrom-Json -InputObject ($json -join "`n") -NoEnumerate
+          $validation = $reports[0].validation
+          $invalid = @($validation.steps | Where-Object { $_.valid -eq $false })
+          if ($reports.Count -ne 1 -or $validation.status -ne 'failed' -or
+              $invalid.Count -ne 1 -or $invalid[0].id -ne 'val-xsd') {
+            throw "Erwarteter XSD-Fehler fehlt: $json"
+          }
+          # GitHub Actions reicht sonst den erwarteten letzten Exitcode weiter.
+          exit 0
 
   linux-gui:
     runs-on: ubuntu-24.04
