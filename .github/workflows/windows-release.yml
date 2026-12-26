@@ -15,16 +15,15 @@ permissions:
 
 jobs:
   build-windows-release:
-    runs-on: windows-2025
+    runs-on: windows-2022
 
     steps:
       - name: Quelltext auschecken
         uses: actions/checkout@v7
 
       - name: Swift-Toolchain (Windows x64)
-        uses: swift-actions/setup-swift@v2
-        with:
-          swift-version: "6.2.1"
+        shell: pwsh
+        run: ./scripts/windows/setup-swift-ci.ps1
 
       - name: Windows-Abhängigkeiten aus Cache laden
         id: win-deps-cache
@@ -72,7 +71,10 @@ jobs:
 
       - name: NSIS installieren
         shell: pwsh
-        run: choco install -y --no-progress nsis
+        run: |
+          choco install -y --no-progress nsis
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Join-Path ${env:ProgramFiles(x86)} 'NSIS' | Add-Content $env:GITHUB_PATH
 
       - name: Windows-Distribution bündeln, Compliance-Bausperre prüfen und NSIS-Installer bauen
         shell: pwsh
@@ -80,14 +82,6 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           $swiftBin = (swift build --build-system native -c release --triple x86_64-unknown-windows-msvc -Xcc -IC:\tagx-deps\include -Xcc -IC:\tagx-deps\include\taglib -Xcxx -IC:\tagx-deps\include -Xcxx -IC:\tagx-deps\include\taglib -Xlinker -LC:\tagx-deps\lib --show-bin-path).Trim()
-
-          # Tatsächliches Swift-x64-Runtime-Verzeichnis anhand von swiftCore.dll auflösen (zwingend!)
-          $swiftCore = Get-ChildItem -Path "$env:SystemDrive\Library\Developer", "$env:LOCALAPPDATA\Programs\Swift" -Filter "swiftCore.dll" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-          if (-not $swiftCore) {
-            throw "swiftCore.dll der Swift-x64-Laufzeit nicht gefunden — Bündelung abgebrochen."
-          }
-          $swiftRuntime = $swiftCore.DirectoryName
-          Write-Host "Verwende Swift-x64-Laufzeit: $swiftRuntime"
 
           # Authenticode-Hinweis (offen bis SignPath-Foundation-Zertifikat freigeschaltet ist):
           # Eigene Binaries (TagExplosion.exe, tagx-engine.exe, tagx.exe, launcher.exe, bin/tagx.exe)
@@ -97,7 +91,7 @@ jobs:
             --swift-bin "$swiftBin" `
             --rust-bin "Windows\target\x86_64-pc-windows-msvc\release" `
             --deps-bin "C:\tagx-deps\bin" `
-            --swift-runtime "$swiftRuntime" `
+            --swift-runtime "$env:SWIFT_RUNTIME" `
             --xrechnung-bundle "$env:RUNNER_TEMP\kosit-win" `
             --xrechnung-sources "$env:RUNNER_TEMP\kosit-win-sources" `
             --pdf-bundle "$env:RUNNER_TEMP\pdf-win" `

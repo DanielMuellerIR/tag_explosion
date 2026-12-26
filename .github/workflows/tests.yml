@@ -95,16 +95,15 @@ jobs:
   # Core und CLI unter nativem Windows x64 (Swift 6.x, dynamische DLLs,
   # UTF-8-Manifest, NTFS-Dateisicherheit, WIC, WinHTTP und CLI-Tests).
   test-windows:
-    runs-on: windows-2025
+    runs-on: windows-2022
 
     steps:
       - name: Quelltext auschecken
         uses: actions/checkout@v7
 
       - name: Swift-Toolchain (Windows x64)
-        uses: swift-actions/setup-swift@v2
-        with:
-          swift-version: "6.2.1"
+        shell: pwsh
+        run: ./scripts/windows/setup-swift-ci.ps1
 
       - name: Windows-Abhängigkeiten aus Cache laden
         id: win-deps-cache
