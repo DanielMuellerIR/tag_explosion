@@ -12,7 +12,8 @@ concurrency:
 
 jobs:
   test:
-    runs-on: macos-26
+    # Swift 6.3.3 aus Xcode 26.6 stürzt bei der Codegenerierung für FinderSettings ab.
+    runs-on: xcode-27
 
     steps:
       - name: Quelltext auschecken
