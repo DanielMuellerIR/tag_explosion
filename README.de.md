@@ -475,7 +475,7 @@ aktivieren.
 
 Unter [GitHub Releases](https://github.com/DanielMuellerIR/tag_explosion/releases)
 findest du das signierte und notarisierte DMG für macOS und das signierte
-AppImage für Linux x86_64 sowie den unsignierten Windows-Installer.
+AppImage für Linux x86_64 sowie den Windows-Installer ohne Authenticode-Signatur.
 Die neuesten Pakete können in unterschiedlichen
 Releases stehen. Die Markierung „Latest“ folgt dem Linux-Updatekanal.
 
@@ -494,11 +494,13 @@ signierte AppImage nach `~/.local/opt/tag-explosion/` und richtet
 `~/.local/bin/tagx` ein; alternativ startet `./TagExplosion.AppImage --tagx …`
 die CLI direkt.
 
-**Windows 11 x64** – Lade den [Installer für Windows](https://github.com/DanielMuellerIR/tag_explosion/releases/tag/windows-v0.61.2)
-herunter. **Der Installer ist unsigniert.** Windows kann einen unbekannten
+**Windows 11 x64** – Lade den [Installer für Windows](https://github.com/DanielMuellerIR/tag_explosion/releases/tag/v0.61.3)
+herunter. **Der Installer hat keine Authenticode-Signatur.** Windows kann einen unbekannten
 Herausgeber melden. Die Installation gilt für dein Benutzerkonto. Du kannst
 `tagx` zum PATH hinzufügen und das Explorer-Kontextmenü aktivieren.
-Updates installierst du vorerst manuell. Die [Windows-Anleitung](docs/windows.md)
+Ab 0.61.2 kannst du unter **Einstellungen → Windows-Integration & Updates**
+nach Updates suchen. Die App prüft die Signaturen von Feed und Installer.
+Starte die App nach der Installation neu. Die [Windows-Anleitung](docs/windows.md)
 erklärt die Prüfung des Downloads und nennt die Voraussetzungen für WebView2 und optionale Werkzeuge.
 
 **Werkzeuge für macOS** – TagLib steckt im App-Bundle. Für den vollen Funktionsumfang die beiden

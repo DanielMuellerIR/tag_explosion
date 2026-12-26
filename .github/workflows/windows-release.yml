@@ -4,11 +4,6 @@ name: Windows Release (x64)
 # Kein automatischer Push auf GitHub Releases oder windows-stable ohne Freigabe.
 on:
   workflow_dispatch:
-    inputs:
-      publish_feed:
-        description: "Signierten windows-stable Feed erzeugen (erfordert TAURI_SIGNING_PRIVATE_KEY)"
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -83,10 +78,6 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           $swiftBin = (swift build --build-system native -c release --triple x86_64-unknown-windows-msvc -Xcc -IC:\tagx-deps\include -Xcc -IC:\tagx-deps\include\taglib -Xcxx -IC:\tagx-deps\include -Xcxx -IC:\tagx-deps\include\taglib -Xlinker -LC:\tagx-deps\lib --show-bin-path).Trim()
 
-          # Authenticode-Hinweis (offen bis SignPath-Foundation-Zertifikat freigeschaltet ist):
-          # Eigene Binaries (TagExplosion.exe, tagx-engine.exe, tagx.exe, launcher.exe, bin/tagx.exe)
-          # müssen vor dem NSIS-Bau signiert werden, der Installer unmittelbar danach.
-          # Bis zur Anbindung bleibt die Feed-Erstellung gesperrt.
           python -X utf8 scripts/windows/package-windows.py `
             --swift-bin "$swiftBin" `
             --rust-bin "Windows\target\x86_64-pc-windows-msvc\release" `
@@ -101,28 +92,8 @@ jobs:
             --output "dist\windows" `
             --build-nsis
 
-      - name: Authenticode-Signierung des Installers (offen — SignPath Foundation)
-        if: inputs.publish_feed == true || env.WINDOWS_AUTHENTICODE_ENABLED == 'true'
-        shell: pwsh
-        run: |
-          throw "Authenticode-Signierung aktiviert, aber noch nicht an ein Zertifikat / SignPath-Projekt angebunden (siehe docs/windows/packaging.md)."
-
-      - name: Minisign-Signierung & signierter windows-feed.json (erst NACH Authenticode)
-        if: inputs.publish_feed == true
-        shell: pwsh
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
-          $ver = (Get-Content -Raw VERSION).Trim()
-          $installer = "dist\windows\TagExplosion-$ver-windows-x64-setup.exe"
-          python -X utf8 scripts/windows/package-windows.py `
-            --version "$ver" `
-            --stage "$env:RUNNER_TEMP\tagx-stage" `
-            --output "dist\windows" `
-            --sign-existing-installer "$installer"
+          # Das Bauprotokoll bindet die spätere lokale Signierung an diese vier Dateien.
+          Copy-Item -LiteralPath "$env:RUNNER_TEMP\tagx-stage\.tagx-build.json" -Destination "dist\windows\windows-build.json"
 
       - name: Release-Artefakte (inkl. aller drei Quellen-ZIPs) hochladen
         uses: actions/upload-artifact@v4

@@ -455,7 +455,7 @@ Check System Settings if a service or extension is disabled.
 ## Installation
 
 Find the signed and notarized macOS DMG, signed Linux x86_64 AppImage
-and unsigned Windows installer on [GitHub Releases](https://github.com/DanielMuellerIR/tag_explosion/releases).
+and Windows installer (without Authenticode) on [GitHub Releases](https://github.com/DanielMuellerIR/tag_explosion/releases).
 The newest packages may be in different releases. The “Latest” label
 tracks the Linux update channel.
 
@@ -473,10 +473,12 @@ reinstall, or remove the link under **Settings → Command line (tagx)**, or run
 signed AppImage into `~/.local/opt/tag-explosion/` and links `~/.local/bin/tagx`
 to it; you can also invoke `./TagExplosion.AppImage --tagx …` directly.
 
-**Windows 11 x64** — Download the [Windows installer](https://github.com/DanielMuellerIR/tag_explosion/releases/tag/windows-v0.61.2).
-**The installer is unsigned.** Windows may report an unknown publisher.
+**Windows 11 x64** — Download the [Windows installer](https://github.com/DanielMuellerIR/tag_explosion/releases/tag/v0.61.3).
+**The installer has no Authenticode signature.** Windows may report an unknown publisher.
 Setup installs the app for your account and lets you add `tagx` to PATH
-and enable the File Explorer context menu. Install updates manually for now.
+and enable the File Explorer context menu. To update from 0.61.2 or later, open
+**Settings → Windows Integration & Updates** and check for updates. The app
+verifies the feed and installer signatures. Restart the app after installation.
 See the [Windows guide](docs/windows.md) for the checksum, WebView2 and optional tools.
 
 **macOS tools** — TagLib ships inside the app bundle. For the full feature set install the two

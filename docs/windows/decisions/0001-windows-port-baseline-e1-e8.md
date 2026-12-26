@@ -50,17 +50,10 @@ Linux-App erfolgt nicht ohne ausdrückliche separate Freigabe.
 
 ### E6 — Signierung
 
-Der [Installer für 0.61.2](../../windows.md) wird unsigniert angeboten.
-Für den geplanten Updatekanal `windows-stable/windows-feed.json` sind
-Authenticode für die Programme und Minisign für die Updateinformationen vorgesehen.
-
-- **Frühe Prüfung SignPath Foundation (P1):** Das Projekt erfüllt die
-  Grundvoraussetzungen (MIT-Lizenz als OSI-Lizenz, aktive Pflege, bestehende
-  öffentliche Releases). Für die Aufnahme in P8 sind verpflichtend:
-  GitHub-MFA, nachvollziehbare CI-Builds direkt aus dem öffentlichen
-  Quellcode, eine veröffentlichte Code-Signing-Policy im Repository, eine
-  manuelle Release-Freigabe sowie Beschränkung auf eigene Binärdateien
-  (Drittkomponenten wie JRE oder externe Werkzeuge werden nicht fremdsigniert).
+Die App prüft den [Updatekanal](../packaging.md) und den Installer mit
+Minisign. Die Freigabe erfolgt lokal nach der Paketprüfung. Authenticode
+bleibt optional. Ohne diese Signatur kann Windows einen unbekannten
+Herausgeber melden.
 
 ### E7 — Explorer-Integration und Verzicht auf QuickLook in v1
 

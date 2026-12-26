@@ -1,19 +1,19 @@
 # Tag Explosion unter Windows
 
-[Tag Explosion 0.61.2 für Windows 11 x64](https://github.com/DanielMuellerIR/tag_explosion/releases/tag/windows-v0.61.2)
+[Tag Explosion 0.61.3 für Windows 11 x64](https://github.com/DanielMuellerIR/tag_explosion/releases/tag/v0.61.3)
 enthält die Desktop-App und das Kommandozeilenprogramm `tagx`. Auf Windows 11
 ARM64 läuft die x64-Anwendung über Prism. Die Oberfläche benötigt die
 WebView2-Runtime.
 
 ## Installation und erster Start
 
-**Der Installer ist unsigniert.** Windows kann einen unbekannten Herausgeber
-melden. Lade `TagExplosion-0.61.2-windows-x64-setup.exe` von der oben
+**Der Installer hat keine Authenticode-Signatur.** Windows kann einen unbekannten Herausgeber
+melden. Lade `TagExplosion-0.61.3-windows-x64-setup.exe` von der oben
 verlinkten Release-Seite herunter. Mit PowerShell kannst du im Downloadordner
 die SHA-256-Prüfsumme berechnen.
 
 ```powershell
-Get-FileHash .\TagExplosion-0.61.2-windows-x64-setup.exe -Algorithm SHA256
+Get-FileHash .\TagExplosion-0.61.3-windows-x64-setup.exe -Algorithm SHA256
 ```
 
 Vergleiche das Ergebnis mit dem Eintrag für die EXE in `SHA256SUMS` auf der
@@ -89,9 +89,12 @@ und in der [CLI-Referenz](cli-agents.md).
 ## Updates und Deinstallation
 
 Speichere oder verwirf offene Entwürfe und schließe weitere Fenster vor
-einem Update. Für 0.61.2 installierst du Updates manuell über
-[GitHub Releases](https://github.com/DanielMuellerIR/tag_explosion/releases).
-Der signierte Windows-Updatekanal ist noch nicht aktiv.
+einem Update. Ab 0.61.2 wählst du **Einstellungen → Windows-Integration & Updates
+→ Nach Updates suchen …** und bei einer neueren Version **Jetzt aktualisieren**.
+Die App prüft den Feed und den Installer mit dem eingebauten öffentlichen
+Schlüssel. Bei einem Fehler bricht sie ab. Diese Signaturen gelten für den
+Updatevorgang in der App. Windows selbst kann weiterhin einen unbekannten
+Herausgeber melden.
 
 Ein Update legt die neue Version in einem eigenen Ordner ab. Starte die App
 danach neu. Verwende immer den Startmenüeintrag oder `launcher.exe` und für

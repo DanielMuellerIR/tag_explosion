@@ -38,10 +38,6 @@ Kein Administratorrecht für Installation oder Updates erforderlich.
 
 ## 3. Update-Kanal, Signierung & Sicherheit
 
-Version 0.61.2 wird als [unsignierter Installer](../windows.md) zum
-manuellen Download angeboten. Der folgende Ablauf beschreibt die geplante
-Verteilung über den signierten Updatekanal.
-
 - **Update-Kanal:** Eigenes Release-Tag `windows-stable` mit signierter
   `windows-feed.json` (analog `linux-stable/linux-feed.json`, ohne „Latest“-Marker;
   verarbeitet durch `Desktop/core/src/update_feed.rs` mit `PlatformFeed::WindowsNsis`).
@@ -51,23 +47,25 @@ Verteilung über den signierten Updatekanal.
     exakter GitHub-Release-URL, Größe und SHA-256). `verify-windows-distribution.py`
     prüft beide Ed25519/BLAKE2b-Signaturen kryptografisch gegen den in
     `Windows/tauri.conf.json` eingebetteten öffentlichen Schlüssel.
-  - **Authenticode** für Installer und Binärdateien im Updatekanal:
-    Der manuelle Release-Workflow [`.github/workflows/windows-release.yml`](../../.github/workflows/windows-release.yml)
-    sieht die Authenticode-Signierung (z. B. [SignPath Foundation](https://signpath.org/)
-    für Open-Source-Projekte) zwingend **vor** der Minisign-Signierung und
-    Erzeugung von `windows-feed.json` vor, damit Installer-Hash und
-    Minisign-Signatur gültig bleiben. Status: **offen bis zur
-    Zertifikatsfreischaltung**.
-  - Der NSIS-Bau hält die SHA-256-Werte von Installer und drei Quellen-ZIPs in
-    `.tagx-build.json` im geschützten Staging-Verzeichnis fest. Vor
-    `--sign-existing-installer` müssen die vier Dateien unverändert sein.
-    Die Paketprüfung läuft dabei erneut. Das lokale Protokoll schützt vor
-    Verwechslungen innerhalb eines vertrauenswürdigen Builds.
-  - Für den Updatekanal müssen die eigenen Programme vor dem Packen,
-    der Uninstaller beim NSIS-Bau und der Installer anschließend signiert werden.
-    Der noch offene Authenticode-Schritt muss die Signaturen prüfen und den
-    endgültigen Installer-Hash vor der Feed-Erstellung festhalten. Ein nachträglich
-    geänderter Installer fällt derzeit durch den Hashvergleich.
+  - Die Windows-App prüft Updates ab 0.61.2. Für den manuellen Download
+    fehlt eine Authenticode-Signatur. Windows kann einen unbekannten
+    Herausgeber anzeigen.
+- **Freigabe:** Der [manuelle Workflow](../../.github/workflows/windows-release.yml)
+  baut ohne privaten Schlüssel. Prüfe den Commit und die Herkunft des
+  GitHub-Actions-Artefakts. Es enthält den Installer, drei Quellen-ZIPs und
+  das Bauprotokoll `windows-build.json`. Das Protokoll dient dem Abgleich
+  innerhalb eines vertrauenswürdigen Builds.
+  1. Entpacke die installierten Dateien aus dem NSIS-Paket in einen leeren
+     Staging-Ordner und lege dort das Bauprotokoll als `.tagx-build.json` ab.
+  2. Signiere lokal mit der Tauri-CLI über
+     `python scripts/windows/package-windows.py --stage STAGE --output DIST --sign-existing-installer DIST/TagExplosion-VERSION-windows-x64-setup.exe`.
+     Ersetze die Platzhalter durch die lokalen Pfade und die Versionsnummer.
+     Das Skript prüft Paketinhalt, Quellen und alle vier SHA-256-Werte vor
+     der Signierung und beide Signaturen danach.
+  3. Veröffentliche Installer, drei Quellenarchive und `SHA256SUMS` unter
+     `v<VERSION>` ohne „Latest“-Marker. Prüfe den heruntergeladenen Installer
+     gegen den signierten Feed, bevor du `windows-feed.json` unter
+     `windows-stable` bereitstellst. Prüfe danach beide öffentlichen Downloads erneut.
 - **Update-Sicherheit:**
   - `DesktopService.swift` sperrt `prepareUpdate`/`beginUpdate` zwingend bei
     offenen ungespeicherten Entwürfen (`hasDirtyEntries`) und laufenden

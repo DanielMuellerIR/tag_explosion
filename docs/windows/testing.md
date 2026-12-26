@@ -141,5 +141,6 @@ MP3 aus dem Explorer den Audioeditor mit dem erwarteten Titel. Die
 Sichtprüfung und UI Automation bestätigten den Wechsel aus der Startansicht.
 Die Datei blieb durch das Öffnen unverändert.
 
-Der Installer für 0.61.2 ist unsigniert. Authenticode und der Bezug eines
-signierten Updates über den Produktivkanal stehen aus.
+Für die Abnahme des Updatekanals aus 0.61.2 nach Updates suchen, das
+angebotene Update installieren und über das Startmenü neu starten.
+App, CLI, vorherige Version in `current.json` und die erneute Updatesuche prüfen.

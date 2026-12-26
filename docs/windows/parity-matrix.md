@@ -55,7 +55,7 @@ Windows x64. Der [Installer für 0.61.2](../windows.md) ist unsigniert.
 | Online-Lookup | MusicBrainz, Discogs, AcoustID (`fpcalc`) + Opt-in | `libcurl` + macOS Keychain | `libcurl` (Schannel, Proxy/Zertifikate) + Windows Credential Manager | erledigt | P3–P5: Schannel (`CURLSSLOPT_REVOKE_BEST_EFFORT`) + WinHTTP-Systemproxy + MusicBrainz-HTTPS-Lauf auf nativem Windows 11 x64 + gemeinsamer `Desktop/core`-Credential-Store (`keyring = "=4.1.4"`, Windows Credential Manager, Allowlist-Tests) grün |
 | Desktop-Integration | Öffnen mit, Drag-and-drop, Single Instance | macOS Finder / Dock | Explorer, optionales Kontextmenü, eine App-Instanz | erledigt | Fensterverwaltung und Argumentnormalisierung geprüft. Die Registrierung unter HKCU und das Umschalten des Kontextmenüs funktionierten. Eine aus dem Explorer auf das Fenster gezogene MP3 öffnete sich mit dem erwarteten Titel. |
 | Desktop-Integration | QuickLook / Explorer-Vorschau | QuickLook-Extension + Finder-Panel | Bewusst weggelassen in v1 ([ADR 0001](decisions/0001-windows-port-baseline-e1-e8.md)) | nicht in v1 | ADR 0001 (E7) |
-| Updates | Entwurfsschutz, Installation und Rollback | Sparkle | Signierter Windows-Feed und NSIS | in Arbeit | [Paketprüfung](testing.md#paketpruefung), Engine-Sperre und Minisign-Testvektoren. Authenticode und öffentlicher Updatekanal stehen aus. |
+| Updates | Entwurfsschutz, Installation und Rollback | Sparkle | Signierter Windows-Feed und NSIS | in Arbeit | [Paketprüfung](testing.md#paketpruefung), Engine-Sperre und Minisign-Testvektoren. Der Updatekanal verwendet Minisign. |
 | Installation | Installation pro Benutzer, optionaler PATH, Deinstallation | App-Bundle | NSIS, versionierte Ordner und atomarer Versionswechsel | erledigt | [Paketprüfung A–F unter Windows 11](testing.md#paketpruefung) |
 
 ## 3. Desktop-GUI (Parität zu macOS `App/`)
@@ -115,4 +115,4 @@ Windows x64. Der [Installer für 0.61.2](../windows.md) ist unsigniert.
 | Paketinhalt, Lizenzen und drei Quellenarchive | erledigt | [NSIS- und Compliance-Prüfung](testing.md#paketpruefung) |
 | Launcher und Startansicht über Prism | erledigt | [Sichttest und UI Automation](testing.md#abnahme-unter-windows-11) |
 | CLI, NTFS, Wiederherstellung, KoSIT, veraPDF und Engine auf x64 | erledigt | [Native Abnahme](testing.md#abnahme-unter-windows-11) |
-| Authenticode und öffentlich signierter Updatepfad | offen | [Signierung und Freigabe](packaging.md) |
+| Signierter Updatepfad | Minisign ohne Authenticode | [Signierung und Freigabe](packaging.md) |

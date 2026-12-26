@@ -11,6 +11,14 @@ jeder Entscheidung steht im jeweiligen Commit.
 Die Versionsabschnitte dokumentieren Quellstände. Veröffentlichte Builds und
 ihre Plattformen stehen unter [Releases](https://github.com/DanielMuellerIR/tag_explosion/releases).
 
+## 0.61.3 für Windows — 2026-12-26
+
+- Ab 0.61.2 kannst du unter **Einstellungen → Windows-Integration & Updates**
+  nach Updates suchen und die neue Version installieren. Die App prüft die
+  Minisign-Signaturen des Feeds und des Installers. Starte die App danach neu.
+- Der Installer hat keine Authenticode-Signatur. Windows kann beim manuellen
+  Download einen unbekannten Herausgeber melden.
+
 ## 0.61.2 für Windows — 2026-12-26
 
 - Die Desktop-App und `tagx` sind für Windows 11 x64 verfügbar.
