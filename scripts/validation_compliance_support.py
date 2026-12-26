@@ -51,7 +51,10 @@ def fetch(artifact, cache):
             raise ComplianceError("Beschädigter Download-Cache: " + destination.name)
         return destination
     request = urllib.request.Request(artifact["url"], headers={"User-Agent": "TagExplosion-validation-package"})
-    for attempt in range(1, 4):
+    # Bei parallelen Paketbauten begrenzt der Factur-X-Server zeitweise
+    # die Verbindungen (HTTP 503). Nur vorübergehende Fehler erneut versuchen.
+    attempts = 5
+    for attempt in range(1, attempts + 1):
         staging = None
         try:
             with tempfile.NamedTemporaryFile(dir=cache, delete=False) as temporary:
@@ -67,19 +70,15 @@ def fetch(artifact, cache):
             staging = None
             return destination
         except urllib.error.HTTPError as error:
-            if error.code in (429, 500, 502, 503, 504) and attempt < 3:
-                time.sleep(attempt * 2)
-                continue
-            raise
+            if error.code not in (429, 500, 502, 503, 504) or attempt == attempts:
+                raise
         except (urllib.error.URLError, TimeoutError):
-            if attempt < 3:
-                time.sleep(attempt * 2)
-                continue
-            raise
+            if attempt == attempts:
+                raise
         finally:
             if staging is not None and staging.exists():
                 staging.unlink(missing_ok=True)
-    return destination
+        time.sleep(2 ** attempt)
 
 
 def notice_path(component, entry):

@@ -19,6 +19,13 @@ jobs:
       - name: Quelltext auschecken
         uses: actions/checkout@v7
 
+      # zipfile in Python 3.15 schreibt beim Umpacken des KoSIT-JARs andere
+      # Bytes. Die Pakettests müssen den freigegebenen SHA-256-Wert reproduzieren.
+      - name: Python für die Pakettests einrichten
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
       - name: Relative Dokumentationslinks und generierte Übersetzungen prüfen
         run: |
           python3 scripts/check-markdown-links.py
