@@ -162,6 +162,7 @@ def create_valid_stage(root: Path, version: str = "0.61.2") -> Path:
 
     notices = (ROOT / "THIRD-PARTY-NOTICES.md").read_bytes()
     (ver_dir / "THIRD-PARTY-NOTICES.md").write_bytes(notices)
+    (ver_dir / "LICENSE").write_bytes((ROOT / "LICENSE").read_bytes())
 
     legal_dir = ver_dir / "legal"
     legal_dir.mkdir(parents=True, exist_ok=True)
@@ -197,6 +198,19 @@ class WindowsPackagingComplianceTests(unittest.TestCase):
             result = verify_mod.verify_staged_layout(stage, "0.61.2", require_validators=False)
             self.assertTrue(result["dynamicTagLib"])
             self.assertGreaterEqual(result["scannedPEFiles"], 12)
+
+    def test_rejects_missing_or_modified_project_license(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stage = create_valid_stage(Path(tmp))
+            license_file = stage / "versions/0.61.2/LICENSE"
+            for content in (None, b"abweichender Text"):
+                with self.subTest(content=content):
+                    if content is None:
+                        license_file.unlink()
+                    else:
+                        license_file.write_bytes(content)
+                    with self.assertRaisesRegex(verify_mod.WindowsComplianceError, "Projektlizenz LICENSE"):
+                        verify_mod.verify_staged_layout(stage, "0.61.2", require_validators=False)
 
     def test_rejects_local_paths_in_release_binaries(self):
         for name, path, encoding in (

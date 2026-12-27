@@ -22,213 +22,78 @@
 *Der Audio-Editor zeigt die Maße und die Dateigröße des Covers an.
 Mit dem Kopiermenü neben einem Feld übernimmst du den Wert eines anderen Tags.*
 
-Alle drei [Installationspakete](#installation) enthalten `tagx` für Skripte und
-KI-Agenten mit JSON-Ausgabe sowie KoSIT und veraPDF für die lokale Prüfung
+Alle drei [Installationspakete](#installation) enthalten `tagx` mit JSON-Ausgabe
+für Skripte sowie KoSIT und veraPDF für die lokale Prüfung
 von XRechnung und ZUGFeRD/Factur-X. E-Rechnungen öffnet die App schreibgeschützt.
 
-Die Desktop-Apps für [Linux](docs/linux.md) und [Windows](docs/windows.md)
-verwenden Rust und Tauri. Die Dateiverarbeitung in Swift ist auf allen drei
-Plattformen gleich. Die Bildschirmfotos zeigen die macOS-App (0.61.2) mit Beispieldateien.
+Die Bildschirmfotos zeigen die macOS-App mit Beispieldateien. Die Apps für
+[Linux](docs/linux.md) und [Windows](docs/windows.md) verwenden denselben
+Swift-Code für die Dateiverarbeitung und eine Oberfläche aus Rust und Tauri.
+
+## Installation
+
+Unter [GitHub Releases](https://github.com/DanielMuellerIR/tag_explosion/releases)
+findest du das signierte und notarisierte DMG für macOS und das signierte
+AppImage für Linux x86_64 sowie den Windows-Installer ohne Authenticode-Signatur.
+Die neuesten Pakete können in unterschiedlichen
+Releases stehen. Die Markierung „Latest“ folgt dem Linux-Updatekanal.
+
+**macOS:** DMG öffnen und `TagExplosion.app` auf den Ordner `Programme` ziehen.
+Benötigt macOS 14 oder neuer und Apple Silicon (`arm64`). Es gibt keinen
+Intel/x86_64- oder Universal-Build. Beim ersten Start aus `/Applications` (auch
+nach einem Sparkle-Update) verlinkt Tag Explosion die mitgelieferte CLI `tagx`
+automatisch im ersten sicher beschreibbaren Standard-PATH-Ordner
+(`/usr/local/bin`, `/opt/homebrew/bin` oder `~/.local/bin`), ohne fremde Dateien
+zu überschreiben oder Shell-Profile zu ändern. Status, Neuinstallation und
+Entfernung stehen unter **Einstellungen → Kommandozeile (tagx)**; alternativ
+funktioniert immer der direkte Aufruf `/Applications/TagExplosion.app/Contents/MacOS/tagx`.
+
+**Linux:** Siehe [Linux-Anleitung](docs/linux.md). `install.py` installiert das
+signierte AppImage nach `~/.local/opt/tag-explosion/` und richtet
+`~/.local/bin/tagx` ein; alternativ startet `./TagExplosion.AppImage --tagx …`
+die CLI direkt.
+
+**Windows 11 x64** – Lade den [Installer für Windows](https://github.com/DanielMuellerIR/tag_explosion/releases/tag/v0.61.4)
+herunter. **Der Installer hat keine Authenticode-Signatur.** Windows kann einen unbekannten
+Herausgeber melden. Die Installation gilt für dein Benutzerkonto. Du kannst
+`tagx` zum PATH hinzufügen und das Explorer-Kontextmenü aktivieren.
+Ab 0.61.2 kannst du unter **Einstellungen → Windows-Integration & Updates**
+nach Updates suchen. Die App prüft die Signaturen von Feed und Installer.
+Starte die App nach der Installation neu. Die [Windows-Anleitung](docs/windows.md)
+erklärt die Prüfung des Downloads und nennt die Voraussetzungen für WebView2 und optionale Werkzeuge.
+
+**Werkzeuge für macOS** – TagLib steckt im App-Bundle. Für den vollen Funktionsumfang die beiden
+externen Werkzeuge installieren, die die App aufruft:
+
+```sh
+brew install mediainfo exiftool   # Technik-Panel, Bild- und PDF-Metadaten
+```
+
+Fehlen die Werkzeuge, bietet die App das bei jedem Start selbst an: Mit
+vorhandenem Homebrew installiert sie die fehlenden Formeln auf Klick, ohne
+Homebrew verweist sie auf [brew.sh](https://brew.sh). Das Angebot endet,
+sobald nichts mehr fehlt oder „Nicht mehr fragen" gewählt wurde.
+
+Optional: mit installiertem [Calibre](https://calibre-ebook.com) bearbeitet
+die App zusätzlich mobi/azw3/fb2 über dessen Kommandozeilenwerkzeug
+`ebook-meta`.
+
+Unter macOS kommen Updates über den eingebauten Updater
+(**Tag Explosion → Nach Updates suchen …**). Dabei ruft die App den
+Update-Feed auf GitHub Pages ab. Informationen zum getrennten Nachschlagen
+von Metadaten stehen unter [Datenschutz](#datenschutz-online-dienste).
 
 ## Funktionen
 
-- **Audio** — alle Tag-Felder inklusive Custom-Keys, Coverbilder und
-  Batch-Bearbeitung: gemeinsame Felder, Tracks nummerieren, Titel aus
-  Dateinamen, ein Cover für alle Dateien.
-  Cover-Werkzeuge: Maße, Format und Prüfhinweise unter dem Cover (zu klein,
-  zu groß, nicht quadratisch, progressives JPEG, CMYK); verkleinern auf
-  500/1000/1500 px, nach JPEG wandeln, Bild-Metadaten entfernen,
-  `folder.jpg`/`cover.jpg`/`front.jpg` aus dem Ordner übernehmen oder das
-  Cover als `folder.jpg` exportieren — für eine Datei oder die ganze Auswahl.
-- **Online nachschlagen** — „Online nachschlagen …" im Einzel- und
-  Batch-Editor fragt MusicBrainz oder Discogs nach einem Release (Interpret +
-  Album, bei einer einzelnen Datei Interpret + Titel) oder erkennt eine Datei
-  per Audio-Fingerabdruck über AcoustID (`fpcalc` aus Homebrew `chromaprint`,
-  braucht einen kostenlosen Client-Key). Kandidaten, Zuordnung Datei → Titel
-  (Tracknummer, sonst Dauer ±3 s und Titelähnlichkeit) und Vorschau je Feld
-  (alt → neu, Cover-Vorschau); „Übernehmen" füllt nur den Editor, gespeichert
-  wird wie gewohnt. Schreibt auch die Kennungen von MusicBrainz, Discogs und
-  AcoustID. Gesendet wird nichts, solange Online-Dienste nicht in den
-  Einstellungen erlaubt und der Datenschutzhinweis bestätigt sind — siehe unten.
-- **Bilder** — EXIF/IPTC/XMP nach MWG harmonisiert (Titel, Beschreibung,
-  Schlagwörter, Ersteller, Copyright, Datum, Bewertung, GPS), dazu eine
-  vollständige Ansicht aller rohen Metadaten-Gruppen.
-- **Kamera-RAW und XMP-Sidecars** — cr2, cr3, nef, arw, raf, orf, rw2, pef
-  werden über exiftool gelesen und nie direkt beschrieben: Änderungen gehen
-  in die XMP-Sidecar `<name>.xmp` neben der Datei (wird bei Bedarf angelegt).
-  Beim Lesen überlagern Sidecar-Werte die eingebetteten feldweise, wie in
-  Lightroom und Bridge; der Editor markiert, welche Werte aus der Sidecar
-  stammen. Eine `.xmp` allein öffnet sich wie ein Bild ohne Pixel. Für alle
-  Bildformate wählbar („Sidecar statt Original schreiben", `tagx exif set
-  --sidecar`); für RAW und für Formate, die exiftool nicht schreiben kann
-  (bmp, svg), erzwungen.
-- **Video** — MP4- und Matroska-Tags bearbeitbar; andere Container werden
-  read-only angezeigt.
-- **Video-Sidecars** — Kodi/Jellyfin `.nfo` (movie, episodedetails, tvshow,
-  musicvideo, album, artist): Titel, Original-/Sortiertitel, Jahr, Premiere,
-  Handlung, Kurzbeschreibung, Tagline, Genres, Tags, Studio, Regie,
-  Drehbuch, Bewertung, Altersfreigabe, Laufzeit, Staffel/Folge; Darsteller,
-  IDs und Artwork nur zur Anzeige. Unbekannte Elemente, ihre Reihenfolge und
-  die Einrückung der Datei überstehen das Speichern; eine Nur-URL-NFO wird
-  angezeigt, nie beschrieben. Ein Video mit `<name>.nfo` daneben bekommt im
-  Editor den Abschnitt „NFO-Sidecar", der in die NFO schreibt, nie ins
-  Video. Untertitel `.srt`/`.vtt`: Anzahl Cues, Zeitspanne, Zeichensatz
-  (UTF-8/BOM/Latin-1), Sprache und Flags aus dem Dateinamen
-  (`film.en.forced.vtt`), der WebVTT-Kopf (Titel und `Language:`
-  editierbar) und die Zeitverschiebung aller Cues (`tagx subtitle shift`).
-- **Kapitel** — für Hörbücher und Podcasts: editierbare Kapitelliste (Titel,
-  Beginn, Ende) mit Import/Export als JSON oder Text (`HH:MM:SS.mmm Titel`,
-  eine Zeile je Kapitel). MP3 (ID3v2 CHAP/CTOC), MP4/M4A/M4B (Nero-`chpl`
-  und QuickTime-Kapitelspur, beide werden geschrieben) und Matroska/WebM.
-  MP4 speichert nur Startzeiten; das Ende eines Kapitels ergibt sich aus dem
-  nächsten Beginn.
-- **Tag-Schichten** — MP3-Dateien tragen oft ID3v1 *und* ID3v2 (manchmal
-  auch APEv2), WAV trägt ID3v2 und RIFF INFO, FLAC Vorbis plus verirrte
-  ID3-Tags. Der Editor listet jede Schicht mit Version (ID3v2.3/2.4, APEv2)
-  und Feldanzahl und entfernt auf Wunsch eine einzelne Schicht — die anderen
-  Schichten und der Audiostream bleiben unangetastet (`tagx layers show` /
-  `tagx layers strip`). Optionale Einstellung: ID3v2.3 statt v2.4 schreiben
-  für alte Player (`tagx set --id3v23`); v2.3 speichert Text als UTF-16 und
-  kürzt Datumsangaben auf die Minute.
-- **Lyrics, Lautheit, Podcast-Felder** — feste Felder mit Prüfung:
-  mehrzeilige Lyrics mit Sprache (ID3v2 USLT; MP4 `©lyr`; Vorbis/APE
-  `LYRICS`), synchronisierte Lyrics als ID3v2 SYLT mit LRC-Import/-Export —
-  Formate ohne ID3v2 bekommen eine Sidecar `<name>.lrc` neben der Datei;
-  ReplayGain Track/Album Gain und Peak (`-6.50 dB`, `0.987654`) und Opus R128
-  (Q7.8-Ganzzahl, als dB angezeigt) mit Wertebereichsprüfung (Gain −60…+60
-  dB, Peak 0…10, R128 −32768…32767) — ein ungültiger Wert wird mit Feldname
-  abgelehnt, bevor etwas geschrieben wird; Podcast-Felder für MP3 und MP4
-  (Flag, Feed-URL, Episoden-GUID, Kategorie, Stichwörter, Staffel, Episode,
-  Beschreibung; ID3v2 PCST/WFED/TGID/TCAT/TKWD/TVSN/TVEP/TDES, MP4
-  pcst/purl/egid/catg/keyw/tvsn/tves/desc/ldes). Lautheitswerte werden nur
-  gespeichert und geprüft, nicht aus dem Audio berechnet.
-- **E-Books/Dokumente** — der Metadaten-Umfang von Calibres Dialog (Titel,
-  Autoren, Serie, Beschreibung, Cover, ISBN, Verlag, Sprache, Datum,
-  Schlagwörter). EPUB nativ, PDF über exiftool; mit installiertem Calibre
-  werden mobi/azw3/fb2 über dessen CLI `ebook-meta` bearbeitet.
-- **Dokumente** — Office (docx, xlsx, pptx: `docProps/core.xml`),
-  OpenDocument (odt, ods, odp: `meta.xml`), Comic-Archive (cbz:
-  `ComicInfo.xml`, erste Seite als Cover) und Markdown mit YAML-Frontmatter:
-  Titel, Autoren, Thema, Beschreibung, Schlagwörter, Verlag, Sprache,
-  Kategorie, Daten plus formatspezifische Zusatzfelder (ComicInfo
-  Serie/Nummer/Band, OOXML-Revision, beliebige Markdown-Schlüssel). Alles
-  nativ ohne externe Programme; Felder, die ein Format nicht speichern kann,
-  werden vor dem Schreiben abgelehnt statt still verworfen.
-- **Playlists und Cue-Sheets** — `.cue` (Album-Kopf, Trackliste mit
-  INDEX-Zeiten und ISRC), `.m3u`/`.m3u8`, `.pls` und `.xspf`: Einträge mit
-  aufgelöstem Pfad, Prüfung auf fehlende Dateien und Gesamtdauer. Bearbeitbar
-  sind Titel, Interpret, Datum und Genre der Liste (soweit das Format sie
-  speichert) sowie Titel/Interpret je Eintrag; Reihenfolge und Pfade bleiben,
-  ebenso fremde Zeilen, Zeilenenden und Einrückung. Jede Auswahl lässt sich
-  als m3u8/pls/xspf exportieren (Pfade relativ zur Playlist), und `tagx cue
-  apply` schreibt Titel, Interpreten und Tracknummern eines Cue-Sheets in die
-  referenzierten Audiodateien (eine Datei je Track).
-- **E-Rechnungen (nur Anzeige)** — erkennt Standard und Profil aus der
-  Spezifikationskennung (BT-24): ZUGFeRD 2.x/Factur-X (MINIMUM bis EXTENDED),
-  XRechnung, Peppol BIS und reine EN 16931, in beiden Syntaxen (UN/CEFACT CII
-  und OASIS UBL, Rechnung und Gutschrift), dazu Bestellungen: Order-X
-  (BASIC/COMFORT/EXTENDED, im PDF als `order-x.xml`) und Peppol
-  Order/OrderResponse — Bestellfelder tragen Order-X-Bezeichnungen statt
-  BT-Nummern. Die Dokumentart (Rechnung, Gutschrift, Bestellung,
-  Bestellantwort) steht als eigenes Feld. Eine Grundvalidierung listet
-  Hinweise: fehlende Pflichtfelder nach EN 16931 (XRechnung: auch die
-  Leitweg-ID) und die Summenrechnung BT-106 … BT-115 mit Toleranz 0,01 —
-  keine vollständige Schematron-Prüfung. Jedes befüllte Feld erscheint mit
-  seiner EN-16931-Feldbezeichnung (BT-/BG-Nummer und Name); Felder ohne
-  Zuordnung bleiben mit ihrem Rohpfad sichtbar, häufige Codes werden
-  entschlüsselt (Rechnungstyp, USt-Kategorie, Zahlungsart, Einheiten).
-  Funktioniert für eigenständige XML-Dateien und für PDFs mit eingebetteter
-  Rechnung — die bekommen einen zusätzlichen Tab „E-Rechnung“.
-  **[E-Rechnung prüfen](docs/e-invoice-validation-app.md)** prüft das originale
-  XML lokal gegen XSD und Schematron mit der mitgelieferten privaten Java-Laufzeit,
-  ohne zusätzliche Installation. Ergebnisse unterscheiden Warnungen, Rechnungsfehler,
-  nicht unterstützte Profile, Abbruch und Werkzeugfehler; Berichte enthalten
-  Quellenprüfsummen und den Gewährleistungshinweis. Bei hybriden PDFs werden XML,
-  PDF/A und Einbettung getrennt geprüft, unter anderem mit dem gebündelten veraPDF.
-  Alle fünf aktuellen ZUGFeRD-2.5.2-/Factur-X-1.09.2-Profile haben eigene Schemata
-  und Profilregeln. Reduzierte Profile und mehrdeutige Dokumentversionen bleiben
-  sichtbar. PDF/A-3a/3b/3u und PDF/A-4f werden als Träger unterstützt. Sichtbarer
-  Rechnungsinhalt, Signaturen und steuerliche Voraussetzungen bleiben ungeprüft.
-  Die vollständige Peppol-Validierung steht noch aus.
-- **Dateinamen aus Tags, Tags aus Dateinamen** — Muster im kid3-Stil wie
-  `%{track:2} - %{artist} - %{title}` (jeder Tag-Schlüssel geht, `%{track:2}`
-  füllt mit Nullen auf). Das Umbenennen zeigt eine Vorschau und verweigert
-  Konflikte (zweimal derselbe Zielname, Ziel schon belegt, leerer Name); die
-  Gegenrichtung füllt die Felder aus dem Namen und wird wie gewohnt
-  gespeichert. Für Audio, Video, Bilder (`%{creator}`, `%{date}`) und E-Books
-  (`%{author}`, `%{series}`), in den Editoren und als `tagx rename` /
-  `tagx parse` (Probelauf per Voreinstellung, `--apply`, `--json`).
-- **Konsistenzprüfung** — ein Bericht über einen Ordner oder eine Auswahl:
-  fehlendes Cover, Cover-Größe/-Format im Album uneinheitlich, Album-Interpret
-  uneinheitlich oder bei einer Compilation fehlend, Track- und Disc-Nummern
-  (fehlend, null oder negativ, Lücken, Dubletten, ohne Gesamtzahl, größer als die Gesamtzahl),
-  Jahr, Genre und Album-Schreibweise im Album uneinheitlich, leere Felder
-  Titel/Interpret/Album, gleicher Titel + Interpret + Dauer (±2 s) über alle
-  Dateien und optional Dateinamen gegen ein Muster. Gruppiert wird nach Album
-  (ALBUM + ALBUMARTIST, Schreibweise egal), ohne Album-Tag nach Ordner;
-  Bilder, E-Books und Dokumente werden nur auf leeren Titel geprüft (E-Books
-  auch auf fehlendes Cover). Korrigiert wird nichts automatisch: Der Bericht
-  nennt die Dateien, ein Klick wählt eine aus, der Text lässt sich kopieren.
-  In der App („Prüfen …" im Batch-Editor, Werkzeugleisten-Knopf für alle
-  geladenen Dateien) und als `tagx check` (`--json`, `--pattern`,
-  `--only <codes>`, `--fail-on warning|hint` → Exit 4).
-- **Batch-Regeln als Skript** — eine JSON-Regeldatei, die der Reihe nach
-  über eine Auswahl läuft: `set` (mit Platzhaltern wie `%{artist}`), `copy`
-  (wahlweise nur in leere Felder), `replace` (wörtlich oder Regex mit
-  `$1`-Gruppen), `case` (Groß, Klein, Titel-Schreibweise mit einstellbarer
-  Liste kleiner Wörter, Satz-Schreibweise), `trim`, `remove` und `number`
-  (Tracknummern nach Dateiname oder Feld, wahlweise als `n/gesamt`). Jede
-  Regel lässt sich auf Medienarten und eine Feld-Bedingung (leer, nicht
-  leer, gleich, enthält, Regex) einschränken. Im Batch-Editor gibt es dafür
-  einen Regel-Editor mit Vorlagen, Laden/Speichern, zuletzt benutzten
-  Dateien und Vorschautabelle (Datei, Feld, alt → neu); in der CLI
-  `tagx apply regeln.json [--apply] [--json] <Dateien|Ordner>` (Probelauf
-  per Voreinstellung, `--example` gibt eine kommentierte Beispieldatei aus,
-  Exit 64 bei ungültiger Regeldatei). Geschrieben wird über den gewohnten
-  sicheren Weg.
-- **Werte zwischen Tags kopieren** — die allgemeinen Audio-Textfelder und
-  typkompatible Bild-Textfelder können Werte pro Datei aus einem anderen Tag übernehmen. Funktioniert
-  auch über Tag-Formate hinweg (z. B. EXIF → IPTC/XMP), beschränkt auf
-  typkompatible Textfelder.
-- **Abgesicherter Modus** — die App sichert vor jeder Änderung das Original und
-  schreibt die Änderungen zunächst in eine Kopie. Sie prüft diese Kopie,
-  bevor sie die Datei ersetzt. Siehe [Wie die Dateien geschützt werden](#wie-die-dateien-geschützt-werden).
-- **Tag-Export/-Import mit Auto-Backup** — die Batch-Editoren exportieren die
-  unterstützten Tags einer Auswahl (Cover eingebettet; bei Audio auch Kapitel
-  und eingebettete Lyrics mit Sprache) in eine selbständige JSON-Datei und
-  stellen daraus wieder her; vor Batch-Speichern legt die App automatisch ein
-  `tags-backup-<Zeitstempel>.json` neben die Dateien (Einstellung, Default an).
-- **Technik-Panel** — der vollständige `mediainfo`-Bericht für Audio und Video,
-  filterbar und kopierbar; `tagx info` liest auch andere unterstützte Dateien.
-- **Updates unter macOS** — über [Sparkle](https://sparkle-project.org); installiert
-  wird nur nach Bestätigung.
-- **CLI `tagx`** — alles auch headless, mit JSON-Ausgabe und Exit-Codes:
-  `tagx show --json`, `tagx set`, `tagx cover`, `tagx chapters`, `tagx info`, `tagx exif`,
-  `tagx ebook`, `tagx doc`, `tagx invoice`.
+- Audio-Tags und Cover in einzelnen Dateien oder ganzen Alben bearbeiten.
+- EXIF, IPTC und XMP in Bildern bearbeiten, bei Kamera-RAW über XMP-Begleitdateien.
+- Video-Tags, Kapitel, Liedtexte, E-Book- und Dokumentmetadaten sowie Wiedergabelisten bearbeiten.
+- E-Rechnungen ansehen und unterstützte Profile offline prüfen.
+- Stapeländerungen in der Vorschau ansehen, die Mediathek prüfen und gesicherte Tags wiederherstellen.
 
-Die Oberfläche der App ist deutsch und englisch (folgt der Systemsprache);
-die CLI spricht Englisch. Eine Ausnahme: Die E-Rechnungs-Anzeige beschriftet
-Felder in App und CLI mit deutschen
-Bezeichnungen für die EN-16931-Felder; die
-BT-/BG-Nummern daneben sind sprachunabhängig.
-
-![Batch-Bearbeitung eines Albums](docs/screenshots/de/batch.png)
-*Markiere mehrere Titel, um gemeinsame Albumdaten zu ändern. Die Seitenleiste
-zeigt, wie viele ausgewählte Titel ein Filter ausblendet.*
-
-![Bild-Metadaten-Editor](docs/screenshots/de/image.png)
-*Der Bild-Editor mit MWG-harmonisierten EXIF/IPTC/XMP-Feldern.*
-
-![E-Book-Metadaten-Editor](docs/screenshots/de/ebook.png)
-*Der E-Book-Editor: Metadaten wie in Calibre; Cover je nach Format. PDF hat
-keinen Cover- oder Serieneditor; AZW3 unterstützt keine Serienänderungen.*
+Der [Funktionsüberblick](docs/features.de.md) erklärt die Besonderheiten der Formate und zeigt Screenshots.
 
 ## Wie die Dateien geschützt werden
-
-Tag Explosion bearbeitet Dateien, die sich nicht ohne Weiteres wiederherstellen
-lassen. Ein Hörbuch oder ein gescanntes Foto für einen korrigierten
-Künstlernamen zu verlieren, wäre ein schlechtes Geschäft. Deshalb ist die App so
-gebaut, dass das unwahrscheinlich wird — und im Ernstfall umkehrbar bleibt.
 
 Beim Öffnen einzelner Dateien erkennt Tag Explosion PDF, JPEG, PNG, GIF,
 WebP, Rechnungs-XML und Kodi-NFO auch anhand ihres Inhalts. Fehlt die passende
@@ -239,9 +104,9 @@ nach Endung. Bekannte Cloud-Platzhalter werden übersprungen.
 **Jede Änderung entsteht zuerst an einer Kopie.** Die neue Fassung wird neben
 dem Original angelegt, geprüft (lässt sich die Datei noch öffnen, sind Kanäle,
 Samplerate und Spielzeit unverändert, stimmt die Zahl der Cover), mit dem
-Dateisystem synchronisiert und in einem atomaren Schritt veröffentlicht. Bei
-einem Prozessabsturz zeigt der Originalpfad weiterhin auf die alte Datei oder
-auf den vollständigen Ersatz. Format- und Schreibfehler vor dem Austausch
+Dateisystem synchronisiert und an die Stelle des Originals verschoben. Unter
+macOS und Linux ist der abschließende Austausch atomar. Format- und Schreibfehler
+vor dem Austausch
 lassen das Original unverändert. Die Wiederherstellung nach Stromausfall oder
 Systemabsturz hängt vom Dateisystem und dem Speichermedium ab. Auf APFS kann
 die anfängliche Kopie Blöcke mit dem Original teilen. Geänderte Blöcke brauchen
@@ -253,22 +118,26 @@ vorhandene Datei auch dann, wenn die Sicherung beim normalen Speichern aus ist.
 Beim Beenden löscht die App nur unveränderte Kopien, die sie der eigenen
 Sitzung zuordnen kann. Nach einem Absturz bleiben sie erhalten. Die CLI
 bewahrt ihre Kopien auch nach dem Beenden auf. Die [Windows-Anleitung](docs/windows.md#kommandozeile-und-sicherungen)
-zeigt, wie du frühere Fassungen wiederherstellst.
+zeigt, wie du frühere Fassungen wiederherstellst. Scheitert der Windows-Austausch,
+nachdem die alte Datei bereits verschoben wurde, versucht die App den Austausch
+abzuschließen. Scheitert auch dieser Versuch, behält sie die vorbereitete Datei
+und zeigt ihren Pfad an.
 
 **Unter macOS und Linux liegt die alte Fassung im Papierkorb.** Vor jeder
 Änderung wandert eine unveränderte Kopie der Datei dorthin — gesammelt in einem
 Ordner je Sitzung und Datenträger, benannt `Tag Explosion Sicherung
-<Zeitstempel>`. Stellt sich eine Änderung als falsch heraus, ziehen Sie die
-Kopie einfach zurück. Zum Aufräumen genügt es, den Papierkorb zu leeren; es
-sammelt sich nichts in einem versteckten Ordner an, in den nie jemand schaut.
-Auch hier ist die Kopie auf APFS ein Klon und belegt nur das, was sich
-tatsächlich ändert. Der Modus ist standardmäßig an, solange die App jung ist;
-abschalten unter ⌘, oder in der CLI mit `--no-backup` bzw. `TAGX_NO_BACKUP=1`.
+<Zeitstempel>`. Stellt sich eine Änderung als falsch heraus, ziehst du die
+Kopie zurück. Beim Leeren des Papierkorbs werden diese Kopien entfernt.
+Auf APFS kann sich die Sicherung Datenblöcke mit dem Original teilen. Der
+abgesicherte Modus ist voreingestellt. Du kannst ihn in den Einstellungen
+oder in der CLI mit `--no-backup` oder `TAGX_NO_BACKUP=1` abschalten.
 
 **Papierkorb-Sicherungen unter macOS und Linux bilden eine Undo-Historie.**
-Kopien werden normalerweise in einem begrenzten Journal verzeichnet (`~/Library/Application
-Support/TagExplosion/backup-journal.json`: Originalpfad, Pfad im Papierkorb,
-Zeit, Größe, SHA-256, Auslöser; höchstens 5000 Einträge). Dateien über 512 MiB
+Kopien stehen normalerweise in `backup-journal.json` unter
+`~/Library/Application Support/TagExplosion/` auf dem Mac oder
+`${XDG_DATA_HOME:-$HOME/.local/share}/TagExplosion/` unter Linux. Das Journal
+vermerkt Original- und Sicherungspfad, Zeitpunkt, Größe, gegebenenfalls
+Prüfsumme und Auslöser. Es enthält bis zu 5.000 Einträge. Dateien über 512 MiB
 werden anhand ihrer Größe geprüft. Scheitert der Journaleintrag, bleibt die
 Kopie im Papierkorb erhalten, erscheint aber nicht in der Historie. Der Knopf „Versionen …“ im Editor listet die
 Sicherungen der geöffneten Datei, zeigt je Version, welche Felder sich vom
@@ -294,8 +163,9 @@ gespeicherten Dateien an Platzmangel scheitern.
 
 **Vor Batch-Speichern entsteht zusätzlich ein Tag-Backup.** Bei mehr als einer
 Datei wird ein `tags-backup-<Zeitstempel>.json` mit dem bisherigen Zustand
-(inklusive Cover) neben die Dateien gelegt, wiederherstellbar über denselben
-Import-Weg oder `tagx import`.
+(inklusive Cover) standardmäßig neben die Dateien gelegt. Über Import oder
+`tagx import` kannst du die Tags wiederherstellen. Die Sicherung lässt sich in
+den Einstellungen abschalten.
 
 **Schreibfähigkeiten gelten je Format und Feld.** Container ohne sicheren
 TagLib-Schreibweg bleiben read-only. PDF-Metadaten sind editierbar, Cover und
@@ -303,14 +173,10 @@ Serie nicht. Calibre-Formate stehen erst mit installiertem Calibre zur Verfügun
 Ein Feld, das ein Format nicht aufnehmen kann, wird vor dem Schreiben abgelehnt
 und nicht stillschweigend verworfen.
 
-**Durch Tests belegt, nicht bloß behauptet.** Die Testsuite prüft, dass der
-Audiostream vor und nach dem Tag-Schreiben bitgleich ist, dass ein
-fehlgeschlagener Schreibvorgang das Original bytegleich stehen lässt, dass eine
-schreibgeschützte Datei, ein schreibgeschützter Ordner und ein wirklich voller
-Datenträger abgelehnt werden, dass kaputte und feindselige Eingaben (leer,
-abgeschnitten, Zufallsbytes, führender Bindestrich im Dateinamen) nichts
-beschädigen, und dass die Sicherungskopie wirklich den Stand vor der Änderung
-enthält. Das läuft bei jedem Push (siehe `.github/workflows/tests.yml`).
+Die Testsuite prüft unter anderem die unveränderte Audiospur nach
+Tag-Änderungen, den Inhalt der Sicherungen sowie schreibgeschützte Ziele,
+Platzmangel, abgeschnittene Dateien und Dateinamen mit führendem Bindestrich.
+[Automatisierte Projektprüfungen](.github/workflows/tests.yml)
 
 ## Datenschutz: Online-Dienste
 
@@ -466,65 +332,13 @@ gebildet. Externe Inhalte und Skripte bleiben deaktiviert.
 Ohne Helfer öffnet die Leertaste Quick Look. Die Erweiterung bietet dieselbe
 Ansicht mit lokal gelesenen Daten für MP3, M4A/M4B, AIFF, WAV, FLAC,
 Ogg/Opus, WMA, True Audio, WavPack, MP4/M4V, Matroska und EPUB an.
-macOS wählt die Vorschau und
-kann den eigenen Player bevorzugen. Die Erweiterung startet keine externen
-Programme. Die Vorschau für `.wwwoerter` bleibt beim Anbieter des Formats.
+macOS wählt die Vorschau und kann für gängige Audioformate den integrierten
+Player öffnen. Die Erweiterung startet keine externen Programme. Die Vorschau
+für `.wwwoerter` bleibt beim Anbieter des Formats.
 
 **Dienste → In Tag Explosion öffnen** öffnet Dateien und Ordner im Editor.
 Fehlende Dienste und Erweiterungen lassen sich in den Systemeinstellungen
 aktivieren.
-
-## Installation
-
-Unter [GitHub Releases](https://github.com/DanielMuellerIR/tag_explosion/releases)
-findest du das signierte und notarisierte DMG für macOS und das signierte
-AppImage für Linux x86_64 sowie den Windows-Installer ohne Authenticode-Signatur.
-Die neuesten Pakete können in unterschiedlichen
-Releases stehen. Die Markierung „Latest“ folgt dem Linux-Updatekanal.
-
-**macOS:** DMG öffnen und `TagExplosion.app` auf den Ordner `Programme` ziehen.
-Benötigt macOS 14 oder neuer und Apple Silicon (`arm64`). Es gibt keinen
-Intel/x86_64- oder Universal-Build. Beim ersten Start aus `/Applications` (auch
-nach einem Sparkle-Update) verlinkt Tag Explosion die mitgelieferte CLI `tagx`
-automatisch im ersten sicher beschreibbaren Standard-PATH-Ordner
-(`/usr/local/bin`, `/opt/homebrew/bin` oder `~/.local/bin`), ohne fremde Dateien
-zu überschreiben oder Shell-Profile zu ändern. Status, Neuinstallation und
-Entfernung stehen unter **Einstellungen → Kommandozeile (tagx)**; alternativ
-funktioniert immer der direkte Aufruf `/Applications/TagExplosion.app/Contents/MacOS/tagx`.
-
-**Linux:** Siehe [Linux-Anleitung](docs/linux.md). `install.py` installiert das
-signierte AppImage nach `~/.local/opt/tag-explosion/` und richtet
-`~/.local/bin/tagx` ein; alternativ startet `./TagExplosion.AppImage --tagx …`
-die CLI direkt.
-
-**Windows 11 x64** – Lade den [Installer für Windows](https://github.com/DanielMuellerIR/tag_explosion/releases/tag/v0.61.4)
-herunter. **Der Installer hat keine Authenticode-Signatur.** Windows kann einen unbekannten
-Herausgeber melden. Die Installation gilt für dein Benutzerkonto. Du kannst
-`tagx` zum PATH hinzufügen und das Explorer-Kontextmenü aktivieren.
-Ab 0.61.2 kannst du unter **Einstellungen → Windows-Integration & Updates**
-nach Updates suchen. Die App prüft die Signaturen von Feed und Installer.
-Starte die App nach der Installation neu. Die [Windows-Anleitung](docs/windows.md)
-erklärt die Prüfung des Downloads und nennt die Voraussetzungen für WebView2 und optionale Werkzeuge.
-
-**Werkzeuge für macOS** – TagLib steckt im App-Bundle. Für den vollen Funktionsumfang die beiden
-externen Werkzeuge installieren, die die App aufruft:
-
-```sh
-brew install mediainfo exiftool   # Technik-Panel, Bild- und PDF-Metadaten
-```
-
-Fehlen die Werkzeuge, bietet die App das bei jedem Start selbst an: Mit
-vorhandenem Homebrew installiert sie die fehlenden Formeln auf Klick, ohne
-Homebrew verweist sie auf [brew.sh](https://brew.sh). Das Angebot endet,
-sobald nichts mehr fehlt oder „Nicht mehr fragen" gewählt wurde.
-
-Optional: mit installiertem [Calibre](https://calibre-ebook.com) bearbeitet
-die App zusätzlich mobi/azw3/fb2 über dessen Kommandozeilenwerkzeug
-`ebook-meta`.
-
-Unter macOS kommen Updates über den eingebauten Updater
-(**Tag Explosion → Nach Updates suchen …**). Dabei ruft die App den
-Update-Feed auf GitHub Pages ab; weitere Daten sendet sie nicht.
 
 ## CLI
 
@@ -545,122 +359,15 @@ tagx set song.mp3 -t 'ARTIST=Miles Davis' --dry-run --json
 tagx validate-invoice invoice.pdf --json   # nutzt gebündeltes KoSIT + veraPDF automatisch
 ```
 
-`tagx inspect` liest Medien, Dokumente, E-Rechnungen, Playlists und Sidecars
-über einen gemeinsamen schreibgeschützten Einstieg. Beide Desktop-Apps
-bieten dieselbe Ansicht im Inspektor. JSON enthält feste IDs für Abschnitte,
-Tabellen und eingebettete Dateien.
-
-Beim direkten Öffnen prüft Tag Explosion den Inhalt. Erkannte Dateien mit
-fehlender oder widersprüchlicher Endung öffnen schreibgeschützt, auch in den
-formatspezifischen CLI-Lesern. Ordnerscans wählen Kandidaten anhand der Endung.
-
-Der Inspektor lädt Tabellenseiten und eingebettete Dateien bei Bedarf. Eine
-Seite enthält bis zu 64 Zeilen, eingebettete Dateien lassen sich bis zur
-vierten Ebene öffnen. Der JSON-Bericht kennzeichnet gekürzte Werte.
-
-4D Write Pro (`.4wp`) öffnet direkt im Inspektor. Er zeigt Dokumentmetadaten,
-Seitenlayout, 4D-Ausdrücke, einen Textauszug und eingebettete Bilder.
-Ausdrücke und Ressourcenverweise erscheinen als Text. Passende ZIP-Dokumente
-lassen sich auch ohne Dateiendung öffnen. Loses 4D-Write-Pro-XHTML in UTF-8
-öffnet direkt, wenn das Wurzelelement den 4D-Namensraum deklariert. Das
-gilt für `.html`, `.xhtml`, eine abweichende oder fehlende Endung.
-
-`.wwwoerter`-Begleitdateien eines unveröffentlichten Projekts für macOS und
-Linux lassen sich als ZIP oder TAR+XZ öffnen. Der Inspektor zeigt Audiokapitel,
-Ausgaben, Alignment-Tabellen und Zusammenfassungen. Synopsis und
-Kapitelzusammenfassungen sind beim Öffnen eingeklappt. Eingebettete EPUBs
-und ihre Cover lassen sich schreibgeschützt öffnen.
-
-`.bamdoc`-Dateien einer unveröffentlichten Büroanwendung für macOS und Linux
-zeigen Layout, Referenzen, aufgezeichnete Werte und Zusatzfelder. Eingebettete
-4D-Write-Pro-Dokumente und Bilder werden beim Öffnen des Mitglieds dekodiert
-und erscheinen schreibgeschützt im selben Inspektor.
-
-Der Tab **Seitenvorschau** zeigt auf macOS und Linux eine vereinfachte
-Darstellung von 4D-Write-Pro- und BAM-Dokumenten mit Text, Tabellen sowie
-Kopf- und Fußzeilen. Seitenumbrüche und Layout sind angenähert.
-Eingebettete Bilder öffnen weiterhin aus der Dateiliste des Inspektors.
-Die Seitenansicht verwendet lokale Text- und Layoutdaten ohne Skripte oder
-externe Ressourcen.
-
-```sh
-tagx inspect aufnahme.flac --json
-tagx inspect bericht.4wp --table expressions --json
-tagx inspect bericht.xhtml --table image-references --json
-tagx inspect buch.epub --list-members --json
-tagx inspect buch.epub --member cover --json
-tagx inspect begleitdatei.wwwoerter --member epub_0.epub --member cover --json
-tagx inspect dokument.bamdoc --member originalArchive --list-members --json
-tagx inspect liste.m3u8 --table entries --offset 24 --limit 24 --json
-```
-
-Die Mitglieds-ID liefert `--list-members`. Für verschachtelte Inhalte
-`--member` wiederholen. `--section <id>` wählt einen Abschnitt, `--filter <text>`
-filtert Tabellenzeilen und `--max-text <zeichen>` begrenzt Textvorschauen.
-Kann der Inspektor die Datei oder den gewählten Eintrag nicht lesen, liefert
-der Befehl Exit-Code 1.
-
-```sh
-tagx show --json song.mp3                      # alle Tags als JSON
-tagx set song.mp3 -t ARTIST="Miles Davis"      # Felder setzen
-tagx set song.mp3 -c ALBUMARTIST=ARTIST        # Tag in anderes Feld kopieren
-tagx cover set song.mp3 cover.jpg              # Cover einbetten
-tagx cover info --json *.mp3                   # Cover-Maße/Format/Farbe plus Prüfungen (zu klein, nicht quadratisch, CMYK …)
-tagx cover convert --max-size 1000 --jpeg 0.85 *.flac   # eingebettetes Cover verkleinern und neu kodieren (--png, --strip-metadata)
-tagx cover from-folder Album/*.mp3             # folder.jpg/cover.jpg/front.jpg (oder .png) aus dem Ordner einbetten
-tagx cover to-folder song.mp3                  # eingebettetes Cover als folder.jpg schreiben (--force ersetzt)
-tagx chapters show buch.m4b --json             # Kapitel als JSON (Zeiten in ms)
-tagx chapters set buch.m4b --from kapitel.txt  # Kapitel ersetzen (JSON oder Zeilen "HH:MM:SS.mmm Titel")
-tagx chapters clear buch.m4b                   # alle Kapitel entfernen
-tagx layers show song.mp3 --json               # Tag-Schichten (ID3v1/ID3v2/APE …) mit Version und Feldern
-tagx layers strip song.mp3 --layer id3v1       # eine Schicht entfernen, die anderen bleiben
-tagx set song.mp3 -t TITLE=X --id3v23          # ID3v2.3 statt v2.4 schreiben (alte Player)
-tagx lyrics set song.mp3 --from song.lrc --language deu   # LRC → SYLT (+ Text, Sprache)
-tagx lyrics set song.flac --from song.lrc      # ohne ID3v2: schreibt die Sidecar song.lrc
-tagx lyrics show song.mp3 --lrc                # synchronisierte Zeilen als LRC
-tagx lyrics export song.mp3                    # → song.lrc (ohne Sync: .txt)
-tagx set song.mp3 -t REPLAYGAIN_TRACK_GAIN="-6.50 dB" PODCAST=1 TVSEASON=2   # geprüft, Exit 1 bei ungültigem Wert
-tagx exif set foto.jpg --copy description=IFD0:ImageDescription
-tagx exif set IMG_0001.cr2 --rating 5        # RAW: landet in IMG_0001.xmp
-tagx exif set foto.jpg --sidecar --title X   # jedes Bild: Sidecar statt Datei
-tagx ebook set buch.epub --series "Foundation" --series-index 2
-tagx doc set bericht.docx --title "Q3-Bericht" --keywords "Vertrieb, 2026"
-tagx doc set comic.cbz --custom Series=Foo Number=2   # ComicInfo-Zusatzfelder
-tagx playlist show album.cue                   # Kopf, Tracks, aufgelöste Pfade, fehlende Dateien, Gesamtdauer
-tagx playlist set liste.m3u8 --title "Mix" --entry-title 2="Zweites Lied"
-tagx playlist export --out Album/album.m3u8 Album/*.flac   # relative Pfade; --absolute, --format pls|xspf
-tagx cue apply album.cue --apply               # Cue-Titel/-Interpreten/-Tracknummern in die Audiodateien schreiben
-tagx nfo set film.mkv --title "Titel" --year 2019     # schreibt film.nfo, nicht das Video
-tagx subtitle show film.de.srt --json          # Cues, Zeitspanne, Zeichensatz, Sprache
-tagx subtitle shift film.srt --seconds=-1.5    # alle Cues verschieben (negativ: mit "=")
-tagx check Musik/ --json                       # Konsistenzbericht je Album/Ordner (Cover, Track-Lücken, leere Felder …)
-tagx check Album/ --fail-on warning            # Exit 4 bei Warnungen; --only track-gap,missing-cover; -p '%{track:2} - %{title}'
-tagx history list song.mp3                     # Sicherungen dieser Datei (Undo-Historie), jüngste zuerst
-tagx history restore song.mp3 --version 1 --apply   # jüngste Sicherung zurückholen (ohne --apply nur Vorschau)
-tagx apply --example > regeln.json             # kommentierte Beispiel-Regeldatei
-tagx apply regeln.json Album/                  # Vorschau: FELD: alt -> neu je Datei
-tagx apply regeln.json --apply Album/          # Änderungen schreiben (Sicherungskopie, atomarer Austausch)
-tagx export Album/ -o tags.json                # unterstützte Tags sichern (Cover eingebettet)
-tagx import --dry-run tags.json                # Wiederherstellung als Vorschau
-tagx info video.mkv                            # vollständiger mediainfo-Bericht
-tagx invoice rechnung.pdf                      # E-Rechnung: Profil, Hinweise + alle Felder (BT-Nummern)
-tagx invoice bestellung.xml --strict           # Exit 3, wenn die Grundvalidierung Hinweise meldet
-TAGX_ONLINE=1 tagx lookup Album/*.flac         # MusicBrainz-Kandidaten + Plan (alt -> neu), nur Vorschau
-TAGX_ONLINE=1 tagx lookup --source discogs --choose 2 --apply --cover Album/*.flac   # Kandidat 2 samt Cover schreiben
-TAGX_ONLINE=1 TAGX_ACOUSTID_KEY=… tagx lookup --source acoustid song.mp3   # per Fingerabdruck erkennen (fpcalc); Exit 5 = kein Treffer
-tagx set song.mp3 -t ARTIST="X" --no-backup    # ohne Sicherungskopie
-```
-
-Importe bearbeiten standardmäßig nur Dateien innerhalb des JSON-Ordners. Ein
-Archiv mit absichtlich externen Zielen braucht ausdrücklich
-`--allow-external-targets`; `tagx` gibt vor dem Anwenden die vollständige
-aufgelöste Zielliste aus. Bewertungen akzeptieren nur ganze Zahlen von 0 bis
-5; ausschließlich ein explizit leerer `--rating`-Wert löscht das Feld.
+Die [CLI-Beispiele](docs/cli-examples.de.md) zeigen den Inspector,
+die Stapelbearbeitung von Tags, Wiedergabelisten und Sicherungen.
 
 ## Aus dem Quelltext bauen
 
-Voraussetzungen: Xcode-Toolchain, Homebrew mit `taglib`; zur Laufzeit
-`mediainfo`, optional `exiftool` und `ffmpeg` für die Tests.
+Zum Bauen unter macOS brauchst du die Xcode-Toolchain und Homebrew mit
+`taglib`. Die automatischen macOS-Tests verwenden Xcode 27. Swift 6.3.3 aus
+Xcode 26.6 stürzt beim Übersetzen der Finder-Einstellungen ab. Für die
+Tests können außerdem `mediainfo`, `exiftool` und `ffmpeg` nötig sein.
 
 ```sh
 ./build.sh          # baut tagx in .build/ und TagExplosion.app in build/macos/
@@ -693,8 +400,8 @@ Einhängepunkt), den jeder Dateimanager anzeigt. Architektur und Meilensteine
 stehen in [docs/PLAN.md](docs/PLAN.md), der Release-Ablauf in
 [docs/sparkle-release.md](docs/sparkle-release.md).
 
-Für Windows x64 beschreibt der [Build-Leitfaden](docs/windows/packaging.md)
-die Abhängigkeiten und den Bau des Installers.
+Für die anderen Desktop-Builds gibt es die [Linux-Bauanleitung](docs/linux.md#selbst-bauen)
+und den [Leitfaden für Windows x64](docs/windows/packaging.md).
 
 ## Lizenz
 
@@ -718,8 +425,7 @@ Chromaprint und FFmpeg sind separat installierbare Programme.
 Die Feldbezeichnungen der E-Rechnungs-Anzeige folgen dem
 semantischen Modell der EN 16931 und den UNTDID-/UN-ECE-Codelisten; es wird
 kein Text aus den Normdokumenten wiedergegeben, die Kurzbezeichnungen sind
-eigene Formulierungen. Vollständige Lizenztexte und die Begründung:
-[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+eigene Formulierungen. [Drittanbieterhinweise](THIRD-PARTY-NOTICES.md)
 
 Die Demo-Dateien und Cover in den Screenshots sind vollständig für diese
 Dokumentation generiert — die Titel, Autoren und Künstler existieren nicht.

@@ -419,6 +419,7 @@ def stage_layout(
                         shutil.copy2(src_dll, target)
 
     # Lizenzhinweise & Original-Notices
+    shutil.copy2(ROOT / "LICENSE", ver_dir / "LICENSE")
     shutil.copy2(ROOT / "THIRD-PARTY-NOTICES.md", ver_dir / "THIRD-PARTY-NOTICES.md")
     collect_legal_notices(
         ver_dir=ver_dir,

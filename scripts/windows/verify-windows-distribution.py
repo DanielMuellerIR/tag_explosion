@@ -198,7 +198,17 @@ def verify_pe_manifest(path: Path, manifest_bytes: bytes | None) -> None:
 
 
 def verify_legal_directory(ver_dir: Path) -> dict:
-    """Prüft `THIRD-PARTY-NOTICES.md` sowie Original-Lizenzhinweise unter `versions/<ver>/legal/`."""
+    """Prüft Projektlizenz, Drittanbieterhinweise und Original-Lizenztexte im Paket."""
+    license_file = ver_dir / "LICENSE"
+    expected_license = (ROOT / "LICENSE").read_bytes().replace(b"\r\n", b"\n")
+    if (
+        license_file.is_symlink()
+        or not license_file.is_file()
+        or not expected_license
+        or license_file.read_bytes().replace(b"\r\n", b"\n") != expected_license
+    ):
+        raise WindowsComplianceError("Mitgelieferte Projektlizenz LICENSE fehlt oder weicht vom Repo-Stand ab")
+
     notices = ver_dir / "THIRD-PARTY-NOTICES.md"
     repo_notices = ROOT / "THIRD-PARTY-NOTICES.md"
     if not notices.is_file():

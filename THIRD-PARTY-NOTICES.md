@@ -1,12 +1,12 @@
 # Third-Party Notices
 
 Tag Explosion selbst steht unter der MIT-Lizenz, © 2026 Daniel Müller (siehe
-[LICENSE](LICENSE)). Diese Datei listet die Dritt-Komponenten auf, die
-mitgeliefert, gelinkt oder aufgerufen werden, und gibt die Lizenztexte
-vollständig wieder, wo die jeweilige Lizenz das verlangt.
+[LICENSE](LICENSE)). Diese Datei nennt Drittanbieterkomponenten, die Tag Explosion mitliefert,
+linkt oder als separate Programme aufruft. Die Paketabschnitte beschreiben
+auch die zugehörigen Lizenzhinweise und Quellenarchive.
 
-Stand: 2026-12-25. Portabler macOS-Release: TagLib 2.3.2;
-Entwicklungsbuilds verwenden die installierte System-TagLib.
+Der portable Mac-Build verwendet TagLib 2.3.2. Entwicklungsbuilds verwenden
+die installierte TagLib.
 
 ## Übersicht
 
@@ -14,10 +14,10 @@ Entwicklungsbuilds verwenden die installierte System-TagLib.
 |---|---|---|
 | [TagLib](https://taglib.org) | Audio-/Video-Tags lesen und schreiben; `libtag`/`libtag_c` ins App-Bundle kopiert und dynamisch gelinkt. Der Bibliothekscode bleibt unverändert; beim Bündeln werden nur die Install-Namen der `.dylib`-Dateien umgeschrieben und die Dateien neu signiert (siehe unten) | LGPL-2.1-only **oder** MPL-1.1 |
 | [UTF8-CPP](https://github.com/nemtrif/utfcpp) | C++-Header für die Zeichenkonvertierung in TagLib | Boost Software License 1.0 |
-| [Sparkle](https://sparkle-project.org) | Signierte App-Updates; `Sparkle.framework` im App-Bundle. Der Framework-Code bleibt unverändert; beim Bündeln wird der ungenutzte Ordner `XPCServices` entfernt (die App läuft ohne Sandbox) und das Framework neu signiert | MIT (mit weiteren Copyright-Vermerken) |
-| [ZIPFoundation](https://github.com/weichsel/ZIPFoundation) | ZIP-Container-Zugriff für EPUB, Office, OpenDocument und CBZ; statisch in Core, CLI und App | MIT |
+| [Sparkle 2.9.4](https://sparkle-project.org) | Signierte App-Updates; `Sparkle.framework` im App-Bundle. Der Framework-Code bleibt unverändert; beim Bündeln wird der ungenutzte Ordner `XPCServices` entfernt (die App läuft ohne Sandbox) und das Framework neu signiert | MIT (mit weiteren Copyright-Vermerken) |
+| [ZIPFoundation 0.9.21](https://github.com/weichsel/ZIPFoundation) | ZIP-Container-Zugriff für EPUB, Office, OpenDocument und CBZ; statisch in Core, CLI und App | MIT |
 | [liblzma (XZ Utils)](https://tukaani.org/xz/#licensing) | Streaming-Dekoder für TAR+XZ. macOS verwendet die Systembibliothek, Linux bündelt die dynamisch gelinkte Ubuntu-Bibliothek mit Originalhinweis und Paketquellen | Bibliothekskern gemeinfrei bis 5.4.x, ab 5.5.2beta 0BSD. Weitere Hinweise im Linux-Quellenarchiv |
-| [swift-argument-parser](https://github.com/apple/swift-argument-parser) | Argumentparser der CLI `tagx`; statisch gelinkt | Apache-2.0 |
+| [swift-argument-parser 1.8.2](https://github.com/apple/swift-argument-parser) | Argumentparser der CLI `tagx`; statisch gelinkt | Apache-2.0 mit Runtime Library Exception |
 | [FFmpeg](https://ffmpeg.org/) · `ffmpeg` und `ffprobe` | Optionale lokale Medienvorschau unter macOS und Erzeugen von Testdaten. Separate Programme, kein Linken, kein Download und keine Auslieferung | [Je nach Build LGPL-2.1-or-later oder GPL, ggf. Version 3 und weitere Einschränkungen](https://ffmpeg.org/legal.html) |
 | Apple AVFoundation, AVKit, AudioToolbox, Network | Wiedergabe, Medienauswahl, Wellenform und lokale Verbindung zum Player | Systemframeworks von macOS, keine Weitergabe im Paket |
 | [Chromaprint](https://github.com/acoustid/chromaprint) `fpcalc` | Optionaler Audio-Fingerabdruck für AcoustID, separat installiert und aufgerufen | [Lizenz abhängig von Build und FFT-Bibliothek](https://github.com/acoustid/chromaprint#readme), etwa GPL bei FFTW3 |
@@ -40,7 +40,7 @@ Header der Distribution. Das Paket führt die tatsächlich gebündelte
 `liblzma.so.5` mit Paketversion, Prüfsumme, Copyright-Datei und
 versionsgleichen Quellen im Bibliotheksinventar.
 
-## Warum das lizenzrechtlich zusammenpasst
+## Einbindung und Quellen
 
 - **TagLib (LGPL/MPL)** wird ausschließlich **dynamisch** gelinkt. Der
   Bibliothekscode wird nicht verändert. Beim Bündeln passiert genau zweierlei:
@@ -65,16 +65,12 @@ versionsgleichen Quellen im Bibliotheksinventar.
   Homebrew-Paket und die Änderungen an den Bibliothekspfaden.
   Der eigene Shim bleibt eigenständiger MIT-Code.
 - **MediaInfo, ExifTool und Calibre** werden als eigenständige Programme
-  aufgerufen (Prozessgrenze, Austausch über stdin/stdout). Sie werden weder
-  gebündelt noch gelinkt; ihre Lizenzen — auch die GPL von `ebook-meta` —
-  greifen deshalb nicht auf Tag Explosion durch. Fehlen sie, entfällt nur die
-  jeweilige Funktion.
+  aufgerufen. Die Nutzer installieren die Werkzeuge bei Bedarf getrennt.
 - **Sparkle, ZIPFoundation und swift-argument-parser** stehen unter
-  MIT bzw. Apache-2.0 und sind mit MIT verträglich. Ihre Copyright-Vermerke
-  stehen vollständig weiter unten. Am ausgelieferten `Sparkle.framework` wird
-  der ungenutzte Ordner `XPCServices` entfernt und das Framework anschließend
-  neu signiert; der Framework-Code selbst bleibt unverändert. Die MIT-Lizenz
-  erlaubt das ausdrücklich, der Copyright-Vermerk bleibt erhalten.
+  den oben angegebenen Lizenzen. Die Vermerke stehen weiter unten. Der Mac-Build
+  entfernt den ungenutzten Ordner `XPCServices` aus `Sparkle.framework` und
+  signiert das Framework neu. Der Mac-Build legt diese Lizenzhinweise als
+  `Contents/Resources/Third-Party-Licenses.md` ab.
 
 ## Optionale Medienvorschau und FFmpeg
 
@@ -138,6 +134,11 @@ ImageMagick bleibt ein getrenntes
 Systemprogramm unter seiner [ImageMagick-Lizenz](https://imagemagick.org/license/).
 Sparkle wird ausschließlich mit der Mac-App verteilt.
 
+[linux-package.py](scripts/linux-package.py) übernimmt die eingebettete
+AppImage-Runtime aus dem festgelegten `appimagetool` 1.9.1. Die Runtime
+stammt aus [AppImage/type2-runtime](https://github.com/AppImage/type2-runtime/tree/caf24f9)
+und steht unter der [MIT-Lizenz](#appimage-runtime).
+
 Das Linux-Paket enthält unter `usr/share/tag-explosion/legal/` die Originaltexte
 und ein Inventar der tatsächlich verpackten ELF-Bibliotheken sowie der
 Rust- und Swift-Abhängigkeiten (`ZIPFoundation`, `swift-argument-parser`). `scripts/linux-notices.py` ordnet jede Bibliothek dem
@@ -163,7 +164,8 @@ Die Windows-Oberfläche (`x86_64`) verwendet [Tauri 2](https://github.com/tauri-
 Rust-Abhängigkeiten aus `Windows/Cargo.lock`, den gemeinsamen Swift-Core
 (`tagx.exe`, `tagx-engine.exe`) sowie die gebündelte UI-Schriftart
 [Inter 4.1](https://rsms.me/inter/) unter SIL Open Font License 1.1
-(`Windows/frontend/fonts/OFL.txt`). Die Windows-Oberfläche verwendet ein eigenes,
+([`OFL.txt`](Windows/frontend/fonts/OFL.txt)). Der Lizenztext liegt im Paket
+unter `legal/inter/OFL.txt`. Die Windows-Oberfläche verwendet ein eigenes,
 MIT-lizenziertes SVG-Icon-Set ohne Apple-Schriften oder SF-Symbols-Exporte.
 
 Alle nativen C/C++-Abhängigkeiten werden unter Windows über
@@ -232,20 +234,18 @@ dokumentierte Fakten, nicht auf übernommene Texte oder Fremdcode:
 
 ## Gebündelte E-Rechnungsvalidierung
 
-`tagx validate-xrechnung` startet ein ausdrücklich angegebenes, separates
-Prüfpaket. Ab 0.50.0 enthalten die App-Builds dieses freigegebene Paket ebenfalls.
+`tagx validate-xrechnung` startet den separaten KoSIT-Validator. Die CLI kann
+das Paket neben der App automatisch finden oder ein mit `--bundle`
+bzw. `TAGX_VALIDATOR_BUNDLE` gesetztes Paket verwenden.
 `scripts/prepare-xrechnung-validator.py` lädt hierfür KoSIT
 Validator 1.6.3 (Apache-2.0), das XRechnung-Regelpaket 2026-08-31 und Eclipse
-Temurin JRE 21.0.12.1+1 (OpenJDK: GPLv2 mit Classpath Exception). Die Runtime
-bleibt vollständig einschließlich `legal/`; die eigenen Swift-Dateien bleiben
-MIT-Code. Aus dem KoSIT-JAR werden ausschließlich die nativen
-Jansi-Konsolenbibliotheken entfernt; Klassen, Regeln und Lizenzressourcen
-bleiben erhalten. Download-, Verpackungs- und Quellcodeangaben stehen im
+Temurin JRE 21.0.12.1+1 (OpenJDK: GPLv2 mit Classpath Exception). Die Java-Laufzeit behält ihren Ordner `legal/`. Der Paketbau entfernt
+unter anderem die nativen Jansi-Konsolenbibliotheken und die ungenutzte
+Daemon-Weboberfläche aus dem KoSIT-JAR. Download-, Verpackungs- und Quellcodeangaben stehen im
 erzeugten Manifest.
 
-Die Paketbasis umfasst jetzt ein geprüftes Inventar der tatsächlich enthaltenen
-17 Java-Artefakte, Original-Lizenztexte/-Notices und ein passendes Quellenpaket.
-Die ungenutzte KoSIT-Daemon-Weboberfläche wird ebenfalls aus dem JAR entfernt.
+Das Paket enthält ein Inventar mit 17 Java-Artefakten, Original-Lizenztexte
+und Copyright-Hinweise. Ein versionsgleiches Quellenpaket gehört dazu.
 Die mitgelieferten Abhängigkeiten, XML-Schemata und Schematron-Regeln behalten
 ihre eigenen Bedingungen, insbesondere MPL-2.0 für Saxon und EUPL-1.2 für die
 europäischen EN-16931-Regeln. Runtime-Lizenzen bleiben vollständig erhalten.
@@ -272,8 +272,8 @@ geprüft. Die MPL-2.0-Fassung wird gewählt; ältere JAXB-Teile behalten CDDL-1.
 weitere Bibliotheken Apache-/BSD-Bedingungen. Ursprüngliche XMP-/Adobe-Hinweise
 bleiben vollständig erhalten. Das zweite Quellenpaket
 `TagExplosion-<version>-pdf-validation-sources.zip` muss ebenfalls bei jeder
-Weitergabe zugänglich sein. Peppol-Rechte und abschließende DMG-/Updateabnahme
-sind gesondert offen; es wurde kein öffentliches Prüfpaket veröffentlicht.
+Weitergabe zugänglich sein. Der vollständige Peppol-Regelsatz gehört derzeit
+nicht zum Prüfpaket.
 
 ## Icon
 
@@ -281,6 +281,47 @@ Das App-Icon wurde mit MiniMax `image-01` erzeugt. Die Rechte an generierten
 Inhalten liegen laut MiniMax-Platform-Nutzungsbedingungen beim Ersteller.
 
 ## Vollständige Lizenztexte
+
+### AppImage-Runtime
+
+```text
+MIT License
+
+Copyright (c) 2004-23 probonopd
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+The AppImage runtime executable contains statically linked code from
+the following third party libraries, which are licensed under
+the following terms:
+
+* musl libc, licensed under the terms of
+  https://git.musl-libc.org/cgit/musl/tree/COPYRIGHT
+* libfuse, licensed under the terms of
+  https://github.com/libfuse/libfuse/blob/master/LGPL2.txt
+* squashfuse, licensed under the terms of
+  https://github.com/vasi/squashfuse/blob/master/LICENSE
+* libzstd, licensed under the terms of
+  https://github.com/facebook/zstd/blob/dev/LICENSE
+* zlib, licensed under the terms of
+  https://zlib.net/zlib_license.html
+```
 
 ### UTF8-CPP
 
