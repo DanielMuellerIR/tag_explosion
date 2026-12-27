@@ -210,28 +210,33 @@ export function renderAudioExtendedSections(col, entry, ctx) {
       chapters.length === 0
         ? [el("div", { class: "muted-note" }, t("Keine Kapitel vorhanden"))]
         : chapters.map((ch) => {
-            const startMs = ch.start ?? ch.startMilliseconds ?? 0;
-            const startIn = el("input", {
-              type: "text",
-              class: "text-input is-mono chapter-time-input",
-              value: formatChapterTimeMs(startMs),
-              disabled: entry.readOnly,
-              "aria-label": t("Kapitelbeginn"),
-              oninput: () => {
-                const ms = parseDurationToMs(startIn.value);
-                if (ms == null) {
-                  startIn.setAttribute("data-invalid-time", "true");
-                  startIn.setAttribute("aria-invalid", "true");
-                  return;
-                }
-                startIn.removeAttribute("data-invalid-time");
-                startIn.removeAttribute("aria-invalid");
-                queueAudioEdit((e) => {
-                  const idx = e.chapters.indexOf(ch);
-                  if (idx >= 0) e.chapters[idx].start = ms;
-                });
-              },
-            });
+            const timeInput = (key, value, label) => {
+              const input = el("input", {
+                type: "text",
+                class: "text-input is-mono chapter-time-input",
+                value: formatChapterTimeMs(value),
+                disabled: entry.readOnly,
+                "aria-label": label,
+                title: label,
+                oninput: () => {
+                  const ms = parseDurationToMs(input.value);
+                  if (ms == null) {
+                    input.setAttribute("data-invalid-time", "true");
+                    input.setAttribute("aria-invalid", "true");
+                    return;
+                  }
+                  input.removeAttribute("data-invalid-time");
+                  input.removeAttribute("aria-invalid");
+                  queueAudioEdit((e) => {
+                    const idx = e.chapters.indexOf(ch);
+                    if (idx >= 0) e.chapters[idx][key] = ms;
+                  });
+                },
+              });
+              return input;
+            };
+            const startIn = timeInput("start", ch.start ?? ch.startMilliseconds ?? 0, t("Kapitelbeginn"));
+            const endIn = timeInput("end", ch.end ?? ch.endMilliseconds ?? 0, t("Kapitelende"));
             const titleIn = el("input", {
               type: "text",
               class: "text-input",
@@ -263,7 +268,7 @@ export function renderAudioExtendedSections(col, entry, ctx) {
               },
               createIcon("minusCircle", { size: 15 })
             );
-            return el("div", { class: "chapter-edit-row" }, startIn, titleIn, delBtn);
+            return el("div", { class: "chapter-edit-row" }, startIn, endIn, titleIn, delBtn);
           });
 
     const footerBtns = [];
@@ -279,7 +284,7 @@ export function renderAudioExtendedSections(col, entry, ctx) {
                 (e) => {
                   const last = e.chapters.at(-1);
                   const lastStart = last ? (last.start ?? last.startMilliseconds ?? 0) : -60000;
-                  const nextStart = Math.max(0, lastStart + 60000);
+                  const nextStart = Math.max(0, last?.end ?? last?.endMilliseconds ?? lastStart + 60000);
                   e.chapters.push({
                     start: nextStart,
                     end: nextStart + 60000,

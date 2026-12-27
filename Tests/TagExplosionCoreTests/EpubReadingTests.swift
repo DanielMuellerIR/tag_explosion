@@ -30,6 +30,16 @@ struct EpubReadingTests {
         #expect(try unsafe.pages().isEmpty)
     }
 
+    @Test("Viele kurze Kommentare vor dem Text bleiben ohne Wirkung")
+    func manyComments() throws {
+        let url = try Fixtures.workingCopy("book2.epub")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let text = "<html><body>" + String(repeating: "<!--x-->", count: 20_000) + "<p>Ende</p></body></html>"
+        try ZipContainer.rewrite(url: url, replacing: ["OEBPS/text.xhtml": Data(text.utf8)])
+        let book = try EpubReading.open(url, expecting: #require(FileStamp.current(of: url)))
+        #expect(try book.pages() == ["Ende"])
+    }
+
     @Test("Gültige XML-Verarbeitungsanweisungen mit <! im Inhalt werden unverändert gelesen")
     func processingInstructionContainingDeclarationPrefix() throws {
         let url = try Fixtures.workingCopy("book2.epub")

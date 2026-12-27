@@ -53,6 +53,27 @@ struct PreviewDecoderTests {
         #expect(PreviewDecoder.parsePacketTimestamps(csv, origin: 1.0) == [0.5, 3.25, 5.0])
     }
 
+    @Test("Große Schlüsselbildabstände dürfen ein veraltetes Zeit-Tag nicht bestätigen")
+    func earlySeekDoesNotTruncateTrack() async throws {
+        let dir = try PreviewDecoder.toolDirectory(in: ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"])
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).mkv")
+        defer { try? FileManager.default.removeItem(at: url) }
+        // Schlüsselbilder alle 20 s. Der Sprung kurz vor 95 s landet bei 80 s.
+        _ = try ExternalToolRunner.run(dir + "/ffmpeg", [
+            "-loglevel", "error", "-f", "lavfi", "-i", "color=blue:s=16x16:r=2:d=100",
+            "-c:v", "mpeg4", "-g", "40", "-write_crc32", "0", url.path
+        ], processTimeout: 15)
+        var data = try Data(contentsOf: url)
+        let range = try #require(data.range(of: Data("00:01:40.000".utf8)))
+        data.replaceSubrange(range, with: Data("00:01:35.000".utf8))
+        try data.write(to: url)
+        let decoder = try await PreviewDecoder.inspect(url, expecting: #require(FileStamp.current(of: url)))
+        let video = try #require(decoder.video)
+        #expect(video.metadataTagEndTime(relativeTo: 0) == 95)
+        #expect(video.duration == nil)
+        #expect(decoder.duration(of: video) == 100)
+    }
+
     @Test("Nur vollständige lokale Installationen im selben Verzeichnis verwenden")
     func installedTools() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

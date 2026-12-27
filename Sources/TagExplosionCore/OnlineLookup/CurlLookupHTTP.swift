@@ -56,9 +56,18 @@ enum CurlLookupHTTP {
             let location: String?
             do {
                 (response, location) = try await BlockingWork.run {
-                    let proxies = try resolvingProxies(current.url) { cancellation.isCancelled }
-                    return try receive(current, proxies: proxies, cancellation: cancellation,
-                                       connectTimeoutMilliseconds: connectTimeoutMilliseconds)
+                    let deadline = ProcessInfo.processInfo.systemUptime + Double(connectTimeoutMilliseconds) / 1000
+                    let proxies: [CurlLookupProxy]
+                    do {
+                        proxies = try resolvingProxies(current.url) {
+                            cancellation.isCancelled || ProcessInfo.processInfo.systemUptime >= deadline
+                        }
+                    } catch {
+                        try cancellation.check()
+                        if ProcessInfo.processInfo.systemUptime >= deadline { throw URLError(.timedOut) }
+                        throw error
+                    }
+                    return try receive(current, proxies: proxies, cancellation: cancellation, deadline: deadline)
                 }
             } catch {
                 #if os(macOS)
@@ -85,10 +94,14 @@ enum CurlLookupHTTP {
 
     private static func receive(_ request: LookupHTTPRequest, proxies: [CurlLookupProxy],
                                 cancellation: Cancellation,
-                                connectTimeoutMilliseconds: Int) throws -> (LookupHTTPResponse, String?) {
+                                deadline: TimeInterval) throws -> (LookupHTTPResponse, String?) {
         var lastFailure: TransferError?
-        for proxy in proxies {
+        for (index, proxy) in proxies.enumerated() {
             try cancellation.check()
+            // Auch nach einem hängenden CONNECT bleibt Zeit für die nächste Route.
+            let remaining = Int((deadline - ProcessInfo.processInfo.systemUptime) * 1000)
+            let connectTimeoutMilliseconds = remaining / (proxies.count - index)
+            guard connectTimeoutMilliseconds > 0 else { throw URLError(.timedOut) }
             let transfer = Transfer(cancellation: cancellation)
             do {
                 let response = try transfer.perform(request, proxy: proxy, connectTimeoutMilliseconds: connectTimeoutMilliseconds)

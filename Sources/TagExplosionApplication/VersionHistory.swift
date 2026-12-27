@@ -15,7 +15,7 @@ extension AppModel {
     /// dazu stellt die View.
     @discardableResult
     public func restoreVersion(_ version: BackupVersion, for entry: FileEntry,
-                        backup: TrashBackup = .shared) async -> Bool {
+                        backup: TrashBackup = .shared, requireBackup: Bool = false) async -> Bool {
         guard entry.kind != .inspector, !entry.detectedFormat.hasExtensionMismatch,
               !entry.isSaving, !isDestructiveActionLocked else { return false }
         let url = entry.url
@@ -27,7 +27,7 @@ extension AppModel {
             }
             return try await reloadAfterMutation(entry: entry) {
                 try await BlockingWork.run {
-                    try BackupHistory.restore(version, expecting: state, backup: backup)
+                    try BackupHistory.restore(version, expecting: state, backup: backup, requireBackup: requireBackup)
                     return try Self.readStamped(url: url, kind: kind)
                 }
             }

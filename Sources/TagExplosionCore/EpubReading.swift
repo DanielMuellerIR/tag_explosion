@@ -108,29 +108,17 @@ public struct EpubReading: Sendable {
         var remaining = source[...]
         var result = ""
         while true {
-            let piRange = remaining.range(of: "<?")
-            let declRange = remaining.range(of: "<!")
-            let nextIndex: String.Index
-            let isPI: Bool
-            switch (piRange, declRange) {
-            case (nil, nil):
+            // Nur bis zum nächsten Sondertag suchen. Zwei getrennte Suchen
+            // würden bei vielen Kommentaren den gesamten Rest immer neu lesen.
+            guard let nextIndex = remaining.indices.first(where: { index in
+                guard remaining[index] == "<" else { return false }
+                let next = remaining.index(after: index)
+                return next < remaining.endIndex && (remaining[next] == "?" || remaining[next] == "!")
+            }) else {
                 result += replacingEntities(remaining)
                 return try XMLTools.document(from: Data(result.utf8), path: path)
-            case (let pi?, nil):
-                nextIndex = pi.lowerBound
-                isPI = true
-            case (nil, let decl?):
-                nextIndex = decl.lowerBound
-                isPI = false
-            case (let pi?, let decl?):
-                if pi.lowerBound < decl.lowerBound {
-                    nextIndex = pi.lowerBound
-                    isPI = true
-                } else {
-                    nextIndex = decl.lowerBound
-                    isPI = false
-                }
             }
+            let isPI = remaining[remaining.index(after: nextIndex)] == "?"
             result += replacingEntities(remaining[..<nextIndex])
             remaining = remaining[nextIndex...]
             if isPI {

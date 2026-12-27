@@ -32,6 +32,10 @@ fn main() {
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("."));
 
+    let _running = install_layout::running_guard(&install_root).unwrap_or_else(|err| {
+        eprintln!("{err}");
+        std::process::exit(1);
+    });
     let target =
         match install_layout::resolve_launch_target(&install_root, install_layout::CLI_BINARY_NAME)
         {
@@ -60,6 +64,7 @@ fn main() {
             match install_layout::rollback_to_previous(
                 &install_root,
                 install_layout::CLI_BINARY_NAME,
+                &target.version,
             ) {
                 Ok(fallback) => match run_cli(&fallback) {
                     Ok(status) => std::process::exit(status.code().unwrap_or(1)),

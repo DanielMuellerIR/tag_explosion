@@ -138,6 +138,10 @@ int32_t tx_win_wic_convert(
     IWICBitmapFlipRotator *rotator = NULL;
     IWICBitmapScaler *scaler = NULL;
     IWICFormatConverter *converter = NULL;
+    IWICFormatConverter *expanded = NULL;
+    IWICColorContext *profiles[16] = {0};
+    IWICColorContext *srgb = NULL;
+    IWICColorTransform *transform = NULL;
     IStream *mem_stream = NULL;
     IWICBitmapEncoder *encoder = NULL;
     IWICBitmapFrameEncode *enc_frame = NULL;
@@ -230,7 +234,65 @@ int32_t tx_win_wic_convert(
         source = (IWICBitmapSource *)scaler;
     }
 
-    /* Einheitlich nach 32bpp BGRA konvertieren (wandelt CMYK/Indexed/Gray sauber nach sRGB-BGRA). */
+    /* Das Pixelformat allein sagt nichts über den Farbraum aus. Eingebettete
+     * ICC-Profile vor dem Entfernen der Metadaten nach sRGB umrechnen. */
+    UINT count = 0;
+    HRESULT profile_hr = IWICBitmapFrameDecode_GetColorContexts(frame, 0, NULL, &count);
+    if (profile_hr == WINCODEC_ERR_UNSUPPORTEDOPERATION || (SUCCEEDED(profile_hr) && !count)) {
+        profile_hr = IWICBitmapDecoder_GetColorContexts(decoder, 0, NULL, &count);
+    }
+    if (profile_hr != WINCODEC_ERR_UNSUPPORTEDOPERATION && (FAILED(profile_hr) || count > 16)) {
+        tx_set_err(err_buf, err_len, "WIC color profile query failed");
+        goto cleanup;
+    }
+    if (SUCCEEDED(profile_hr) && count) {
+        UINT actual = 0;
+        for (UINT i = 0; i < count; ++i) {
+            if (FAILED(IWICImagingFactory_CreateColorContext(factory, &profiles[i]))) {
+                tx_set_err(err_buf, err_len, "WIC color context allocation failed");
+                goto cleanup;
+            }
+        }
+        profile_hr = IWICBitmapFrameDecode_GetColorContexts(frame, count, profiles, &actual);
+        if (profile_hr == WINCODEC_ERR_UNSUPPORTEDOPERATION || (SUCCEEDED(profile_hr) && !actual)) {
+            profile_hr = IWICBitmapDecoder_GetColorContexts(decoder, count, profiles, &actual);
+        }
+        if (FAILED(profile_hr) || actual > count || !actual) {
+            tx_set_err(err_buf, err_len, "WIC color profile read failed");
+            goto cleanup;
+        }
+        for (UINT i = 0; i < actual; ++i) {
+            WICColorContextType type;
+            if (FAILED(IWICColorContext_GetType(profiles[i], &type)) || type != WICColorContextProfile) continue;
+            /* WIC kann Palettenindizes nicht direkt farbtransformieren.
+             * CMYK und andere nicht indizierte Quellformate bleiben erhalten. */
+            WICPixelFormatGUID fmt;
+            if (SUCCEEDED(IWICBitmapSource_GetPixelFormat(source, &fmt)) &&
+                (IsEqualGUID(&fmt, &GUID_WICPixelFormat1bppIndexed) ||
+                 IsEqualGUID(&fmt, &GUID_WICPixelFormat2bppIndexed) ||
+                 IsEqualGUID(&fmt, &GUID_WICPixelFormat4bppIndexed) ||
+                 IsEqualGUID(&fmt, &GUID_WICPixelFormat8bppIndexed))) {
+                if (FAILED(IWICImagingFactory_CreateFormatConverter(factory, &expanded)) ||
+                    FAILED(IWICFormatConverter_Initialize(expanded, source, &GUID_WICPixelFormat32bppBGRA,
+                        WICBitmapDitherTypeNone, NULL, 0.0, WICBitmapPaletteTypeCustom))) {
+                    tx_set_err(err_buf, err_len, "WIC palette expansion failed");
+                    goto cleanup;
+                }
+                source = (IWICBitmapSource *)expanded;
+            }
+            if (FAILED(IWICImagingFactory_CreateColorContext(factory, &srgb)) ||
+                FAILED(IWICColorContext_InitializeFromExifColorSpace(srgb, 1)) ||
+                FAILED(IWICImagingFactory_CreateColorTransformer(factory, &transform)) ||
+                FAILED(IWICColorTransform_Initialize(transform, source, profiles[i], srgb, &GUID_WICPixelFormat32bppBGRA))) {
+                tx_set_err(err_buf, err_len, "WIC profile conversion to sRGB failed");
+                goto cleanup;
+            }
+            source = (IWICBitmapSource *)transform;
+            break;
+        }
+    }
+
+    /* Auch unprofilierte Bilder einheitlich als BGRA ausgeben. */
     if (FAILED(IWICImagingFactory_CreateFormatConverter(factory, &converter)) ||
         FAILED(IWICFormatConverter_Initialize(
             converter, source, &GUID_WICPixelFormat32bppBGRA,
@@ -367,6 +429,12 @@ cleanup:
     if (encoder) IWICBitmapEncoder_Release(encoder);
     if (mem_stream) IStream_Release(mem_stream);
     if (converter) IWICFormatConverter_Release(converter);
+    if (transform) IWICColorTransform_Release(transform);
+    if (expanded) IWICFormatConverter_Release(expanded);
+    if (srgb) IWICColorContext_Release(srgb);
+    for (UINT i = 0; i < 16; ++i) {
+        if (profiles[i]) IWICColorContext_Release(profiles[i]);
+    }
     if (scaler) IWICBitmapScaler_Release(scaler);
     if (rotator) IWICBitmapFlipRotator_Release(rotator);
     if (meta_reader) IWICMetadataQueryReader_Release(meta_reader);

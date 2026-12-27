@@ -107,19 +107,11 @@ extension TagArchiveIO {
         // `expandMediaFiles` liefert kanonische URLs. Auch die Archiv-Ziele
         // müssen daher vor dem Vergleich Symlinks auflösen, sonst würde eine
         // bereits bekannte Datei fälschlich als zusätzlicher Fund erscheinen.
-        #if os(Windows)
-        let known = Set(targets.map { $0.path.lowercased() })
+        let known = Set(targets.map { FilePathComparison.canonicalPathKey($0.path) })
         for url in MediaFormats.expandMediaFiles([baseDirectory])
-        where !known.contains(MediaFormats.canonicalFileURL(url).path.lowercased()) {
+        where !known.contains(FilePathComparison.canonicalPathKey(MediaFormats.canonicalFileURL(url).path)) {
             report.extra.append(relativePath(of: url, to: baseDirectory))
         }
-        #else
-        let known = Set(targets.map(\.path))
-        for url in MediaFormats.expandMediaFiles([baseDirectory])
-        where !known.contains(MediaFormats.canonicalFileURL(url).path) {
-            report.extra.append(relativePath(of: url, to: baseDirectory))
-        }
-        #endif
         return report
     }
 

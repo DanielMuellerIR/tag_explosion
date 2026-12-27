@@ -544,6 +544,8 @@ def validate_cli_flags(args) -> None:
         raise ValueError(
             "--skip-validators darf niemals mit --build-nsis, --sign-feed oder --sign-existing-installer kombiniert werden."
         )
+    if args.sign_feed and (not args.build_nsis or getattr(args, "sign_existing_installer", None)):
+        raise ValueError("--sign-feed erfordert --build-nsis. Für fertige Installer --sign-existing-installer verwenden.")
     if getattr(args, "sign_existing_installer", None) and not getattr(args, "stage", None):
         raise ValueError(
             "--sign-existing-installer erfordert --stage für die verbindliche Compliance-Prüfung vor der Signierung."

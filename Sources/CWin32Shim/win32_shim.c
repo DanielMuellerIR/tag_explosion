@@ -572,9 +572,7 @@ int32_t tx_win_replace_file_once(
         || (allow_missing_dest && last_err == ERROR_FILE_NOT_FOUND);
 
     if (safe_move_fallback) {
-        DWORD flags = allow_missing_dest
-            ? (MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)
-            : (MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+        DWORD flags = MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH;
         /* Wenn das Original bei allow_missing_dest == 0 nicht mehr existiert,
          * darf kein geloeschtes Original neu angelegt werden. */
         if (!allow_missing_dest && !tx_path_exists_wide(dst)) {
@@ -647,11 +645,25 @@ int32_t tx_win_move_exclusive(
         return -1;
     }
 
+    /* Ohne lesbaren Ausgangsstempel nur einen einzigen Versuch zulassen. */
+    tx_win_file_info original;
+    int stamped = tx_win_inspect_file(source_path, 0, &original, NULL) == 0;
     static const DWORD backoff_ms[] = { 25, 50, 100, 200, 300, 400 };
     const size_t max_attempts = sizeof(backoff_ms) / sizeof(backoff_ms[0]) + 1;
-    DWORD last_err = 0;
+    uint32_t last_err = 0;
 
     for (size_t attempt = 0; attempt < max_attempts; ++attempt) {
+        if (attempt > 0) {
+            tx_win_file_info current;
+            if (tx_win_inspect_file(source_path, 0, &current, &last_err) != 0) break;
+            if (current.volume_serial != original.volume_serial ||
+                (original.has_stable_file_id && (!current.has_stable_file_id || current.file_index != original.file_index)) ||
+                current.mtime_100ns != original.mtime_100ns || current.file_size != original.file_size ||
+                current.is_reparse_point != original.is_reparse_point) {
+                last_err = ERROR_FILE_INVALID;
+                break;
+            }
+        }
         if (MoveFileExW(src, dst, MOVEFILE_WRITE_THROUGH)) {
             free(dst);
             free(src);
@@ -662,7 +674,7 @@ int32_t tx_win_move_exclusive(
             if (out_exists) *out_exists = 1;
             break;
         }
-        if (tx_is_sharing_error(last_err) && attempt + 1 < max_attempts) {
+        if (stamped && tx_is_sharing_error(last_err) && attempt + 1 < max_attempts) {
             Sleep(backoff_ms[attempt]);
             continue;
         }

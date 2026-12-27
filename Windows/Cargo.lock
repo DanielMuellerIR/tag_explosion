@@ -3768,7 +3768,7 @@ dependencies = [
 
 [[package]]
 name = "tag-explosion-desktop-core"
-version = "0.61.3"
+version = "0.61.4"
 dependencies = [
  "base64 0.23.1",
  "keyring",
@@ -3785,7 +3785,7 @@ dependencies = [
 
 [[package]]
 name = "tag-explosion-windows"
-version = "0.61.3"
+version = "0.61.4"
 dependencies = [
  "serde",
  "serde_json",

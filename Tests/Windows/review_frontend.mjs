@@ -464,6 +464,7 @@ const { t, setLocale, getLocale } = i18n;
     assert.ok(allNodes(col).some((n) => n.value === '0:12.500'), 'Kapitel-Start 12500 ms muss als 0:12.500 angezeigt werden');
     findButton(col, /Kapitel hinzufügen/i).click();
     const added = sent.find((s) => s.method === 'queueAudioEdit')?.target.chapters[1];
+    assert.equal(added.start, 30000);
     assert.ok(added && typeof added.start === 'number' && typeof added.end === 'number' && !('startMilliseconds' in added), 'Swift Chapter-Keys müssen start/end sein');
 
     const revBefore = revision;
@@ -655,7 +656,9 @@ const { t, setLocale, getLocale } = i18n;
     t,
     getRevision: () => revision,
     getSelectedPaths: () => ['C:\\Audio\\01 - Song.mp3'],
-    getAllEntryPaths: () => ['C:\\Audio\\01 - Song.mp3', 'C:\\Audio\\02 - Song.mp3'],
+    acquireEditorBusy: () => dialogCalls.push({ method: 'lock' }),
+    releaseEditorBusy: () => dialogCalls.push({ method: 'unlock' }),
+    flushEdits: async () => { dialogCalls.push({ method: 'flush' }); revision += 1; },
     selectPaths: (paths) => dialogCalls.push({ selectPaths: paths }),
     applyEngineState: async (state) => {
       if (state?.revision != null) revision = state.revision;
@@ -708,7 +711,10 @@ const { t, setLocale, getLocale } = i18n;
         return { id: params.id };
       }
       if (method === 'lookupPreview') {
-        return [{ path: 'C:\\Audio\\01 - Song.mp3', changes: [{ key: 'ALBUM', newValue: params.id }] }];
+        return [
+          { path: 'C:\\Audio\\01 - Song.mp3', applicable: true, changes: [{ key: 'ALBUM', newValue: params.id }] },
+          { path: 'C:\\Audio\\02 - Song.mp3', applicable: false, changes: [{ key: 'ALBUM', newValue: 'Falsches Album' }] },
+        ];
       }
       if (method === 'lookupApply') return { revision: params.revision + 1, entries: [], selection: [] };
       if (method === 'check') {
@@ -824,6 +830,7 @@ const { t, setLocale, getLocale } = i18n;
     lookupDetailsB.resolve({ id: 'cand-B-resolved' });
     await flushMicrotasks();
     assert.equal(applyBtn.disabled, false);
+    assert.ok(dlg.textContent.includes('Übersprungen') && !dlg.textContent.includes('Falsches Album'));
     // Jetzt trifft A verspätet ein!
     lookupDetailsA.resolve({ id: 'cand-A-resolved' });
     await flushMicrotasks();
@@ -842,6 +849,7 @@ const { t, setLocale, getLocale } = i18n;
     dialogs.openLibraryCheckDialog(dialogCtx);
     await flushMicrotasks();
     const dlg = body.querySelector('dialog');
+    assert.deepEqual(dialogCalls.find(c => c.method === 'check').params, { allLoaded: true });
     const file2Btn = findButton(dlg, '02 - Song.mp3');
     assert.ok(file2Btn, 'LibraryCheck muss alle Einträge aus finding.files einzeln anklickbar darstellen');
     file2Btn.click();
@@ -867,8 +875,40 @@ const { t, setLocale, getLocale } = i18n;
     assert.ok(dlg.textContent.includes('Alter Titel') && dlg.textContent.includes('Neuer Titel'), 'historyDiff-Array muss version & current anzeigen');
     findButton(dlg, /wiederherstellen/i).click();
     await flushMicrotasks();
+    assert.ok(confirmMsg.includes('#1') && confirmMsg.includes('01 - Song.mp3'));
     assert.ok(confirmMsg.includes('ungespeicherte Änderungen') && confirmMsg.includes('verworfen'), 'Bei ausgefilterter dirty-Datei muss Restore via live entry.dirty warnen');
     globalThis.window.confirm = prevConfirm;
+  }
+
+  // Alte Vergleiche dürfen die zuletzt gewählte Sicherung nicht verdrängen.
+  {
+    body.replaceChildren();
+    const first = deferred();
+    const restored = [];
+    const prevConfirm = window.confirm;
+    window.confirm = (text) => text.includes('#2') && text.includes('film.nfo');
+    dialogs.openHistoryDialog('film.mp4', {
+      ...dialogCtx,
+      callEngine: async (method, params) => {
+        if (method === 'history') return [1, 2].map(number => ({
+          number, entry: { id: String(number), date: '2026-12-26T10:00:00Z', originalPath: 'film.nfo' },
+        }));
+        if (method === 'historyDiff') return params.id === '1' ? first.promise : [{ key: 'TITLE', version: 'Version zwei' }];
+        if (method === 'restore') restored.push(params.id);
+        return {};
+      },
+    });
+    await flushMicrotasks();
+    const dlg = body.querySelector('dialog');
+    findButton(dlg, /#2/).click();
+    await flushMicrotasks();
+    first.resolve([{ key: 'TITLE', version: 'Version eins' }]);
+    await flushMicrotasks();
+    assert.ok(dlg.textContent.includes('Version zwei') && !dlg.textContent.includes('Version eins'));
+    findButton(dlg, /wiederherstellen/i).click();
+    await flushMicrotasks();
+    assert.deepEqual(restored, ['2']);
+    window.confirm = prevConfirm;
   }
 
   // 6f. Batch-Save-Ergebnisse: `success` gilt NICHT als Fehler!
@@ -888,8 +928,13 @@ const { t, setLocale, getLocale } = i18n;
     ], dialogCtx);
     await flushMicrotasks();
     dlg = body.querySelector('dialog');
-    assert.ok(findButton(dlg, /wiederholen/i), 'Bei status=failed muss Wiederholen erscheinen');
-    dlg.close();
+    const before = dialogCalls.length;
+    const previousRevision = revision;
+    findButton(dlg, /wiederholen/i).click();
+    await flushMicrotasks();
+    const retry = dialogCalls.slice(before);
+    assert.deepEqual(retry.map(c => c.method).filter(Boolean), ['lock', 'flush', 'retry', 'unlock']);
+    assert.equal(retry.find(c => c.method === 'retry').params.revision, previousRevision + 1);
   }
 
   // 6g. Konfliktdialog: Escape ruft `resolve({ dirty: "cancel" })` auf & anderer Dialog darf Konflikt nicht verdrängen!
@@ -950,10 +995,23 @@ const { t, setLocale, getLocale } = i18n;
         return {};
       },
     };
-    await dialogs.openSettingsDialog(p8Ctx);
+    const saving = deferred();
+    await dialogs.openSettingsDialog({
+      ...p8Ctx,
+      callEngine: (method, params) => method === 'preferences' && params.values
+        ? saving.promise : p8Ctx.callEngine(method, params),
+    });
     await flushMicrotasks(10);
     const settingsDlg = body.querySelector('dialog');
     assert.ok(settingsDlg.textContent.includes('Windows-Integration & Updates'));
+    const backup = allNodes(settingsDlg).find(n => n.tagName === 'INPUT' && n.parentNode?.textContent.includes('Sitzungssicherung'));
+    backup.checked = true;
+    backup.dispatchEvent({ type: 'change' });
+    assert.equal(backup.disabled, true);
+    saving.reject(new Error('Speichern fehlgeschlagen'));
+    await flushMicrotasks();
+    assert.equal(backup.checked, false);
+    assert.equal(backup.disabled, false);
     const pathCb = allNodes(settingsDlg).find(
       (n) => n.tagName === 'INPUT' && n.getAttribute('type') === 'checkbox' && n.parentNode?.textContent?.includes('Benutzer-PATH')
     );
@@ -1083,6 +1141,7 @@ const { t, setLocale, getLocale } = i18n;
         if (cmd === 'startup_files') return [];
         if (cmd === 'set_window_theme') return null;
         if (cmd === 'close_window') {
+          if (args?.recoveryOnly) return { closed: false, recovery: false };
           closeCalls += 1;
           if (closeDeferred) {
             const p = closeDeferred.promise;
@@ -1116,6 +1175,13 @@ const { t, setLocale, getLocale } = i18n;
             if (failNextEntry) {
               failNextEntry = false;
               throw new Error('entry_temp_error');
+            }
+            if (params.path === audioPathB) {
+              return {
+                path: audioPathB, kind: 'audio', readOnly: true, dirty: false,
+                properties: [], artworks: [], chapters: [], syncedLyrics: [],
+                lyricsLanguage: '', videoNFO: { title: 'Filmtitel' },
+              };
             }
             return {
               path: audioPath,
@@ -1236,7 +1302,8 @@ const { t, setLocale, getLocale } = i18n;
   await flushMicrotasks(20);
   globalThis.document.getElementById('btn-win-close').click();
   await flushMicrotasks(20);
-  assert.equal(closeCalls, 0, 'Bei ausstehendem editError darf close_window NICHT aufgerufen werden');
+  assert.equal(closeCalls, 0, 'Fehlgeschlagener Edit darf kein reguläres Schließen auslösen');
+  assert.equal(appRpcs.filter((r) => r.cmd === 'close_window').at(-1).args.recoveryOnly, true);
 
   // Nach erfolgreichem Folge-Edit ist editError behoben -> jetzt gezielt ungültige Kapitelzeit + Ctrl+W (ohne Blur) prüfen!
   x1ValInput.value = 'V1-OK';
@@ -1508,6 +1575,17 @@ const { t, setLocale, getLocale } = i18n;
   const errBannerE3 = pane.querySelector('.notice-banner.is-danger');
   assert.ok(errBannerE3 && errBannerE3.textContent.includes('entry_temp_error'), 'E3 muss Fehlerbanner mit entry_temp_error anzeigen');
   assert.ok(findButton(pane, /Erneut laden/i), 'Bei fehlgeschlagenem Wechsel A -> B muss Erneut-laden-Button erscheinen');
+  // Bei Videos ohne TagLib-Leser darf die NFO-Bearbeitung keine Audiofelder ändern.
+  findButton(pane, /Erneut laden/i).click();
+  await flushMicrotasks(25);
+  const movieTitle = allNodes(pane).find((n) => n.value === 'Filmtitel');
+  movieTitle.value = 'Neu';
+  movieTitle.dispatchEvent({ type: 'input' });
+  await flushMicrotasks(20);
+  const movieEdit = appRpcs.filter((r) => r.cmd === 'media' && r.args.method === 'edit').at(-1);
+  assert.equal(movieEdit.args.params.values.videoNFO.title, 'Neu');
+  assert.equal(movieEdit.args.params.values.lyricsLanguage, '');
+
   // Zurück auf A für den abschließenden Close-Test
   nextOpenSelection = [audioPath];
   await tauriListeners.get('open-files')?.({ payload: [audioPath] });

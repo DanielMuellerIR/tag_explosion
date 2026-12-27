@@ -41,30 +41,23 @@ TEST_PAYLOAD = (
 TEST_PKG_BYTES = b"Test package bytes"
 
 
-def _build_rt_manifest_rsrc(rsrc_vaddr: int, manifest_xml: bytes) -> bytes:
-    """Erzeugt eine strukturell gültige PE-Ressourcensektion mit RT_MANIFEST (Typ 24)."""
-    # 3 Ebenen (Type=24 -> Name=1 -> Lang=1033) + IMAGE_RESOURCE_DATA_ENTRY (16 B) + XML
-    # Jede Ebene: 16 B Header + 1 * 8 B Entry = 24 B.
-    off_lvl1 = 0
-    off_lvl2 = 24
-    off_lvl3 = 48
-    off_data_entry = 72
-    off_xml = 88
-
-    buf = bytearray()
-    # Level 1 (Type directory: ID=24, subdir -> off_lvl2)
-    buf += struct.pack("<IIHHHH", 0, 0, 0, 0, 0, 1)
-    buf += struct.pack("<II", 24, 0x80000000 | off_lvl2)
-    # Level 2 (Name directory: ID=1, subdir -> off_lvl3)
-    buf += struct.pack("<IIHHHH", 0, 0, 0, 0, 0, 1)
-    buf += struct.pack("<II", 1, 0x80000000 | off_lvl3)
-    # Level 3 (Language directory: ID=1033, leaf -> off_data_entry)
-    buf += struct.pack("<IIHHHH", 0, 0, 0, 0, 0, 1)
-    buf += struct.pack("<II", 1033, off_data_entry)
-    # Data Entry: DataRVA, Size, CodePage, Reserved
-    buf += struct.pack("<IIII", rsrc_vaddr + off_xml, len(manifest_xml), 0, 0)
-    assert len(buf) == off_xml
-    buf += manifest_xml
+def _build_rt_manifest_rsrc(rsrc_vaddr: int, manifest_xml: bytes, version: str | None) -> bytes:
+    resources = [(24, manifest_xml)]
+    if version:
+        major, minor, patch = map(int, version.split("."))
+        fixed = struct.pack("<13I", 0xFEEF04BD, 0x10000, 0, 0, major << 16 | minor, patch << 16, *([0] * 7))
+        info = struct.pack("<HHH", 92, 52, 0) + "VS_VERSION_INFO\0".encode("utf-16le") + b"\0\0" + fixed
+        resources.insert(0, (16, info))
+    # Je Typ eine Namens- und Sprachebene mit genau einem Datenblock.
+    root_size = 16 + 8 * len(resources)
+    buf = bytearray(root_size)
+    struct.pack_into("<H", buf, 14, len(resources))
+    for index, (kind, data) in enumerate(resources):
+        pos = len(buf)
+        struct.pack_into("<II", buf, 16 + 8 * index, kind, 0x80000000 | pos)
+        buf += struct.pack("<IIHHHHII", 0, 0, 0, 0, 0, 1, 1, 0x80000000 | (pos + 24))
+        buf += struct.pack("<IIHHHHII", 0, 0, 0, 0, 0, 1, 1033, pos + 48)
+        buf += struct.pack("<IIII", rsrc_vaddr + pos + 64, len(data), 0, 0) + data
     return bytes(buf)
 
 
@@ -74,6 +67,7 @@ def build_synthetic_pe64(
     include_rt_manifest: bool = True,
     fake_rdata_manifest: bool = False,
     machine: int = 0x8664,
+    version: str | None = None,
 ) -> bytes:
     """Erzeugt eine gültige PE32+-Datei mit Importtabelle und optional echter RT_MANIFEST-Ressource."""
     pe_offset = 0x80
@@ -110,7 +104,7 @@ def build_synthetic_pe64(
 
     rsrc_raw_ptr = rdata_raw_ptr + rdata_raw_size
     if include_rt_manifest:
-        rsrc_data = _build_rt_manifest_rsrc(rsrc_vaddr, manifest_xml)
+        rsrc_data = _build_rt_manifest_rsrc(rsrc_vaddr, manifest_xml, version)
         rsrc_raw_size = max(0x200, ((len(rsrc_data) + 0x1FF) // 0x200) * 0x200)
         rsrc_padded = rsrc_data.ljust(rsrc_raw_size, b"\x00")
     else:
@@ -155,7 +149,7 @@ def create_valid_stage(root: Path, version: str = "0.61.2") -> Path:
     (root / "vcruntime140.dll").write_bytes(build_synthetic_pe64(["kernel32.dll"], include_rt_manifest=False))
     (root / "bin" / "tagx.exe").write_bytes(build_synthetic_pe64(["kernel32.dll", "vcruntime140.dll"]))
     (root / "bin" / "vcruntime140.dll").write_bytes(build_synthetic_pe64(["kernel32.dll"], include_rt_manifest=False))
-    (ver_dir / "TagExplosion.exe").write_bytes(build_synthetic_pe64(["kernel32.dll", "user32.dll", "vcruntime140.dll"]))
+    (ver_dir / "TagExplosion.exe").write_bytes(build_synthetic_pe64(["kernel32.dll", "user32.dll", "vcruntime140.dll"], version=version))
     (ver_dir / "tagx-engine.exe").write_bytes(
         build_synthetic_pe64(["kernel32.dll", "tag.dll", "libcurl.dll", "qpdf30.dll", "swiftCore.dll", "msvcp140.dll"])
     )
@@ -361,6 +355,16 @@ class WindowsPackagingComplianceTests(unittest.TestCase):
             with self.assertRaises(verify_mod.WindowsComplianceError):
                 verify_mod.verify_windows_feed(feed, installer, "0.62.0")
 
+    def test_host_version_and_feed_syntax(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            host = create_valid_stage(Path(tmp)) / "versions/0.61.2/TagExplosion.exe"
+            verify_mod.verify_host_version(host, "0.61.2")
+            with self.assertRaisesRegex(verify_mod.WindowsComplianceError, "Hostversion"):
+                verify_mod.verify_host_version(host, "0.62.0")
+        for version in ("0.62.0-rc1", "01.2.3", "1.2.18446744073709551616"):
+            with self.assertRaisesRegex(verify_mod.WindowsComplianceError, "Versionskennung"):
+                verify_mod.verify_windows_feed(Path("missing"), Path("missing"), version)
+
     def test_package_rejects_skip_validators_bad_version_sign_bypass_and_foreign_stage_dir(self):
         class Args:
             version = "0.61.2"
@@ -385,6 +389,12 @@ class WindowsPackagingComplianceTests(unittest.TestCase):
             package_mod.validate_cli_flags(Args())
 
         Args.skip_validators = False
+        Args.sign_existing_installer = None
+        Args.sign_feed = True
+        with self.assertRaisesRegex(ValueError, "--build-nsis"):
+            package_mod.validate_cli_flags(Args())
+        Args.sign_feed = False
+        Args.sign_existing_installer = Path("setup.exe")
         Args.stage = None
         with self.assertRaises(ValueError):
             package_mod.validate_cli_flags(Args())

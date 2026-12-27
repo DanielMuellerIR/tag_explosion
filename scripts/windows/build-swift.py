@@ -150,6 +150,11 @@ def _pe_imported_dlls(raw: bytes, sections: list[tuple[int, int, int]], data_dir
 
 
 def _pe_manifest_xml(raw: bytes, sections: list[tuple[int, int, int]], data_dirs: list[tuple[int, int]]) -> bytes | None:
+    return _pe_resource(raw, sections, data_dirs, 24)  # RT_MANIFEST
+
+
+def _pe_resource(raw: bytes, sections: list[tuple[int, int, int]], data_dirs: list[tuple[int, int]],
+                 resource_type: int) -> bytes | None:
     if len(data_dirs) <= 2 or data_dirs[2][0] == 0:
         return None
     res_base = _rva_to_offset(sections, data_dirs[2][0])
@@ -171,9 +176,8 @@ def _pe_manifest_xml(raw: bytes, sections: list[tuple[int, int, int]], data_dirs
             pos += 8
         return entries
 
-    # RT_MANIFEST == 24
     for type_id, is_dir, sub_off in iter_dir(res_base):
-        if type_id != 24 or not is_dir:
+        if type_id != resource_type or not is_dir:
             continue
         for _, name_is_dir, name_sub in iter_dir(res_base + sub_off):
             if not name_is_dir:

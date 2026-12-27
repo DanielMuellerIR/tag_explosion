@@ -90,10 +90,10 @@ struct WindowsP3ToolsTests {
 
     @Test("Laufwerksübergreifende Windows-Pfade liefern keinen relativen Archivpfad")
     func crossVolumeWindowsPathsHaveNoRelativePath() {
-        #expect(TagArchiveIO.windowsVolumeRoot(of: #"C:\Musik\a.mp3"#) == "c:")
-        #expect(TagArchiveIO.windowsVolumeRoot(of: "/E:/Exfat/a.mp3") == "e:")
-        #expect(TagArchiveIO.windowsVolumeRoot(of: #"\\Server\Share\a.mp3"#) == "//server/share")
-        #expect(TagArchiveIO.windowsVolumeRoot(of: "/Users/test/a.mp3") == nil)
+        #expect(FilePathComparison.windowsVolumeRoot(of: #"C:\Musik\a.mp3"#) == "c:")
+        #expect(FilePathComparison.windowsVolumeRoot(of: "/E:/Exfat/a.mp3") == "e:")
+        #expect(FilePathComparison.windowsVolumeRoot(of: #"\\Server\Share\a.mp3"#) == "//server/share")
+        #expect(FilePathComparison.windowsVolumeRoot(of: "/Users/test/a.mp3") == nil)
 
         let onC = URL(fileURLWithPath: "/C:/Musik/archiv")
         let onE = URL(fileURLWithPath: "/E:/exfat/lied.mp3")
@@ -133,20 +133,25 @@ struct WindowsP3ToolsTests {
 
     @Test("Archiv-Zielprüfung respektiert case-sensitive NTFS-Verzeichnisse und unbekannte Semantik (fail-closed)")
     func archiveTargetsRespectPerDirectoryCaseSensitivity() {
+        // Nur das Album unterscheidet die Schreibweisen seiner Dateien.
+        let album: (String) -> Bool? = { $0.lowercased() == "c:/musik/album" }
+        let first = FilePathComparison.canonicalPathKey("C:/Musik/Album/A.mp3", caseSensitivity: album)
+        #expect(first == FilePathComparison.canonicalPathKey("c:/musik/album/A.mp3", caseSensitivity: album))
+        #expect(first != FilePathComparison.canonicalPathKey("c:/musik/album/a.mp3", caseSensitivity: album))
         // Case-insensitiver Standardordner: Musik und musik gelten als gleich.
-        #expect(TagArchiveIO.isDescendantPath(
+        #expect(FilePathComparison.isDescendantPath(
             "/C:/musik/album/track.mp3",
             of: "/C:/Musik",
             caseSensitivity: { _ in false }
         ))
         // Case-sensitives NTFS-Verzeichnis oder unklare Abfrage (nil):
         // Musik != musik -> externe Freigabe bleibt zwingend!
-        #expect(!TagArchiveIO.isDescendantPath(
+        #expect(!FilePathComparison.isDescendantPath(
             "/C:/musik/album/track.mp3",
             of: "/C:/Musik",
             caseSensitivity: { _ in true }
         ))
-        #expect(!TagArchiveIO.isDescendantPath(
+        #expect(!FilePathComparison.isDescendantPath(
             "/C:/musik/album/track.mp3",
             of: "/C:/Musik",
             caseSensitivity: { _ in nil }
@@ -156,8 +161,26 @@ struct WindowsP3ToolsTests {
             to: "/C:/Musik",
             caseSensitivity: { _ in true }
         ) == "../musik/track.mp3")
-        #expect(TagArchiveIO.canonicalPathKey("/C:/Musik/A.mp3", caseSensitivity: { _ in true })
-                != TagArchiveIO.canonicalPathKey("/C:/musik/a.mp3", caseSensitivity: { _ in true }))
+        #expect(FilePathComparison.canonicalPathKey("/C:/Musik/A.mp3", caseSensitivity: { _ in true })
+                != FilePathComparison.canonicalPathKey("/C:/musik/a.mp3", caseSensitivity: { _ in true }))
+    }
+
+    @Test("Langsame Systemproxy-Auflösung verbraucht das Verbindungszeitlimit")
+    func slowProxyTimesOut() async throws {
+        let gate = DispatchSemaphore(value: 0)
+        defer { gate.signal() }
+        let request = LookupHTTPRequest(url: URL(string: "https://lookup.test/")!)
+        do {
+            _ = try await CurlLookupHTTP.send(request, connectTimeoutMilliseconds: 60) { _, cancelled in
+                try WindowsLookupProxy.resolve(isCancelled: cancelled) {
+                    _ = gate.wait(timeout: .now() + 2)
+                    return []
+                }
+            }
+            Issue.record("Zeitüberschreitung erwartet")
+        } catch let error as URLError {
+            #expect(error.code == .timedOut)
+        }
     }
 
     #if os(Windows)
@@ -239,6 +262,56 @@ struct WindowsP3ToolsTests {
         )
         let decoded = try JSONDecoder().decode([String].self, from: out)
         #expect(decoded == expected)
+    }
+
+    @Test("Windows WIC rechnet lineares RGB vor dem Entfernen des ICC-Profils in sRGB um", arguments: [false, true])
+    func profiledCover(indexed: Bool) throws {
+        let python = try #require(TestProcessTools.pythonExecutable())
+        // Ein synthetischer 1×1-Pixel mit linearen sRGB-Primärfarben und D50-Weißpunkt.
+        let generate = #"""
+        import struct, sys, zlib
+        def u32(*args): return struct.pack('>' + 'I'*len(args), *args)
+        def xyz(*args): return b'XYZ ' + u32(0, *(round(x*65536) for x in args))
+        def chunk(name, data): return u32(len(data)) + name + data + u32(zlib.crc32(name + data))
+        header = bytearray(128)
+        header[8:24] = u32(0x02100000) + b'mntrRGB XYZ '
+        header[24:36] = struct.pack('>6H', 2026, 1, 1, 0, 0, 0)
+        header[36:40] = b'acsp'
+        header[68:80] = u32(0xf6d6, 0x10000, 0xd32d)
+        linear = b'curv' + u32(0, 0)
+        tags = {b'wtpt': xyz(.9642,1,.8249), b'rXYZ': xyz(.4361,.2225,.0139),
+                b'gXYZ': xyz(.3851,.7169,.0971), b'bXYZ': xyz(.1431,.0606,.7142),
+                b'rTRC': linear, b'gTRC': linear, b'bTRC': linear,
+                b'desc': b'desc' + u32(0,7) + b'Linear\0' + bytes(78),
+                b'cprt': b'text' + u32(0) + b'Test\0'}
+        profile = header + u32(len(tags)) + bytes(len(tags)*12)
+        for i,(key,data) in enumerate(tags.items()):
+            struct.pack_into('>4sII', profile, 132+12*i, key, len(profile), len(data))
+            profile += data + bytes(-len(data) % 4)
+        profile[:4] = u32(len(profile))
+        indexed = sys.argv[1] == 'indexed'
+        png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', u32(1,1) + bytes([8,3 if indexed else 2,0,0,0]))
+        png += chunk(b'iCCP', b'Linear\0\0' + zlib.compress(profile))
+        if indexed: png += chunk(b'PLTE', bytes([128,128,128]))
+        png += chunk(b'IDAT', zlib.compress(bytes(2) if indexed else bytes([0,128,128,128]))) + chunk(b'IEND', b'')
+        sys.stdout.buffer.write(png)
+        """#
+        let input = try ExternalToolRunner.run(python, ["-c", generate, indexed ? "indexed" : "rgb"], processTimeout: 10)
+        let output = try WindowsPlatform.wicConvert(input, maxPixelSize: 32, format: .png, jpegQuality: 1)
+        // Beim ersten Pixel sind alle PNG-Filterwerte identisch. RGB 128
+        // linear entspricht sRGB 188, eine bloße Formatwandlung ergäbe 128.
+        let read = #"""
+        import base64, struct, sys, zlib
+        png = base64.b64decode(sys.argv[1])
+        pos, payload = 8, b''
+        while pos < len(png):
+            length, name = struct.unpack_from('>I4s', png, pos)
+            if name == b'IDAT': payload += png[pos+8:pos+8+length]
+            pos += 12 + length
+        sys.stdout.buffer.write(zlib.decompress(payload)[1:4])
+        """#
+        let rgb = try ExternalToolRunner.run(python, ["-c", read, output.base64EncodedString()], processTimeout: 10)
+        #expect(rgb.count == 3 && rgb.allSatisfy { (184...192).contains($0) })
     }
 
     @Test("Windows WIC CoverTools wandelt PNG mit Alpha nach JPEG und JPEG nach PNG ohne ImageMagick")

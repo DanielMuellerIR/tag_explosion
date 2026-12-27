@@ -417,6 +417,15 @@ fn engine_path(app: &tauri::App) -> PathBuf {
 }
 
 fn main() {
+    let _running = std::env::current_exe()
+        .ok()
+        .and_then(|exe| install_layout::infer_install_root_from_exe(&exe))
+        .map(|root| install_layout::running_guard(&root))
+        .transpose()
+        .unwrap_or_else(|err| {
+            eprintln!("{err}");
+            std::process::exit(1);
+        });
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             let windows = app.webview_windows();

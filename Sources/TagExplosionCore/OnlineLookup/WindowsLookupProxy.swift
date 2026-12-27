@@ -55,6 +55,36 @@ enum WindowsLookupProxy {
         }
     }
 
+    // WinHTTP kann PAC/WPAD synchron blockieren. Höchstens zwei solcher
+    // Aufrufe dürfen nach Abbruch noch bis zum System-Timeout weiterlaufen.
+    private static let slots = DispatchSemaphore(value: 2)
+    private final class Pending<Value: Sendable>: @unchecked Sendable {
+        let ready = DispatchSemaphore(value: 0)
+        var result: Result<Value, Error>?
+    }
+
+    static func resolve<Value: Sendable>(isCancelled: @Sendable () -> Bool,
+                                         operation: @escaping @Sendable () throws -> Value) throws -> Value {
+        let pending = Pending<Value>()
+        while slots.wait(timeout: .now() + .milliseconds(20)) == .timedOut {
+            if isCancelled() { throw URLError(.cancelled) }
+        }
+        if isCancelled() {
+            slots.signal()
+            throw URLError(.cancelled)
+        }
+        DispatchQueue.global(qos: .utility).async {
+            defer { slots.signal() }
+            pending.result = Result { try operation() }
+            pending.ready.signal()
+        }
+        while pending.ready.wait(timeout: .now() + .milliseconds(20)) == .timedOut {
+            if isCancelled() { throw URLError(.cancelled) }
+        }
+        if isCancelled() { throw URLError(.cancelled) }
+        return try pending.result!.get()
+    }
+
     #if os(Windows)
     static func systemRoutes(for url: URL, isCancelled: @Sendable () -> Bool) throws -> [CurlLookupProxy] {
         if isCancelled() { throw URLError(.cancelled) }
@@ -64,7 +94,7 @@ enum WindowsLookupProxy {
         if hasExplicitEnvironmentProxy(for: scheme, in: ProcessInfo.processInfo.environment) {
             return [CurlLookupProxy(address: nil)]
         }
-        let resolved = try WindowsPlatform.resolveSystemProxyRaw(for: url)
+        let resolved = try resolve(isCancelled: isCancelled) { try WindowsPlatform.resolveSystemProxyRaw(for: url) }
         if resolved.isDirect || resolved.proxyList.isEmpty {
             return [CurlLookupProxy(address: "")]
         }

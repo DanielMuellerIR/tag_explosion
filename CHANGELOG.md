@@ -11,6 +11,21 @@ jeder Entscheidung steht im jeweiligen Commit.
 Die Versionsabschnitte dokumentieren Quellstände. Veröffentlichte Builds und
 ihre Plattformen stehen unter [Releases](https://github.com/DanielMuellerIR/tag_explosion/releases).
 
+## 0.61.4 — 2026-12-27
+
+- Unter Windows beachten Sicherungen, Begleitdateien, Umbenennungen und
+  Archivimporte die Regeln des jeweiligen Ordners für Groß- und Kleinschreibung.
+- Die Windows-App sichert vor dem Wiederherstellen den aktuellen Stand.
+  Die Bereinigung schont fremde Dateien und behält Verweise auf gesperrte
+  Kopien für den nächsten Versuch.
+- Der Windows-Editor übernimmt offene Eingaben vor dem erneuten Speichern,
+  zeigt Anfang und Ende jedes Kapitels und prüft auch ausgeblendete Dateien.
+  Cover behalten beim Umrechnen ihre Farben und beim Export die passende Endung.
+- Windows-Updates schützen bestehende Versionen und lassen sich nach einem
+  Downloadfehler erneut starten. Die Deinstallation prüft laufende Programme.
+- Die EPUB-Vorschau verarbeitet viele Kommentare schneller. Die macOS-Vorschau
+  begrenzt die Prüfung von Spurdauern und berücksichtigt ungenaue Suchsprünge.
+
 ## 0.61.3 für Windows — 2026-12-26
 
 - Ab 0.61.2 kannst du unter **Einstellungen → Windows-Integration & Updates**

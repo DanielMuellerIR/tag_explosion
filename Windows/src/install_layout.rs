@@ -116,7 +116,37 @@ pub fn version_dir(install_root: &Path, version: &str) -> Result<PathBuf, String
     Ok(install_root.join(VERSIONS_DIR).join(version))
 }
 
+// Getrennte Sperren: Installationen dürfen neben laufenden Versionen
+// stattfinden. Nur die Deinstallation braucht exklusiven Zugriff auf alle.
+fn lock_file(root: &Path, name: &str) -> Result<fs::File, String> {
+    fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(root.join(name))
+        .map_err(|e| format!("Installationssperre {name}: {e}"))
+}
+
+pub fn running_guard(root: &Path) -> Result<fs::File, String> {
+    let file = lock_file(root, ".tagx-running.lock")?;
+    file.try_lock_shared()
+        .map_err(|_| "Deinstallation läuft".to_owned())?;
+    Ok(file)
+}
+
+fn pointer_guard(root: &Path) -> Result<fs::File, String> {
+    let file = lock_file(root, ".tagx-pointer.lock")?;
+    file.lock().map_err(|e| format!("Versionssperre: {e}"))?;
+    Ok(file)
+}
+
 pub fn read_current_pointer(install_root: &Path) -> Result<CurrentPointer, String> {
+    let _guard = pointer_guard(install_root)?;
+    read_pointer_locked(install_root)
+}
+
+fn read_pointer_locked(install_root: &Path) -> Result<CurrentPointer, String> {
     let path = install_root.join(CURRENT_POINTER_FILE);
     let raw = fs::read_to_string(&path)
         .map_err(|e| format!("current.json konnte nicht gelesen werden: {e}"))?;
@@ -141,7 +171,7 @@ pub fn read_current_pointer(install_root: &Path) -> Result<CurrentPointer, Strin
 
 /// Schreibt `current.json` atomar über Geschwisterdatei + Flush + einzelnen Austausch
 /// (`MoveFileExW` mit `MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH` unter Windows).
-pub fn write_current_pointer(install_root: &Path, pointer: &CurrentPointer) -> Result<(), String> {
+fn write_current_pointer(install_root: &Path, pointer: &CurrentPointer) -> Result<(), String> {
     if !is_safe_version_segment(&pointer.current) {
         return Err("Ungültige current-Version".into());
     }
@@ -197,6 +227,8 @@ pub fn activate_staged_version(
     new_version: &str,
     installed_at: Option<String>,
 ) -> Result<CurrentPointer, String> {
+    let _running = running_guard(install_root)?;
+    let _guard = pointer_guard(install_root)?;
     let dir = version_dir(install_root, new_version)?;
     let gui = dir.join(GUI_BINARY_NAME);
     let engine = dir.join(ENGINE_BINARY_NAME);
@@ -206,7 +238,15 @@ pub fn activate_staged_version(
             "Bereitgestellte Version {new_version} ist unvollständig ({GUI_BINARY_NAME}/{ENGINE_BINARY_NAME}/{CLI_BINARY_NAME} fehlt)"
         ));
     }
-    let existing = read_current_pointer(install_root).ok();
+    let existing = if install_root
+        .join(CURRENT_POINTER_FILE)
+        .try_exists()
+        .map_err(|e| e.to_string())?
+    {
+        Some(read_pointer_locked(install_root)?)
+    } else {
+        None
+    };
     let previous = match existing {
         Some(p) if p.current == new_version => p.previous,
         Some(p) => Some(p.current),
@@ -287,8 +327,22 @@ pub struct ResolvedLaunch {
 pub fn rollback_to_previous(
     install_root: &Path,
     binary_name: &str,
+    failed_version: &str,
 ) -> Result<ResolvedLaunch, String> {
-    let pointer = read_current_pointer(install_root)?;
+    let _guard = pointer_guard(install_root)?;
+    let pointer = read_pointer_locked(install_root)?;
+    if pointer.current != failed_version {
+        // Ein neuer Installer oder ein anderer Starter war schneller.
+        return resolve_locked(install_root, binary_name, pointer);
+    }
+    rollback_locked(install_root, binary_name, pointer)
+}
+
+fn rollback_locked(
+    install_root: &Path,
+    binary_name: &str,
+    pointer: CurrentPointer,
+) -> Result<ResolvedLaunch, String> {
     let Some(prev) = pointer.previous.clone() else {
         return Err(format!(
             "Kein Rollback-Ziel (previous) für defekte Version {} vorhanden",
@@ -325,7 +379,19 @@ pub fn resolve_launch_target(
     install_root: &Path,
     binary_name: &str,
 ) -> Result<ResolvedLaunch, String> {
-    let pointer = read_current_pointer(install_root)?;
+    let _guard = pointer_guard(install_root)?;
+    resolve_locked(
+        install_root,
+        binary_name,
+        read_pointer_locked(install_root)?,
+    )
+}
+
+fn resolve_locked(
+    install_root: &Path,
+    binary_name: &str,
+    pointer: CurrentPointer,
+) -> Result<ResolvedLaunch, String> {
     let primary_dir = version_dir(install_root, &pointer.current)?;
     let primary_bin = primary_dir.join(binary_name);
     if version_is_launchable(&primary_dir, binary_name) {
@@ -339,7 +405,7 @@ pub fn resolve_launch_target(
 
     // Automatischer Rollback auf `previous`, falls die aktive Version unvollständig/defekt ist.
     if pointer.previous.is_some() {
-        return rollback_to_previous(install_root, binary_name);
+        return rollback_locked(install_root, binary_name, pointer);
     }
 
     Err(format!(
@@ -362,6 +428,11 @@ pub fn remove_owned_version_dirs(install_root: &Path) -> Result<usize, String> {
     if owner.trim_end() != "tag-explosion-install-v1" {
         return Err("Fremder Installationsordner".into());
     }
+    let exclusive = lock_file(install_root, ".tagx-running.lock")?;
+    exclusive
+        .try_lock()
+        .map_err(|_| "Tag Explosion ist noch in Verwendung".to_owned())?;
+    let _guard = pointer_guard(install_root)?;
     let versions_root = install_root.join(VERSIONS_DIR);
     let entries = match fs::read_dir(&versions_root) {
         Ok(entries) => entries,
@@ -371,7 +442,9 @@ pub fn remove_owned_version_dirs(install_root: &Path) -> Result<usize, String> {
     if is_redirected_dir(&versions_root)? {
         return Err("Umgeleitetes Versionsverzeichnis".into());
     }
-    let mut removed = 0;
+    let mut owned = Vec::new();
+    #[cfg(windows)]
+    let mut executables = Vec::new();
     for entry in entries {
         let path = entry.map_err(|e| e.to_string())?.path();
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
@@ -387,6 +460,32 @@ pub fn remove_owned_version_dirs(install_root: &Path) -> Result<usize, String> {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
             Err(e) => return Err(format!("Versionsmarker nicht lesbar: {e}")),
         }
+        // Auch ältere und direkt aufgerufene Programme ohne Sperre erkennen.
+        // Erst ALLE Versionen prüfen, dann mit der ersten Löschung beginnen.
+        #[cfg(windows)]
+        for exe in [GUI_BINARY_NAME, CLI_BINARY_NAME, ENGINE_BINARY_NAME] {
+            use std::os::windows::fs::OpenOptionsExt;
+            match fs::OpenOptions::new()
+                .write(true)
+                .share_mode(4) // FILE_SHARE_DELETE, keine neuen Leser oder Starts
+                .open(path.join(exe))
+            {
+                Ok(handle) => executables.push((path.join(exe), handle)),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(format!("{exe} in {name} ist nicht freigegeben: {e}")),
+            }
+        }
+        owned.push((path.clone(), marker, name.to_owned()));
+    }
+    // Bis zur Löschmarkierung alle Startdateien gesperrt halten. Erst
+    // danach können SDK und Dateisystem die Verzeichnisse freigeben.
+    #[cfg(windows)]
+    for (exe, handle) in executables {
+        fs::remove_file(&exe).map_err(|e| format!("{}: {e}", exe.display()))?;
+        drop(handle);
+    }
+    let mut removed = 0;
+    for (path, marker, name) in owned {
         // Den Marker bis zum Schluss behalten, insbesondere bei einer noch geladenen DLL.
         for child in fs::read_dir(&path).map_err(|e| e.to_string())? {
             let child = child.map_err(|e| e.to_string())?;
@@ -548,6 +647,59 @@ mod tests {
         assert!(!is_windows_loader_failure_code(0));
         assert!(!is_windows_loader_failure_code(1));
         assert!(!is_windows_loader_failure_code(3));
+    }
+
+    #[test]
+    fn late_rollback_preserves_newer_activation() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        for version in ["1.0.0", "1.1.0", "1.2.0"] {
+            seed_version(root, version);
+            activate_staged_version(root, version, None).unwrap();
+        }
+        let before = read_current_pointer(root).unwrap();
+        let next = rollback_to_previous(root, GUI_BINARY_NAME, "1.1.0").unwrap();
+        assert_eq!(next.version, "1.2.0");
+        assert_eq!(read_current_pointer(root).unwrap(), before);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn locked_engine_preserves_every_version() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        fs::write(root.join(INSTALL_MARKER_FILE), "tag-explosion-install-v1").unwrap();
+        for v in ["1.0.0", "1.1.0"] {
+            seed_version(root, v);
+        }
+        let _locked = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(root.join("versions/1.1.0").join(ENGINE_BINARY_NAME))
+            .unwrap();
+        assert!(remove_owned_version_dirs(root).is_err());
+        for v in ["1.0.0", "1.1.0"] {
+            for exe in [GUI_BINARY_NAME, CLI_BINARY_NAME, ENGINE_BINARY_NAME] {
+                assert!(root.join(VERSIONS_DIR).join(v).join(exe).exists());
+            }
+        }
+    }
+
+    #[test]
+    fn uninstall_refuses_active_session_before_removing_any_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        fs::write(root.join(INSTALL_MARKER_FILE), "tag-explosion-install-v1").unwrap();
+        seed_version(root, "1.0.0");
+        let active = running_guard(root).unwrap();
+        assert!(remove_owned_version_dirs(root).is_err());
+        assert!(root
+            .join("versions/1.0.0")
+            .join(ENGINE_BINARY_NAME)
+            .exists());
+        drop(active);
+        assert_eq!(remove_owned_version_dirs(root).unwrap(), 1);
     }
 
     #[test]

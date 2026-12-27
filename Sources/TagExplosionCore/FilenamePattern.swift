@@ -312,10 +312,10 @@ public struct FilenamePattern: Sendable, Equatable {
         let baseBeforeDot = result.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
             .first.map(String.init) ?? result
         if windowsReservedDeviceNames.contains(baseBeforeDot.uppercased()) {
-            var candidate = result + "_"
-            while candidate.utf8.count > budget, candidate.count > 1 {
-                candidate.remove(at: candidate.index(before: candidate.index(before: candidate.endIndex)))
-            }
+            var candidate = baseBeforeDot + "_" + result.dropFirst(baseBeforeDot.count)
+            while candidate.utf8.count > budget, !candidate.isEmpty { candidate.removeLast() }
+            while candidate.last == "." || candidate.last == " " { candidate.removeLast() }
+            if candidate == baseBeforeDot { candidate = String(candidate.dropLast()) + "_" }
             return candidate
         }
         return result

@@ -46,6 +46,8 @@ const EN = {
   "Minimieren": "Minimize",
   "Maximieren": "Maximize",
   "Wiederherstellen": "Restore",
+  "Diese Datei hat ungespeicherte Änderungen im Editor, die beim Wiederherstellen verworfen werden. Ein vorhandener Dateistand wird bis zum Beenden der App gesichert. Trotzdem wiederherstellen?": "Restoring this file will discard unsaved changes in the editor. If the file exists, its current contents will be backed up until you quit the app. Restore anyway?",
+  "Diese Sicherung wiederherstellen? Ein vorhandener Dateistand wird bis zum Beenden der App gesichert.": "Restore this backup? If the file exists, its current contents will be backed up until you quit the app.",
   "Schließen": "Close",
 
   // Seitenleiste
@@ -130,6 +132,9 @@ const EN = {
   "Lautstärke (ReplayGain / R128)": "Loudness (ReplayGain / R128)",
   "Podcast": "Podcast",
   "Kapitel": "Chapters",
+  "Kapitelbeginn": "Chapter start",
+  "Kapitelende": "Chapter end",
+  "Übersprungen – kein passender Titel": "Skipped – no matching track",
   "Keine Kapitel vorhanden": "No chapters",
   "Tag-Schichten": "Tag Layers",
   "Entfernen": "Strip",

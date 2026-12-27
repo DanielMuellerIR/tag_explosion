@@ -117,7 +117,8 @@ public struct PreviewDecoder: Sendable {
         stamp: FileStamp,
         track: Track,
         origin: Double,
-        containerDuration: Double
+        containerDuration: Double,
+        timeout: TimeInterval
     ) async -> Double {
         let streamEnd = track.streamEndTime(relativeTo: origin)
         let tagEnd = track.metadataTagEndTime(relativeTo: origin)
@@ -136,7 +137,8 @@ public struct PreviewDecoder: Sendable {
             return containerDuration
         }
         let seekStart = max(0, origin + tagEnd - 0.5)
-        let interval = String(format: "%.3f%%+%.3f", seekStart, remaining + 2.0)
+        // Relative Längen beginnen am tatsächlich erreichten Schlüsselbild. Bis EOF prüfen.
+        let interval = String(format: "%.3f%%", locale: Locale(identifier: "en_US_POSIX"), seekStart)
         do {
             let output = try await run(
                 ffprobe,
@@ -148,7 +150,7 @@ public struct PreviewDecoder: Sendable {
                 ] + input,
                 url: url,
                 stamp: stamp,
-                limit: packetConfirmationOutputLimit
+                limit: packetConfirmationOutputLimit, timeout: timeout
             )
             let hasLaterPacket = parsePacketTimestamps(output, origin: origin)
                 .contains { $0 >= tagEnd + 0.05 }
@@ -227,8 +229,12 @@ public struct PreviewDecoder: Sendable {
         let origin = timestamp(probe.format.start_time) ?? 0
         var confirmedDurations: [Int: Double] = [:]
         let playableTracks = (video.map { [$0] } ?? []) + audio
+        let deadline = ProcessInfo.processInfo.systemUptime + 3
         for track in playableTracks where track.streamEndTime(relativeTo: origin) == nil
             && (track.metadataTagEndTime(relativeTo: origin) ?? time) < time - 0.25 {
+            try Task.checkCancellation()
+            let remaining = deadline - ProcessInfo.processInfo.systemUptime
+            guard remaining > 0 else { break }
             confirmedDurations[track.index] = await confirmMetadataTrackDuration(
                 ffprobe: dir + "/ffprobe",
                 input: input,
@@ -236,7 +242,7 @@ public struct PreviewDecoder: Sendable {
                 stamp: stamp,
                 track: track,
                 origin: origin,
-                containerDuration: time
+                containerDuration: time, timeout: remaining
             )
         }
         return Self(executable: dir + "/ffmpeg", url: url, stamp: stamp, input: input,
@@ -246,7 +252,7 @@ public struct PreviewDecoder: Sendable {
     }
 
     private static func run(_ executable: String, _ arguments: [String], url: URL,
-                            stamp: FileStamp, limit: Int) async throws -> Data {
+                            stamp: FileStamp, limit: Int, timeout: TimeInterval = 25) async throws -> Data {
         let control = ExternalToolRunner.Cancellation()
         return try await withTaskCancellationHandler {
             try await BlockingWork.run {
@@ -254,7 +260,7 @@ public struct PreviewDecoder: Sendable {
                 try LocalFile.requireReadable(url)
                 try FileStamp.requireUnchanged(stamp, at: url)
                 let output = try ExternalToolRunner.run(executable, ["-v", "error"] + arguments,
-                    processTimeout: 25, outputLimit: limit, environment: ["LC_ALL": "C"], cancellation: control)
+                    processTimeout: timeout, outputLimit: limit, environment: ["LC_ALL": "C"], cancellation: control)
                 try FileStamp.requireUnchanged(stamp, at: url)
                 return output
             }

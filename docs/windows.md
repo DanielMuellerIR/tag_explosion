@@ -103,6 +103,11 @@ bei fehlenden Programmdateien oder einem erkannten Windows-Ladefehler
 automatisch auf die vorige Version zurückschalten. Gewöhnliche CLI-Fehler
 lösen keinen Versionswechsel aus.
 
+Ab dem Quellstand 0.61.4 bricht das Setup ab, wenn der Versionsordner
+bereits existiert. Eine laufende App oder CLI blockiert die Deinstallation.
+Nach einem fehlgeschlagenen Download kannst du die Installation über
+denselben Dialog erneut versuchen.
+
 Beende App und CLI vor der Deinstallation über **Einstellungen → Apps →
 Installierte Apps**. Bewahre eigene Dateien außerhalb der verwalteten
 Versionsordner auf. Prüfe vor dem Bereinigen der Sicherungen, ob du

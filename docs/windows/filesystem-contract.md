@@ -52,11 +52,14 @@ Sicherungsspeicher:
   unverändert kopierter Stand wird im `BackupJournal` eingetragen und erlaubt
   die anschließende Mutation.
 - **Desktop-App-Lebenszyklus:**
-  - Während der laufenden Sitzung stehen alle Sicherungen normal für
-    „Letzte Änderung rückgängig“ und „Versionen …“ (`BackupHistory`) bereit.
-  - **Beim regulären Beenden** der Desktop-App werden die abgeschlossenen
-    Sitzungssicherungen dieser Sitzung aufgeräumt (und verwaiste Journal-Verweise
-    gefiltert).
+  - Die Historie zeigt je Datei die jüngsten 5.000 Versionen. Das Journal
+    behält auch ältere Einträge, damit die Bereinigung alle Kopien erreicht.
+  - Beim Wiederherstellen in der Windows-App wird der vorhandene Zielstand
+    auch dann gesichert, wenn die Sicherung beim normalen Speichern aus ist.
+  - Beim regulären Beenden prüft die App die Identität des Sitzungsordners
+    und der einzelnen Kopien. Sie löscht nur eigene, unveränderte Kopien
+    und entfernt anschließend leere Ordner. Ohne stabile Datei-ID bleiben
+    die Sicherungen erhalten.
   - **Bei Absturz oder hartem Prozessende** bleiben die Sicherungen unter
     `%LOCALAPPDATA%\TagExplosion\Backups\<session-id>\` erhalten, sodass ein
     späteres Wiederherstellen oder manuelles Bereinigen möglich bleibt.
@@ -68,7 +71,8 @@ Sicherungsspeicher:
     bereinigen: Unter Windows entfernt `prune` sowohl abgelaufene
     Journaleinträge als auch die zugehörigen Sicherungsdateien strikt
     innerhalb von `%LOCALAPPDATA%\TagExplosion\Backups\` samt leer gewordener
-    Sitzungs-Unterordner.
+    Sitzungs-Unterordner. Bei einem Löschfehler bleibt der Verweis für einen
+    erneuten Versuch erhalten.
 
 ## 3. Dateiidentität und Stale-Prüfung (`FileStamp`)
 
@@ -104,11 +108,13 @@ OneDrive-/Nextcloud-Platzhalterdateien ungewollt herunterladen (hydratisieren):
 - **Reservierte Windows-Gerätenamen:** `CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`,
   `LPT1`–`LPT9` (auch mit Dateiendung wie `CON.mp3`), abschließende Punkte oder
   Leerzeichen sowie verbotene Zeichen (`< > : " / \ | ? *`, Steuerzeichen
-  `0x00–0x1F`) werden sauber abgewiesen bzw. bereinigt.
+  `0x00–0x1F`) werden abgewiesen bzw. bereinigt. Bei Gerätenamen steht der
+  ergänzte Unterstrich vor dem ersten Punkt, etwa `lpt9_.backup.mp3`.
 - **Langpfade:** Pfade über 260 Zeichen werden in Win32-APIs mit Extended-Length-
   Präfix (`\\?\` bzw. `\\?\UNC\`) behandelt; das App-Manifest aktiviert
   `longPathAware`.
 - **Sidecars:** Begleitende `.xmp`, `.lrc` und `.nfo` werden konsistent
-  mitgeführt und case-insensitiv auf demselben Datenträger erkannt.
+  mitgeführt. Abweichende Groß- und Kleinschreibung ist nur zulässig, wenn
+  das Elternverzeichnis die Schreibweisen gleich behandelt.
 - **Unicode:** Sämtliche C-/C++-Shims und Win32-Aufrufe arbeiten konsequent in
   UTF-16 (`wchar_t*`), niemals über die aktuelle ANSI-Codepage.

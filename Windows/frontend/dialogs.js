@@ -946,7 +946,10 @@ export async function openLookupDialog(ctx) {
             return;
           }
           const rows = (plans || []).flatMap((p) =>
-            (p.changes || []).map((c) =>
+            p.applicable === false
+              ? [el("tr", {}, el("td", {}, pathBaseName(p.path)),
+                  el("td", { colspan: 2 }, t("Übersprungen – kein passender Titel")))]
+              : (p.changes || []).map((c) =>
               el(
                 "tr",
                 {},
@@ -973,6 +976,11 @@ export async function openLookupDialog(ctx) {
                 : el("div", { class: "muted-note" }, t("Keine neuen Felder (ggf. „Bestehende überschreiben“ aktivieren)."))
             )
           );
+          if (!(plans || []).some((p) => p.applicable !== false)) {
+            displayedPreview = null;
+            applyBtn.disabled = true;
+            return;
+          }
           displayedPreview = {
             id: resolvedId,
             source,
@@ -1130,8 +1138,7 @@ export async function openLookupDialog(ctx) {
 // ===== 4. Konsistenzprüfung (LibraryCheckSheet) =====
 
 export function openLibraryCheckDialog(ctx) {
-  const { t, callEngine, getAllEntryPaths, selectPaths } = ctx;
-  const paths = getAllEntryPaths();
+  const { t, callEngine, selectPaths } = ctx;
 
   openModal({
     title: t("Konsistenzprüfung"),
@@ -1148,7 +1155,7 @@ export function openLibraryCheckDialog(ctx) {
       async function runCheck() {
         resultBox.replaceChildren(el("div", { class: "muted-note" }, t("Dateien werden geprüft …")));
         try {
-          const params = { paths };
+          const params = { allLoaded: true };
           if (patternIn.value.trim()) params.pattern = patternIn.value.trim();
           const report = await callEngine("check", params);
           const issues = Array.isArray(report?.findings)
@@ -1161,7 +1168,7 @@ export function openLibraryCheckDialog(ctx) {
               el(
                 "div",
                 { class: "notice-banner is-success" },
-                `${t("Keine Auffälligkeiten in")} ${paths.length} ${t("Datei(en) gefunden.")}`
+                `${t("Keine Auffälligkeiten in")} ${report.checkedFiles} ${t("Datei(en) gefunden.")}`
               )
             );
             return;
@@ -1258,11 +1265,14 @@ export function openHistoryDialog(path, ctx) {
             : t("Keine Sicherungen für diese Datei vorhanden.");
           if (!list.length) return;
 
+          let selection = 0;
           const showVersion = async (v) => {
+            const request = ++selection;
             const id = v.entry?.id || v.id;
             diffEl.replaceChildren(el("div", { class: "muted-note" }, t("Unterschiede werden verglichen …")));
             try {
               const diff = await callEngine("historyDiff", { path, id });
+              if (request !== selection) return;
               // Swift BackupHistory.diff liefert direkt `[BackupFieldChange]` mit { key, version, current }.
               const changes = Array.isArray(diff) ? diff : Array.isArray(diff?.changes) ? diff.changes : [];
               const restoreBtn = el(
@@ -1282,12 +1292,14 @@ export function openHistoryDialog(path, ctx) {
                     }
                     const confirmText = isDirty
                       ? t(
-                          "Diese Datei hat ungespeicherte Änderungen im Editor, die beim Wiederherstellen verworfen werden. Der aktuelle Stand auf der Festplatte wird vorher gesichert. Trotzdem wiederherstellen?"
+                          "Diese Datei hat ungespeicherte Änderungen im Editor, die beim Wiederherstellen verworfen werden. Ein vorhandener Dateistand wird bis zum Beenden der App gesichert. Trotzdem wiederherstellen?"
                         )
                       : t(
-                          "Diese Sicherung wiederherstellen? Der aktuelle Stand auf der Festplatte wird vorher erneut gesichert."
+                          "Diese Sicherung wiederherstellen? Ein vorhandener Dateistand wird bis zum Beenden der App gesichert."
                         );
-                    if (!window.confirm(confirmText)) {
+                    if (request !== selection) return;
+                    const detail = `#${v.number} · ${formatDateISO(v.entry?.date)}\n${v.entry?.originalPath || path}`;
+                    if (!window.confirm(`${detail}\n\n${confirmText}`)) {
                       return;
                     }
                     try {
@@ -1342,6 +1354,7 @@ export function openHistoryDialog(path, ctx) {
                 el("div", { class: "inline-actions-row" }, restoreBtn)
               );
             } catch (err) {
+              if (request !== selection) return;
               diffEl.replaceChildren(el("div", { class: "notice-banner is-danger" }, String(err)));
             }
           };
@@ -1411,12 +1424,16 @@ export function openBatchResultsDialog(results, ctx) {
               type: "button",
               class: "pill-btn is-primary-pill",
               onclick: async () => {
+                ctx.acquireEditorBusy();
                 try {
+                  await ctx.flushEdits();
                   const state = await callEngine("retry", { revision: getRevision() });
                   await applyEngineState(state, { reloadEntry: true });
                   close();
                 } catch (err) {
                   showToast(String(err));
+                } finally {
+                  ctx.releaseEditorBusy();
                 }
               },
             },
@@ -1537,6 +1554,7 @@ export async function openSettingsDialog(ctx) {
       const savePref = async (patch) => {
         try {
           prefs = await callEngine("preferences", { values: patch });
+          return prefs;
         } catch (err) {
           showToast(String(err));
         }
@@ -1546,7 +1564,16 @@ export async function openSettingsDialog(ctx) {
         const cb = el("input", {
           type: "checkbox",
           checked: Boolean(prefs[key]),
-          onchange: () => savePref({ [key]: cb.checked }),
+          onchange: async () => {
+            const previous = Boolean(prefs[key]);
+            cb.disabled = true;
+            try {
+              const confirmed = await savePref({ [key]: cb.checked });
+              cb.checked = confirmed ? Boolean(confirmed[key]) : previous;
+            } finally {
+              cb.disabled = false;
+            }
+          },
         });
         return el(
           "div",

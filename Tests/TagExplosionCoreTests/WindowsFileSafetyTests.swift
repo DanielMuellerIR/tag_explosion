@@ -13,7 +13,10 @@ struct WindowsFileSafetyTests {
         #expect(FilenamePattern.sanitizeWindowsStem(#"A/B\C:D<E>F"G|H?I*J"#) == "A-B-C-D-E-F-G-H-I-J")
         #expect(FilenamePattern.sanitizeWindowsStem("...Titel... ") == "Titel")
         #expect(FilenamePattern.finalizeWindowsStem("CON", budget: 250) == "CON_")
-        #expect(FilenamePattern.finalizeWindowsStem("lpt9.backup", budget: 250) == "lpt9.backup_")
+        let stem = FilenamePattern.finalizeWindowsStem("lpt9.backup", budget: 250)
+        #expect(stem == "lpt9_.backup")
+        #expect(FileRenamer.windowsFilenameValidationError(for: stem + ".mp3") == nil)
+        #expect(FilenamePattern.finalizeWindowsStem("lpt9.backup", budget: 6) == "lpt9_")
         #expect(FilenamePattern.finalizeWindowsStem("Normaler Titel", budget: 250) == "Normaler Titel")
     }
 
@@ -390,6 +393,62 @@ struct WindowsFileSafetyTests {
         #expect(leftovers.isEmpty)
     }
 
+    @Test("Beim Warten auf die Umbenennung geänderte Datei bleibt am Quellpfad")
+    func renameChecksSourceOnRetry() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = root.appendingPathComponent("source.txt")
+        let target = root.appendingPathComponent("target.txt")
+        try Data([1]).write(to: source)
+        // Schreiben bleibt möglich, Umbenennen erst nach dem Schließen des Handles.
+        let opened: HANDLE? = try WindowsPlatform.withWidePath(source.path) {
+            CreateFileW($0, DWORD(GENERIC_READ), DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE), nil,
+                        DWORD(OPEN_EXISTING), DWORD(FILE_ATTRIBUTE_NORMAL), nil)
+        }
+        let handle = try #require(opened)
+        try #require(handle != INVALID_HANDLE_VALUE)
+        let raw = UInt(bitPattern: handle)
+        let done = DispatchSemaphore(value: 0)
+        DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(100)) {
+            try? Data([2, 3]).write(to: source)
+            CloseHandle(UnsafeMutableRawPointer(bitPattern: raw))
+            done.signal()
+        }
+        #expect(throws: TagError.self) {
+            try WindowsPlatform.renameFile(source: source, destination: target, caseOnlySameFile: false)
+        }
+        #expect(done.wait(timeout: .now() + 3) == .success)
+        #expect(try Data(contentsOf: source) == Data([2, 3]))
+        #expect(!FileManager.default.fileExists(atPath: target.path))
+    }
+
+    @Test("Gesperrte Sicherung bleibt bis zum erfolgreichen Bereinigen im Journal")
+    func lockedBackupSurvivesPrune() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let journal = BackupJournal(url: root.appendingPathComponent("journal.json"))
+        let copy = root.appendingPathComponent("backup.mp3")
+        try Data([1]).write(to: copy)
+        try journal.record(original: root.appendingPathComponent("song.mp3"), backup: copy, size: 1, reason: "tags")
+        let cutoff = Date().addingTimeInterval(60)
+        let opened: HANDLE? = try WindowsPlatform.withWidePath(copy.path) {
+            CreateFileW($0, DWORD(GENERIC_READ), DWORD(FILE_SHARE_READ), nil,
+                        DWORD(OPEN_EXISTING), DWORD(FILE_ATTRIBUTE_NORMAL), nil)
+        }
+        let handle = try #require(opened)
+        try #require(handle != INVALID_HANDLE_VALUE)
+        do {
+            defer { CloseHandle(handle) }
+            #expect(throws: TagError.self) { try journal.prune(olderThan: cutoff, windowsBackupRoot: root) }
+            #expect(journal.rawEntries().count == 1)
+            #expect(FileManager.default.fileExists(atPath: copy.path))
+        }
+        #expect(try journal.prune(olderThan: cutoff, windowsBackupRoot: root) == 1)
+        #expect(!FileManager.default.fileExists(atPath: copy.path))
+    }
+
     @Test("Windows E1 Sicherungsspeicher: Sitzungs-Isolation, Exit-Cleanup und Absturz-Erhalt")
     func windowsSessionBackupLifecycle() throws {
         let root = FileManager.default.temporaryDirectory
@@ -426,7 +485,15 @@ struct WindowsFileSafetyTests {
         try Data("modified-bytes-v2".utf8).write(to: media)
         let versions = BackupHistory.versions(of: media, journal: journal)
         #expect(versions.count == 1)
-        try BackupHistory.restore(versions[0], backup: sessionB)
+        sessionB.isEnabled = false
+        try BackupHistory.restore(versions[0], expecting: FileState.current(of: media),
+                                  backup: sessionB, requireBackup: true)
+        #expect(journal.liveEntries().count == 2)
+        let foreign = foldersB[0].appendingPathComponent("foreign.txt")
+        try Data("keep".utf8).write(to: foreign)
+        #expect(sessionB.cleanUpSessionOnExit() == 0)
+        #expect(try Data(contentsOf: foreign) == Data("keep".utf8))
+        #expect(journal.liveEntries().isEmpty)
         #expect(try String(decoding: Data(contentsOf: media), as: UTF8.self) == "original-bytes-v1")
     }
     #endif

@@ -84,6 +84,24 @@ public final class TrashBackup: @unchecked Sendable {
     private var label = "Tag Explosion Backup"
     private var stamp: String?
     private var windowsSessionID: String?
+    #if os(Windows)
+    // Ausschließlich unter operationLock. Bei nicht nachweisbarer Identität
+    // bleiben die Kopien wie nach einem Absturz für die Historie erhalten.
+    private struct DirectoryID: Equatable {
+        let volume: UInt32
+        let index: UInt64
+
+        init?(_ url: URL) {
+            guard let info = WindowsPlatform.inspect(url.path, followSymlinks: false).info,
+                  info.is_directory != 0, info.is_reparse_point == 0,
+                  info.has_stable_file_id != 0, info.file_index != 0 else { return nil }
+            volume = info.volume_serial
+            index = info.file_index
+        }
+    }
+    private var sessionDirectories: [URL: DirectoryID] = [:]
+    private var sessionCopies: [URL: FileStamp] = [:]
+    #endif
     /// Datenträger-Kennung → bereits im Papierkorb liegender Sicherungsordner.
     private var folders: [String: URL] = [:]
     /// Kanonischer Quellordner → Name seines Unterordners in der Sicherung.
@@ -152,6 +170,14 @@ public final class TrashBackup: @unchecked Sendable {
         try backUp([url], reason: reason)
     }
 
+    /// Die ausdrückliche Zusage beim Wiederherstellen gilt unabhängig
+    /// vom Schalter für normale Speichervorgänge.
+    func backUpForRestore(_ url: URL) throws {
+        try operationLock.withLock {
+            try serializedBackUp([url], reason: BackupReason.restore)
+        }
+    }
+
     /// Eigentlicher Sicherungsvorgang; läuft immer unter `operationLock`.
     private func serializedBackUp(_ urls: [URL], reason: String) throws {
         let fileManager = FileManager.default
@@ -215,21 +241,28 @@ public final class TrashBackup: @unchecked Sendable {
                 let target = try destination(for: url)
                 try FileStamp.requireUnchanged(state, at: url)
                 try copyFile(url, target)
+                #if os(Windows)
+                if xdgTrash == nil, let copy = FileStamp.current(of: target), copy.inode != nil {
+                    sessionCopies[target] = copy
+                }
+                #endif
                 // Größe und Journal müssen dieselbe Fassung wie die Kopie
                 // beschreiben. Fremde Änderungen während des Kopierens dürfen
                 // weder als Erfolg noch für die Deduplizierung verbucht werden.
                 try FileStamp.requireUnchanged(state, at: url)
+                #if os(Windows)
+                // Die Historie ist zugleich das Verzeichnis der eigenen Kopien.
+                // Ein Fehler (inkl. Rettungspfad) muss den Schreibweg erreichen.
+                try journal?.record(original: url, backup: target, size: state.size, reason: reason)
+                #else
+                // Im Systempapierkorb bleibt die Kopie auch ohne Journal erreichbar.
+                _ = try? journal?.record(original: url, backup: target, size: state.size, reason: reason)
+                #endif
                 lock.withLock {
                     savedStates[url.path] = SavedState(stamp: state, backupCopy: target)
                     bytesWritten += state.size
                     createdCount += 1
                 }
-                // Journal-Eintrag für die Undo-Historie. Bewusst NICHT
-                // fehlerhart: Die Kopie liegt sicher im Papierkorb, ein
-                // unschreibbares Journal darf das Speichern nicht verhindern —
-                // die Datei bleibt dann nur aus der Versionsliste draußen.
-                _ = try? journal?.record(original: url, backup: target,
-                                         size: state.size, reason: reason)
             } catch let error as TagError {
                 throw error
             } catch {
@@ -241,16 +274,22 @@ public final class TrashBackup: @unchecked Sendable {
 
     /// Setzt die Sitzung zurück (Tests; danach entsteht ein neuer Ordner).
     public func resetSession() {
-        operationLock.withLock {
-            lock.withLock {
-                stamp = nil
-                windowsSessionID = nil
-                folders = [:]
-                subfolderNames = [:]
-                savedStates = [:]
-                bytesWritten = 0
-                createdCount = 0
-            }
+        operationLock.withLock { clearSession() }
+    }
+
+    private func clearSession() {
+        #if os(Windows)
+        sessionDirectories.removeAll()
+        sessionCopies.removeAll()
+        #endif
+        lock.withLock {
+            stamp = nil
+            windowsSessionID = nil
+            folders = [:]
+            subfolderNames = [:]
+            savedStates = [:]
+            bytesWritten = 0
+            createdCount = 0
         }
     }
 
@@ -265,35 +304,23 @@ public final class TrashBackup: @unchecked Sendable {
         guard xdgTrash == nil else { return 0 }
         return operationLock.withLock {
             let root = resolvedWindowsBackupRoot().standardizedFileURL
-            var rootKey = BackupJournal.comparablePath(root.path)
-            while rootKey.hasSuffix("\\") || rootKey.hasSuffix("/") { rootKey.removeLast() }
-            let sessionFolders = lock.withLock { Array(folders.values) }
-            let fileManager = FileManager.default
+            let rootKey = BackupJournal.comparablePath(root.path)
             var removed = 0
-            for folder in sessionFolders {
-                let candidate = folder.standardizedFileURL
-                var parentKey = BackupJournal.comparablePath(candidate.deletingLastPathComponent().path)
-                while parentKey.hasSuffix("\\") || parentKey.hasSuffix("/") { parentKey.removeLast() }
-                // Sicherheitsgrenze: ausschließlich direkte Unterordner im
-                // eigenen Windows-Backup-Wurzelverzeichnis entfernen.
-                guard parentKey == rootKey else {
-                    continue
+            for (folder, identity) in sessionDirectories {
+                guard BackupJournal.comparablePath(folder.deletingLastPathComponent().standardizedFileURL.path) == rootKey,
+                      DirectoryID(folder) == identity else { continue }
+                var parents = Set<URL>()
+                for (file, stamp) in sessionCopies {
+                    let parent = file.deletingLastPathComponent()
+                    guard parent.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL,
+                          DirectoryID(parent) != nil, FileStamp.current(of: file) == stamp,
+                          WindowsPlatform.deleteRegularFile(file) else { continue }
+                    parents.insert(parent)
                 }
-                if fileManager.fileExists(atPath: candidate.path) {
-                    if (try? fileManager.removeItem(at: candidate)) != nil {
-                        removed += 1
-                    }
-                }
+                for parent in parents { _ = WindowsPlatform.removeEmptyDirectory(parent) }
+                if DirectoryID(folder) == identity, WindowsPlatform.removeEmptyDirectory(folder) { removed += 1 }
             }
-            lock.withLock {
-                stamp = nil
-                windowsSessionID = nil
-                folders = [:]
-                subfolderNames = [:]
-                savedStates = [:]
-                bytesWritten = 0
-                createdCount = 0
-            }
+            clearSession()
             // Verwaiste Journal-Verweise auf die soeben aufgeräumte Sitzung filtern.
             _ = try? journal?.prune(olderThan: nil, windowsBackupRoot: nil)
             return removed
@@ -399,6 +426,7 @@ public final class TrashBackup: @unchecked Sendable {
                 let created = try WindowsPlatform.createExclusiveDirectory(
                     at: candidate, restrictToOwner: true)
                 if created == .created {
+                    sessionDirectories[candidate] = DirectoryID(candidate)
                     lock.withLock {
                         windowsSessionID = sessionID
                         folders[key] = candidate

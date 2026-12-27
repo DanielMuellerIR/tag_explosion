@@ -3866,7 +3866,7 @@ dependencies = [
 
 [[package]]
 name = "tag-explosion-desktop-core"
-version = "0.61.3"
+version = "0.61.4"
 dependencies = [
  "base64 0.23.1",
  "keyring",
@@ -3886,7 +3886,6 @@ name = "tag-explosion-linux"
 version = "0.55.1"
 dependencies = [
  "base64 0.23.1",
- "keyring",
  "libc",
  "minisign-verify",
  "reqwest",

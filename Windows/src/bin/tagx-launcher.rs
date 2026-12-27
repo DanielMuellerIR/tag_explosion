@@ -49,7 +49,14 @@ fn handle_nsis_op(install_root: &Path, args: &[String]) -> Option<Result<(), Str
 
 fn spawn_gui(target: &install_layout::ResolvedLaunch) -> Result<Child, String> {
     let mut cmd = Command::new(&target.binary_path);
-    cmd.args(std::env::args_os().skip(1));
+    // Erst- und Zweitstart müssen dieselben Dateien aus dem Aufrufordner öffnen.
+    let args = tag_explosion_desktop_core::file_args::existing_file_arguments(
+        std::env::args().collect(),
+        &std::env::current_dir()
+            .map_err(|e| e.to_string())?
+            .to_string_lossy(),
+    );
+    cmd.args(args);
     cmd.current_dir(&target.version_dir);
     for (key, value) in install_layout::launch_environment(&target.version_dir) {
         cmd.env(key, value);
@@ -100,11 +107,19 @@ fn main() {
     if let Some(result) = handle_nsis_op(&install_root, &string_args) {
         if let Err(err) = result {
             eprintln!("Tag Explosion Launcher (NSIS): {err}");
+            // Nur bei diesem Ergebnis darf das Setup den neuen Baum zurücknehmen.
+            if string_args[0] == "--nsis-activate" {
+                std::process::exit(42);
+            }
             std::process::exit(1);
         }
         return;
     }
 
+    let _running = install_layout::running_guard(&install_root).unwrap_or_else(|err| {
+        eprintln!("{err}");
+        std::process::exit(1);
+    });
     let target =
         match install_layout::resolve_launch_target(&install_root, install_layout::GUI_BINARY_NAME)
         {
@@ -132,6 +147,7 @@ fn main() {
             match install_layout::rollback_to_previous(
                 &install_root,
                 install_layout::GUI_BINARY_NAME,
+                &target.version,
             ) {
                 Ok(fallback) => match spawn_gui(&fallback) {
                     Ok(_) => return,

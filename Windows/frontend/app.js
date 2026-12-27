@@ -270,29 +270,31 @@ async function handleCloseRequest() {
   }
   const report = (msg) => showToast(msg);
   try {
-    // Offene Eingaben vor dem Schließen flushen:
-    // - Fachliche/RPC-Fehler stoppen das Schließen sofort (kein stiller Datenverlust!).
-    // - Nur ein Flush-Timeout bei hängender Engine fällt auf close_window / Recovery zurück.
+    // Nach Übertragungsfehlern und Timeouts ausschließlich den Ausfallstatus
+    // prüfen. Eine lebende Engine darf in diesem Fall nicht schließen.
     const FLUSH_TIMEOUT = Symbol("flush-timeout");
-    let flushTimedOut = false;
+    let recoveryOnly = false;
+    let editFailed = false;
     try {
       const outcome = await Promise.race([
         flushEdits().then(() => "ok"),
         new Promise((resolve) => setTimeout(() => resolve(FLUSH_TIMEOUT), 1500)),
       ]);
       if (outcome === FLUSH_TIMEOUT) {
-        flushTimedOut = true;
+        recoveryOnly = true;
       }
     } catch (flushError) {
       const msg = `${t("Ungespeicherte Änderungen konnten nicht übernommen werden")}: ${String(flushError)}`;
       report(msg);
-      return;
+      if (hasInvalidEditorInput()) return;
+      editFailed = true;
+      recoveryOnly = true;
     }
 
     // Bei Flush-Timeout darf NICHT regulär geschlossen werden (ein verspäteter Edit-Fehler
     // könnte sonst verloren gehen): ausschließlich Recovery-Status abfragen!
     let result;
-    if (flushTimedOut) {
+    if (recoveryOnly) {
       try {
         result = await invoke("close_window", { recoveryOnly: true });
       } catch (recoveryError) {
@@ -305,11 +307,12 @@ async function handleCloseRequest() {
     if (result?.closed) return;
     if (showCloseRejection(result, report)) return;
     if (
-      flushTimedOut &&
+      recoveryOnly &&
       !result?.engineFailed &&
       !result?.engineUnresponsive &&
       !result?.recovery
     ) {
+      if (editFailed) return;
       report(
         t("Eine Änderung wird noch verarbeitet. Bitte einen Moment warten und erneut schließen.")
       );
@@ -440,7 +443,8 @@ function buildUiContext() {
     getSelectedPaths: () => [...(appState.engineState.selection || [])],
     selectedPaths: [...(appState.engineState.selection || [])],
     hiddenSelectionCount: appState.engineState.hiddenSelection || 0,
-    getAllEntryPaths: () => (appState.engineState.entries || []).map((e) => e.path),
+    acquireEditorBusy,
+    releaseEditorBusy,
     setBatchFlusher: (fn) => {
       appState.pendingBatchFlusher = fn || null;
     },
@@ -798,26 +802,33 @@ async function flushEdits() {
 
 async function openFiles(paths) {
   if (!invoke || !Array.isArray(paths) || paths.length === 0) return;
+  acquireEditorBusy();
   try {
     await flushEdits();
     const state = await callEngine("open", { paths });
     await applyEngineState(state, { reloadEntry: true });
   } catch (error) {
     showToast(String(error));
+  } finally {
+    releaseEditorBusy();
   }
 }
 
 async function selectPaths(paths) {
+  acquireEditorBusy();
   try {
     await flushEdits();
     const state = await callEngine("select", { paths });
     await applyEngineState(state, { reloadEntry: true });
   } catch (error) {
     showToast(String(error));
+  } finally {
+    releaseEditorBusy();
   }
 }
 
 async function applyFilter() {
+  acquireEditorBusy();
   try {
     await flushEdits();
     const state = await callEngine("filter", {
@@ -830,6 +841,8 @@ async function applyFilter() {
     await applyEngineState(state, { reloadEntry: false });
   } catch (error) {
     showToast(String(error));
+  } finally {
+    releaseEditorBusy();
   }
 }
 
@@ -845,7 +858,7 @@ function queueAudioEdit(mutator, { rerender = false } = {}) {
     properties: entry.properties || [],
     chapters: entry.chapters || [],
     syncedLyrics: entry.syncedLyrics || [],
-    lyricsLanguage: entry.lyricsLanguage || "und",
+    lyricsLanguage: entry.lyricsLanguage ?? "und",
     videoNFO: entry.videoNFO ?? null,
   });
   appState.editQueue = appState.editQueue
@@ -1634,6 +1647,13 @@ function setSinglePropValue(entry, key, value) {
 
 function buildCoverToolsItems(entry, hasCover) {
   const path = entry.path;
+  const cover = entry.artworks?.[0];
+  const mime = (cover?.analysis?.mimeType || cover?.mimeType || "").toLowerCase();
+  const extension = {
+    "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif",
+    "image/webp": "webp", "image/bmp": "bmp", "image/tiff": "tif",
+    "image/avif": "avif", "image/heic": "heic",
+  }[mime] || "bin";
   const runCover = async (method, params) => {
     try {
       const state = await callEngine(method, {
@@ -1663,7 +1683,7 @@ function buildCoverToolsItems(entry, hasCover) {
         if (!invoke) return;
         const dest = await invoke("choose", {
           purpose: "save",
-          suggested: `${pathBaseName(path).replace(/\.[^.]+$/, "")}-cover.jpg`,
+          suggested: `${pathBaseName(path).replace(/\.[^.]+$/, "")}-cover.${extension}`,
         });
         if (dest?.[0]) await runCover("exportCover", { destination: dest[0], index: 0 });
       },

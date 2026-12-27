@@ -531,7 +531,7 @@ public final class DesktopService {
             let plan = model.renamePlan(for: targets(p, in: model), pattern: try FilenamePattern(required(p, "pattern")))
             return try .encoding(plan)
         case "check":
-            let items = targets(p, in: model).compactMap(\.libraryCheckItem)
+            let items = (p["allLoaded"].flag ? model.entries : targets(p, in: model)).compactMap(\.libraryCheckItem)
             let pattern = try p["pattern"].text.map(FilenamePattern.init)
             return try await .encoding(BlockingWork.run { LibraryCheck.run(items, pattern: pattern) })
         case "lookupSearch", "lookupDetails", "lookupPreview", "lookupApply":
@@ -755,7 +755,11 @@ public final class DesktopService {
                 BackupHistory.versions(of: url).first(where: { $0.id == id })
             }) else { throw DesktopFailure("confirmation_required", String(localized: "Bestätigen Sie die ausgewählte Sicherung vor der Wiederherstellung.")) }
             try requireCurrentEditor(p, model: model, session: session)
+            #if os(Windows)
+            _ = await model.restoreVersion(version, for: target, requireBackup: true)
+            #else
             _ = await model.restoreVersion(version, for: target)
+            #endif
         case "import": try await model.importArchive(from: URL(fileURLWithPath: required(p, "source")))
         case "export": try await model.exportEntries(selected, to: URL(fileURLWithPath: required(p, "destination")))
         case "rename": try await model.renameFiles(selected, pattern: FilenamePattern(required(p, "pattern")))

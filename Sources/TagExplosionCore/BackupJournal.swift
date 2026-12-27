@@ -94,7 +94,7 @@ public final class BackupJournal: @unchecked Sendable {
     /// Das Journal am Standardort — App und CLI teilen es sich.
     public static let standard = BackupJournal(url: defaultURL)
 
-    /// Mehr Einträge behält das Journal nicht; die ältesten fliegen zuerst.
+    /// Grenze für Papierkorb-Verweise bzw. die Versionsanzeige je Datei unter Windows.
     public static let defaultMaxEntries = 5000
 
     /// Oberhalb dieser Größe wird keine Prüfsumme berechnet (das Hashen einer
@@ -146,14 +146,8 @@ public final class BackupJournal: @unchecked Sendable {
         #endif
     }
 
-    /// Normalisiert Pfade für Journalvergleiche (unter Windows case-insensitiv
-    /// mit einheitlichen Trennzeichen).
     static func comparablePath(_ path: String) -> String {
-        #if os(Windows)
-        return WindowsPlatform.nativePath(from: path).lowercased()
-        #else
-        return path
-        #endif
+        FilePathComparison.canonicalPathKey(path)
     }
 
     // MARK: - Lesen
@@ -172,15 +166,17 @@ public final class BackupJournal: @unchecked Sendable {
 
     // MARK: - Schreiben
 
-    /// Hängt einen Eintrag an und kürzt das Journal auf `maxEntries`.
+    /// Windows braucht auch ältere Verweise zur Bereinigung des eigenen Speichers.
     public func append(_ entry: BackupJournalEntry) throws {
         try lock.withLock {
             try withFileLock {
                 var entries = try readUnlocked()
                 entries.append(entry)
+                #if !os(Windows)
                 if entries.count > maxEntries {
                     entries.removeFirst(entries.count - maxEntries)
                 }
+                #endif
                 try writeUnlocked(entries)
             }
         }
@@ -252,20 +248,36 @@ public final class BackupJournal: @unchecked Sendable {
                 var kept: [BackupJournalEntry] = []
                 var expiredPaths: [String] = []
                 for entry in entries {
-                    guard entry.backupExists else { continue }
+                    if !entry.backupExists {
+                        #if os(Windows)
+                        let status = WindowsPlatform.inspect(entry.backupPath, followSymlinks: false)
+                        if let info = status.info {
+                            // Tote Links und Verzeichnisse sind keine Kopien. Bei einer
+                            // inzwischen wieder erreichbaren Datei den Verweis behalten.
+                            if info.is_directory == 0 && info.is_reparse_point == 0 { kept.append(entry) }
+                            continue
+                        }
+                        guard status.error == ERROR_FILE_NOT_FOUND || status.error == ERROR_PATH_NOT_FOUND else {
+                            throw TagError.backupFailed(path: entry.backupPath, reason: "cannot inspect backup")
+                        }
+                        #endif
+                        continue
+                    }
                     if let cutoff, entry.date < cutoff {
                         expiredPaths.append(entry.backupPath)
                         continue
                     }
                     kept.append(entry)
                 }
+                // Erst löschen. Schlägt das fehl, bleibt das Journal für einen
+                // erneuten Versuch vollständig, fehlende Kopien filtert prune.
+                if let root = windowsBackupRoot, !expiredPaths.isEmpty {
+                    let keptPaths = Set(kept.map { Self.comparablePath($0.backupPath) })
+                    let deletable = expiredPaths.filter { !keptPaths.contains(Self.comparablePath($0)) }
+                    try Self.deleteWindowsBackupCopies(deletable, within: root)
+                }
                 if kept.count != entries.count {
                     try writeUnlocked(kept)
-                }
-                let keptPaths = Set(kept.map { Self.comparablePath($0.backupPath) })
-                let deletable = expiredPaths.filter { !keptPaths.contains(Self.comparablePath($0)) }
-                if let root = windowsBackupRoot {
-                    Self.deleteWindowsBackupCopies(deletable, within: root)
                 }
                 return entries.count - kept.count
             }
@@ -276,19 +288,14 @@ public final class BackupJournal: @unchecked Sendable {
     /// (niemals Ordner oder Verknüpfungen, niemals rekursiv) und räumt danach nur
     /// tatsächlich leere Elternordner nicht-rekursiv (`RemoveDirectoryW`/`rmdir`)
     /// bis unterhalb von `root` auf.
-    private static func deleteWindowsBackupCopies(_ paths: [String], within root: URL) {
+    private static func deleteWindowsBackupCopies(_ paths: [String], within root: URL) throws {
         guard !paths.isEmpty else { return }
         let canonicalRoot = MediaFormats.canonicalFileURL(root).standardizedFileURL
-        #if os(Windows)
-        let separator = "\\"
-        #else
-        let separator = "/"
-        #endif
         var rootBase = comparablePath(canonicalRoot.path)
         while rootBase.hasSuffix("\\") || rootBase.hasSuffix("/") {
             rootBase.removeLast()
         }
-        let rootPrefix = rootBase + separator
+        let rootPrefix = rootBase + "/"
         for rawPath in paths {
             let rawURL = URL(fileURLWithPath: rawPath).standardizedFileURL
             // Nur das Elternverzeichnis kanonisieren (z. B. /var -> /private/var),
@@ -299,7 +306,19 @@ public final class BackupJournal: @unchecked Sendable {
             let fileURL = canonicalParent.appendingPathComponent(rawURL.lastPathComponent)
             let candidateKey = comparablePath(fileURL.path)
             guard candidateKey.hasPrefix(rootPrefix) else { continue }
-            guard deleteRegularBackupFile(fileURL) else { continue }
+            guard deleteRegularBackupFile(fileURL) else {
+                #if os(Windows)
+                let check = WindowsPlatform.inspect(fileURL.path, followSymlinks: false)
+                if let info = check.info, info.is_directory != 0 || info.is_reparse_point != 0 { continue }
+                if check.error == ERROR_FILE_NOT_FOUND || check.error == ERROR_PATH_NOT_FOUND { continue }
+                #else
+                var st = stat()
+                if lstat(fileURL.path, &st) == 0 {
+                    if (st.st_mode & S_IFMT) != S_IFREG { continue }
+                } else if errno == ENOENT { continue }
+                #endif
+                throw TagError.backupFailed(path: fileURL.path, reason: "cannot delete expired backup")
+            }
             // Nur tatsächlich leere Elternordner nicht-rekursiv entfernen.
             var parent = canonicalParent
             while comparablePath(parent.path).hasPrefix(rootPrefix) {
@@ -451,13 +470,11 @@ public final class BackupJournal: @unchecked Sendable {
                 source: temp,
                 destination: url,
                 reportedAt: url,
-                allowMissingDestination: true
+                allowMissingDestination: true,
+                preserveSourceOnPartialFailure: true
             )
         } catch let failure as WindowsPlatform.ReplaceFailure {
-            if !failure.preserveSourceForRecovery {
-                try? fileManager.removeItem(at: temp)
-            }
-            throw TagError.backupFailed(path: url.path, reason: "journal could not be written")
+            throw failure.error
         } catch {
             try? fileManager.removeItem(at: temp)
             throw TagError.backupFailed(path: url.path, reason: "journal could not be written")

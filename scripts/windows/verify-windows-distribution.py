@@ -87,7 +87,7 @@ WINDOWS_SYSTEM_DLLS = {
 
 REQUIRED_LEGAL_COMPONENTS = ("taglib", "curl", "zlib", "utfcpp", "xz", "qpdf", "inter")
 REQUIRED_SWIFT_LEGAL_PACKAGES = ("ZIPFoundation", "swift-argument-parser")
-SAFE_VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?$")
+SAFE_VERSION_RE = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
 
 
 def validate_version_segment(version: str) -> str:
@@ -100,6 +100,7 @@ def validate_version_segment(version: str) -> str:
         or "\\" in version
         or ":" in version
         or not SAFE_VERSION_RE.fullmatch(version)
+        or any(int(part) >= 2**64 for part in version.split("."))
     ):
         raise WindowsComplianceError(f"Ungültige Versionskennung: {version!r}")
     return version
@@ -135,6 +136,21 @@ def is_windows_system_dll(dll_name: str) -> bool:
         or lower.startswith("api-ms-win-")
         or lower.startswith("ext-ms-win-")
     )
+
+
+def verify_host_version(path: Path, version: str) -> None:
+    """Tauri bettet die Updateversion als VS_FIXEDFILEINFO in RT_VERSION ein."""
+    raw = path.read_bytes()
+    sections, dirs = _build_swift._parse_pe32_plus(raw, path.name)
+    info = _build_swift._pe_resource(raw, sections, dirs, 16)  # RT_VERSION
+    key = "VS_VERSION_INFO\0".encode("utf-16le")
+    offset = (6 + len(key) + 3) & ~3
+    if not info or len(info) < offset + 52 or info[6:6 + len(key)] != key:
+        raise WindowsComplianceError("Windows-Host ohne gültige Versionsressource")
+    signature, _, _, _, high, low = struct.unpack_from("<6I", info, offset)
+    actual = f"{high >> 16}.{high & 0xffff}.{low >> 16}"
+    if signature != 0xFEEF04BD or low & 0xffff or actual != version:
+        raise WindowsComplianceError(f"Windows-Hostversion {actual} passt nicht zur Paketversion {version}")
 
 
 def parse_pe_info(path: Path) -> tuple[int, list[str], bytes | None]:
@@ -289,6 +305,8 @@ def verify_staged_layout(stage_root: Path, version: str, *, require_validators: 
         for dll in imports:
             if FORBIDDEN_DECODER_RE.fullmatch(dll):
                 raise WindowsComplianceError(f"Verbotener FFmpeg-Import ({dll}) in {exe.name}")
+
+    verify_host_version(gui_exe, version)
 
     # Verbindliche LGPL-2.1-Invariante: tagx.exe & tagx-engine.exe MÜSSEN tag.dll dynamisch importieren!
     for core_exe in (cli_exe, engine_exe):
@@ -571,6 +589,7 @@ def verify_windows_feed(
     feed_path: Path, installer_path: Path, version: str, *, pubkey: str | None = None
 ) -> dict:
     """Prüft Struktur, URL-Bindung, Größe, SHA-256 UND beide Minisign-Signaturen von `windows-feed.json`."""
+    validate_version_segment(version)
     if not feed_path.is_file():
         raise WindowsComplianceError(f"windows-feed.json fehlt: {feed_path}")
     if not installer_path.is_file():

@@ -1,6 +1,6 @@
 use serde_json::{json, Value};
 use std::{
-    collections::{hash_map::Entry, HashMap},
+    collections::HashMap,
     fs,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
@@ -20,7 +20,7 @@ pub struct Updates {
 #[derive(Default)]
 struct UpdateState {
     busy: bool,
-    pending: HashMap<String, Offer>,
+    pending: HashMap<String, Arc<Offer>>,
 }
 
 pub(super) struct Active(Updates);
@@ -148,7 +148,9 @@ pub async fn check_update(
         .pending
         .retain(|label, _| window.get_webview_window(label).is_some());
     if let Some(update) = found {
-        inner.pending.insert(window.label().into(), update);
+        inner
+            .pending
+            .insert(window.label().into(), Arc::new(update));
     } else {
         inner.pending.remove(window.label());
     }
@@ -188,23 +190,21 @@ pub async fn install_update(
     }
 
     let update = {
-        let mut inner = updates
+        let inner = updates
             .inner
             .lock()
             .map_err(|_| update_state_unavailable())?;
-        let Entry::Occupied(pending) = inner.pending.entry(window.label().to_owned()) else {
+        let Some(pending) = inner.pending.get(window.label()) else {
             return Err(text("Update bitte erneut prüfen", "Check for updates again").into());
         };
-        if pending.get().version != version {
+        if pending.version != version {
             return Err(text(
                 "Die bestätigte Updateversion stimmt nicht mehr mit der geprüften Version überein",
                 "The confirmed version no longer matches the checked version",
             )
             .into());
         }
-        let update = pending.remove();
-        inner.pending.clear();
-        update
+        Arc::clone(pending)
     };
 
     let key = update_key(&window)?;
@@ -250,14 +250,21 @@ pub async fn install_update(
         )
         .into());
     }
-    launch_verified_installer(
-        active,
+    let result = launch_verified_installer(
+        &active,
         desktop.engine.clone(),
         window.label().into(),
         staged_installer,
         version,
     )
-    .await
+    .await?;
+    updates
+        .inner
+        .lock()
+        .map_err(|_| update_state_unavailable())?
+        .pending
+        .clear();
+    Ok(result)
 }
 
 /// Baut das unquotierte NSIS-Zielverzeichnis-Argument (`/D=<root>`).
@@ -277,13 +284,12 @@ pub fn build_nsis_dir_arg(install_root: &Path) -> Result<String, String> {
 }
 
 async fn launch_verified_installer(
-    active: Active,
+    _active: &Active,
     engine: Arc<Engine>,
     session: String,
     installer_path: PathBuf,
     version: String,
 ) -> Result<Value, String> {
-    let _active = active;
     if !engine.set_updating(&session, true).await? {
         return Err(text(
             "Inzwischen liegen ungespeicherte Änderungen oder laufende Dateioperationen vor. Update abgebrochen.",

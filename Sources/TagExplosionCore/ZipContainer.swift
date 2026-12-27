@@ -126,11 +126,7 @@ enum ZipContainer {
         try FileManager.default.copyItem(at: url, to: rebuilt)
         try replaceContents(of: rebuilt, from: content)
         #if os(Windows)
-        do {
-            try WindowsPlatform.replaceFile(source: rebuilt, destination: url, reportedAt: url)
-        } catch let failure as WindowsPlatform.ReplaceFailure {
-            throw failure.error
-        }
+        try WindowsPlatform.replaceFile(source: rebuilt, destination: url, reportedAt: url)
         #else
         // rename ist auf demselben Datenträger atomar; der alte Stand der
         // Kopie ist danach weg, das Original bleibt bis zum Ende von

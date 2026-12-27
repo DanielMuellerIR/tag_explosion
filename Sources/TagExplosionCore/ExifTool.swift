@@ -390,9 +390,7 @@ public enum ExifTool {
             let toolPath = ExternalToolRunner.toolArgument(for: url)
             inputsByToolPath[toolPath, default: []].append(url.path)
             #if os(Windows)
-            let normalized = WindowsPlatform.nativePath(from: toolPath)
-                .replacingOccurrences(of: "\\", with: "/")
-                .lowercased()
+            let normalized = FilePathComparison.canonicalPathKey(toolPath)
             inputsByNormalizedPath[normalized, default: []].append(url.path)
             #endif
         }
@@ -415,9 +413,7 @@ public enum ExifTool {
             // als Schlüssel erhalten, statt das Ergebnis stillschweigend zu
             // verlieren.
             #if os(Windows)
-            let normalizedSource = WindowsPlatform.nativePath(from: source)
-                .replacingOccurrences(of: "\\", with: "/")
-                .lowercased()
+            let normalizedSource = FilePathComparison.canonicalPathKey(source)
             let mapped = inputsByToolPath[source] ?? inputsByNormalizedPath[normalizedSource] ?? [source]
             #else
             let mapped = inputsByToolPath[source] ?? [source]

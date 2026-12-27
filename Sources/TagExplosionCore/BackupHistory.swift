@@ -80,6 +80,7 @@ public enum BackupHistory {
                     ? lhs.element.date > rhs.element.date
                     : lhs.offset > rhs.offset
             }
+            .prefix(max(0, journal.maxEntries))
             .map(\.element)
         return entries.enumerated().map { BackupVersion(number: $0.offset + 1, entry: $0.element) }
     }
@@ -257,7 +258,7 @@ public enum BackupHistory {
     /// fremdem Anlegen. Der alte Stempel-Einstieg bleibt quellkompatibel.
     public static func restore(_ version: BackupVersion,
                                expecting state: FileState,
-                               backup: TrashBackup = .shared) throws {
+                               backup: TrashBackup = .shared, requireBackup: Bool = false) throws {
         let entry = version.entry
         let source = URL(fileURLWithPath: entry.backupPath)
         let destination = URL(fileURLWithPath: entry.originalPath)
@@ -277,7 +278,11 @@ public enum BackupHistory {
             try verifyContents(at: temp, against: entry)
         }
         let beforeReplace: () throws -> Void = {
-            try backup.backUp(destination, reason: BackupReason.restore)
+            if requireBackup {
+                try backup.backUpForRestore(destination)
+            } else {
+                try backup.backUp(destination, reason: BackupReason.restore)
+            }
         }
 
         switch expected {

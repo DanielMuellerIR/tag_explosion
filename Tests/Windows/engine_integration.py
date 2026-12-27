@@ -137,6 +137,16 @@ def main() -> int:
             assert state["total"] == 1, state
             media_path = state["entries"][0]["path"]
 
+            # Die globale Prüfung schließt auch bei einem Teiltreffer alle Dateien ein.
+            second = uni_dir / "Second.mp3"
+            shutil.copyfile(sample_mp3, second)
+            eng.call("open", {"paths": [str(media), str(second)]}, session="check")
+            filtered = eng.call("filter", {"search": "Second"}, session="check")
+            assert len(filtered["entries"]) == 1 and filtered["total"] == 2, filtered
+            checked = eng.call("check", {"allLoaded": True}, session="check")
+            assert checked["checkedFiles"] == 2, checked
+            eng.call("close", {}, session="check")
+
             values = eng.call("entry", {"path": media_path})
             # Enthalte absichtlich Ctrl-Z (0x1A) nicht im JSON, aber Umlaute + Emoji + CJK
             values["properties"] = [

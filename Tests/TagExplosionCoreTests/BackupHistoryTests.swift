@@ -140,7 +140,13 @@ struct BackupHistoryTests {
                                    backup: copy, size: 1, reason: "tags")
             }
             let names = journal.rawEntries().map { URL(fileURLWithPath: $0.originalPath).lastPathComponent }
+            #if os(Windows)
+            #expect(names == ["o1", "o2", "o3", "o4", "o5"])
+            #expect(try journal.prune(olderThan: Date().addingTimeInterval(60), windowsBackupRoot: directory) == 5)
+            #expect(!FileManager.default.fileExists(atPath: copy.path))
+            #else
             #expect(names == ["o3", "o4", "o5"])
+            #endif
         }
     }
 

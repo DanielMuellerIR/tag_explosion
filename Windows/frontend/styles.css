@@ -1468,7 +1468,7 @@ body {
 
 .chapter-edit-row {
   display: grid;
-  grid-template-columns: 84px minmax(0, 1fr) 26px;
+  grid-template-columns: repeat(2, 104px) minmax(0, 1fr) 26px;
   gap: 8px;
   align-items: center;
 }

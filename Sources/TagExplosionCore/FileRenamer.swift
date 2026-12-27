@@ -245,7 +245,7 @@ public enum FileRenamer {
                 for sidecar in companionSidecars(of: source) {
                     let sidecarTarget = item.targetURL.deletingPathExtension()
                         .appendingPathExtension(sidecar.pathExtension).lastPathComponent
-                    if let earlier = sidecarMoves[sidecar.path] {
+                    if let earlier = sidecarMoves[FilePathComparison.canonicalPathKey(sidecar.path)] {
                         // Dieselbe Sidecar nimmt schon ein früherer Eintrag mit.
                         if comparable(earlier) != comparable(sidecarTarget) {
                             item.status = .conflict
@@ -278,7 +278,7 @@ public enum FileRenamer {
                 claimed[directory, default: [:]][comparable(target)] = source.lastPathComponent
                 for move in item.sidecarMoves {
                     claimed[directory, default: [:]][comparable(move.target)] = move.source
-                    sidecarMoves[move.source] = move.target
+                    sidecarMoves[FilePathComparison.canonicalPathKey(move.source)] = move.target
                 }
             }
             items.append(item)
@@ -292,13 +292,11 @@ public enum FileRenamer {
         #if os(Windows)
         let directory = source.deletingLastPathComponent()
         let actualNames = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
-        var byLower: [String: String] = [:]
-        for entry in actualNames {
-            let key = entry.lowercased()
-            if byLower[key] == nil { byLower[key] = entry }
-        }
+        let fold = WindowsPlatform.directoryCaseSensitivity(directory) == false
         return sidecarCandidates(of: source).compactMap { candidate in
-            if let actual = byLower[candidate.lastPathComponent.lowercased()] {
+            let name = candidate.lastPathComponent
+            if actualNames.contains(name) { return candidate }
+            if fold, let actual = actualNames.first(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) {
                 return directory.appendingPathComponent(actual)
             }
             return FileManager.default.fileExists(atPath: candidate.path) ? candidate : nil
@@ -339,12 +337,8 @@ public enum FileRenamer {
     public static func apply(_ plan: Plan, journal: BackupJournal = .standard) throws -> [Outcome] {
         #if os(Windows)
         return try apply(plan, journal: journal) { source, target in
-            let sameDir = source.deletingLastPathComponent().standardizedFileURL.path.lowercased()
-                == target.deletingLastPathComponent().standardizedFileURL.path.lowercased()
-            let caseOnly = sameDir
-                && source.lastPathComponent != target.lastPathComponent
-                && source.lastPathComponent.lowercased() == target.lastPathComponent.lowercased()
-                && !isCaseSensitive(directory: source.deletingLastPathComponent())
+            let caseOnly = source.lastPathComponent != target.lastPathComponent
+                && FilePathComparison.canonicalPathKey(source.path) == FilePathComparison.canonicalPathKey(target.path)
             try WindowsPlatform.renameFile(source: source, destination: target, caseOnlySameFile: caseOnly)
         }
         #else
@@ -459,10 +453,7 @@ public enum FileRenamer {
         let sameCaseInsensitiveEntry: Bool = {
             guard sourceStamp.inode == nil,
                   !isCaseSensitive(directory: source.deletingLastPathComponent()) else { return false }
-            let srcDir = source.deletingLastPathComponent().standardizedFileURL.path.lowercased()
-            let dstDir = target.deletingLastPathComponent().standardizedFileURL.path.lowercased()
-            return srcDir == dstDir
-                && source.lastPathComponent.lowercased() == target.lastPathComponent.lowercased()
+            return FilePathComparison.canonicalPathKey(source.path) == FilePathComparison.canonicalPathKey(target.path)
         }()
         let sameFile = sameIdentity || sameCaseInsensitiveEntry
         #else
