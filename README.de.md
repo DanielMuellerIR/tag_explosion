@@ -18,8 +18,9 @@
   <img alt="Swift 6" src="https://img.shields.io/badge/Swift-6-orange.svg">
 </p>
 
-![Ein Hörbuch bearbeiten: Cover, Tags und Kopier-Menüs an jedem Feld](docs/screenshots/de/audio.png)
-*Der Audio-Editor: Cover, alle Tag-Felder und Kopier-Menüs an den allgemeinen Textfeldern.*
+![MP3 mit Cover, Titeldaten und Kopiermenüs bearbeiten](docs/screenshots/de/audio.png)
+*Der Audio-Editor zeigt die Maße und die Dateigröße des Covers an.
+Mit dem Kopiermenü neben einem Feld übernimmst du den Wert eines anderen Tags.*
 
 Alle drei [Installationspakete](#installation) enthalten `tagx` für Skripte und
 KI-Agenten mit JSON-Ausgabe sowie KoSIT und veraPDF für die lokale Prüfung
@@ -27,7 +28,7 @@ von XRechnung und ZUGFeRD/Factur-X. E-Rechnungen öffnet die App schreibgeschüt
 
 Die Desktop-Apps für [Linux](docs/linux.md) und [Windows](docs/windows.md)
 verwenden Rust und Tauri. Die Dateiverarbeitung in Swift ist auf allen drei
-Plattformen gleich. Die Bildschirmfotos zeigen die macOS-App.
+Plattformen gleich. Die Bildschirmfotos zeigen die macOS-App (0.61.2) mit Beispieldateien.
 
 ## Funktionen
 
@@ -212,8 +213,8 @@ Bezeichnungen für die EN-16931-Felder; die
 BT-/BG-Nummern daneben sind sprachunabhängig.
 
 ![Batch-Bearbeitung eines Albums](docs/screenshots/de/batch.png)
-*Batch-Bearbeitung: eine Änderung wirkt auf alle ausgewählten Dateien; die
-Kopier-Menüs befüllen jede Datei aus einem ihrer eigenen Tags.*
+*Markiere mehrere Titel, um gemeinsame Albumdaten zu ändern. Die Seitenleiste
+zeigt, wie viele ausgewählte Titel ein Filter ausblendet.*
 
 ![Bild-Metadaten-Editor](docs/screenshots/de/image.png)
 *Der Bild-Editor mit MWG-harmonisierten EXIF/IPTC/XMP-Feldern.*
@@ -247,9 +248,11 @@ die anfängliche Kopie Blöcke mit dem Original teilen. Geänderte Blöcke brauc
 weiterhin Platz.
 
 **Windows** speichert Sicherungskopien unter `%LOCALAPPDATA%\TagExplosion\Backups`.
-Beim regulären Beenden löscht die App die Sicherungen ihrer Sitzung. Nach
-einem Absturz bleiben sie erhalten. Die CLI bewahrt ihre Kopien auch nach
-dem Beenden auf. Die [Windows-Anleitung](docs/windows.md#kommandozeile-und-sicherungen)
+Vor dem Wiederherstellen einer älteren Version sichert die Windows-App die
+vorhandene Datei auch dann, wenn die Sicherung beim normalen Speichern aus ist.
+Beim Beenden löscht die App nur unveränderte Kopien, die sie der eigenen
+Sitzung zuordnen kann. Nach einem Absturz bleiben sie erhalten. Die CLI
+bewahrt ihre Kopien auch nach dem Beenden auf. Die [Windows-Anleitung](docs/windows.md#kommandozeile-und-sicherungen)
 zeigt, wie du frühere Fassungen wiederherstellst.
 
 **Unter macOS und Linux liegt die alte Fassung im Papierkorb.** Vor jeder
@@ -341,7 +344,7 @@ mit `TAGX_ONLINE=1` (`tagx lookup --privacy` zeigt den Hinweis).
 | E-Rechnungen (nur Anzeige) | xml · pdf (eingebettete Rechnung) | ZUGFeRD/Factur-X, XRechnung, Peppol BIS, EN 16931 — CII und UBL, Felder mit BT-/BG-Bezeichnungen; Order-X und Peppol-Bestellungen mit Order-X-Bezeichnungen; Hinweise der Grundvalidierung |
 
 ![Startbildschirm mit der Format-Übersicht](docs/screenshots/de/empty.png)
-*Der Startbildschirm listet alle unterstützten Datei- und Tag-Formate.*
+*Der Startbildschirm gruppiert die Formate nach Dateityp, von Audio bis E-Rechnungen.*
 
 ## Finder-Integration
 
@@ -494,7 +497,7 @@ signierte AppImage nach `~/.local/opt/tag-explosion/` und richtet
 `~/.local/bin/tagx` ein; alternativ startet `./TagExplosion.AppImage --tagx …`
 die CLI direkt.
 
-**Windows 11 x64** – Lade den [Installer für Windows](https://github.com/DanielMuellerIR/tag_explosion/releases/tag/v0.61.3)
+**Windows 11 x64** – Lade den [Installer für Windows](https://github.com/DanielMuellerIR/tag_explosion/releases/tag/v0.61.4)
 herunter. **Der Installer hat keine Authenticode-Signatur.** Windows kann einen unbekannten
 Herausgeber melden. Die Installation gilt für dein Benutzerkonto. Du kannst
 `tagx` zum PATH hinzufügen und das Explorer-Kontextmenü aktivieren.

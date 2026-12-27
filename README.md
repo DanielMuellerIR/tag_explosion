@@ -18,8 +18,9 @@
   <img alt="Swift 6" src="https://img.shields.io/badge/Swift-6-orange.svg">
 </p>
 
-![Editing an audiobook: cover art, tags, and per-field copy menus](docs/screenshots/en/audio.png)
-*The audio editor: cover art, all tag fields, and copy menus on the general text fields.*
+![Editing an MP3 with cover art, track information and per-field copy menus](docs/screenshots/en/audio.png)
+*The audio editor shows the cover dimensions and file size above the tags.
+Use the copy menu beside a field to fill it from another tag.*
 
 All three [installation packages](#installation) include `tagx` with JSON output
 for scripts and AI agents, plus KoSIT and veraPDF for offline validation of
@@ -27,7 +28,7 @@ XRechnung and ZUGFeRD/Factur-X. The app opens e-invoices in read-only mode.
 
 The [Linux](docs/linux.md) and [Windows](docs/windows.md) desktop apps use
 Rust and Tauri. All three platforms share the same Swift code for file
-processing. Screenshots show the macOS app.
+processing. Screenshots show the macOS app (0.61.2) with sample files.
 
 ## Features
 
@@ -207,8 +208,8 @@ the project and based on the EN 16931 business terms — the BT/BG
 numbers next to them are language-independent.
 
 ![Batch editing an album](docs/screenshots/en/batch.png)
-*Batch editing: one change applies to all selected files; the copy menus fill
-each file from one of its own tags.*
+*Select several tracks to edit their shared album information. The sidebar
+shows how many selected tracks a filter hides.*
 
 ![Image metadata editor](docs/screenshots/en/image.png)
 *The image editor with MWG-harmonized EXIF/IPTC/XMP fields.*
@@ -240,8 +241,10 @@ place. Recovery after power loss or a system crash depends on the file system
 and storage hardware. On APFS the initial copy can share disk blocks with the
 original. Changed blocks still require space.
 
-**Windows** stores backups in `%LOCALAPPDATA%\TagExplosion\Backups`. The app
-clears its session backups on normal exit and keeps them after a crash.
+**Windows** stores backups in `%LOCALAPPDATA%\TagExplosion\Backups`. Before
+restoring an earlier version, the Windows app backs up the current file even
+if backups for ordinary saves are off. When you quit, the app removes only
+unchanged copies it can identify as its own. Backups survive a crash.
 The CLI keeps its backups after it exits. See the [Windows guide](docs/windows.md#kommandozeile-und-sicherungen)
 for restore commands.
 
@@ -329,7 +332,7 @@ the notice).
 | E-invoices (read only) | xml · pdf (embedded invoice) | ZUGFeRD/Factur-X, XRechnung, Peppol BIS, EN 16931 — CII and UBL, fields labeled with BT/BG terms; Order-X and Peppol orders with Order-X labels; basic validation warnings |
 
 ![Start screen with the format overview](docs/screenshots/en/empty.png)
-*The start screen lists every supported file and tag format.*
+*The start screen groups file formats by type, from audio files to electronic invoices.*
 
 ## Finder integration
 
@@ -473,7 +476,7 @@ reinstall, or remove the link under **Settings → Command line (tagx)**, or run
 signed AppImage into `~/.local/opt/tag-explosion/` and links `~/.local/bin/tagx`
 to it; you can also invoke `./TagExplosion.AppImage --tagx …` directly.
 
-**Windows 11 x64** — Download the [Windows installer](https://github.com/DanielMuellerIR/tag_explosion/releases/tag/v0.61.3).
+**Windows 11 x64** — Download the [Windows installer](https://github.com/DanielMuellerIR/tag_explosion/releases/tag/v0.61.4).
 **The installer has no Authenticode signature.** Windows may report an unknown publisher.
 Setup installs the app for your account and lets you add `tagx` to PATH
 and enable the File Explorer context menu. To update from 0.61.2 or later, open

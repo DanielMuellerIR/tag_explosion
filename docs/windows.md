@@ -1,6 +1,6 @@
 # Tag Explosion unter Windows
 
-[Tag Explosion 0.61.3 für Windows 11 x64](https://github.com/DanielMuellerIR/tag_explosion/releases/tag/v0.61.3)
+[Tag Explosion 0.61.4 für Windows 11 x64](https://github.com/DanielMuellerIR/tag_explosion/releases/tag/v0.61.4)
 enthält die Desktop-App und das Kommandozeilenprogramm `tagx`. Auf Windows 11
 ARM64 läuft die x64-Anwendung über Prism. Die Oberfläche benötigt die
 WebView2-Runtime.
@@ -8,12 +8,12 @@ WebView2-Runtime.
 ## Installation und erster Start
 
 **Der Installer hat keine Authenticode-Signatur.** Windows kann einen unbekannten Herausgeber
-melden. Lade `TagExplosion-0.61.3-windows-x64-setup.exe` von der oben
+melden. Lade `TagExplosion-0.61.4-windows-x64-setup.exe` von der oben
 verlinkten Release-Seite herunter. Mit PowerShell kannst du im Downloadordner
 die SHA-256-Prüfsumme berechnen.
 
 ```powershell
-Get-FileHash .\TagExplosion-0.61.3-windows-x64-setup.exe -Algorithm SHA256
+Get-FileHash .\TagExplosion-0.61.4-windows-x64-setup.exe -Algorithm SHA256
 ```
 
 Vergleiche das Ergebnis mit dem Eintrag für die EXE in `SHA256SUMS` auf der
@@ -73,9 +73,11 @@ tagx validate-xrechnung --json '.\Rechnung.xml'
 
 Entferne `--dry-run` erst, wenn die Vorschau stimmt. Bei aktivierter
 Sicherung liegen die Kopien unter `%LOCALAPPDATA%\TagExplosion\Backups`.
-Die Desktop-App räumt ihre Sitzung beim regulären Beenden auf. Nach einem
-Absturz bleiben Sicherungen erhalten. Die CLI behält sie auch nach
-Prozessende. Eine Wiederherstellung zeigt zunächst eine Vorschau.
+Vor einer Wiederherstellung sichert die Desktop-App die vorhandene Datei
+auch bei ausgeschalteter Sicherung. Beim Beenden entfernt sie nur
+unveränderte Kopien, die sie der eigenen Sitzung zuordnen kann. Nach einem
+Absturz bleiben die Sicherungen erhalten. Die CLI behält ihre Kopien auch
+nach Prozessende. Ohne `--apply` zeigt `tagx history restore` eine Vorschau.
 
 ```powershell
 tagx history list '.\Musik\Hörprobe.mp3'
@@ -103,8 +105,8 @@ bei fehlenden Programmdateien oder einem erkannten Windows-Ladefehler
 automatisch auf die vorige Version zurückschalten. Gewöhnliche CLI-Fehler
 lösen keinen Versionswechsel aus.
 
-Ab dem Quellstand 0.61.4 bricht das Setup ab, wenn der Versionsordner
-bereits existiert. Eine laufende App oder CLI blockiert die Deinstallation.
+Seit 0.61.4 bricht das Setup ab, wenn der Versionsordner bereits
+existiert. Eine laufende App oder CLI blockiert die Deinstallation.
 Nach einem fehlgeschlagenen Download kannst du die Installation über
 denselben Dialog erneut versuchen.
 
