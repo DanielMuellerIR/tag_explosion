@@ -769,29 +769,62 @@ int32_t tx_win_rename_file(
     return -1;
 }
 
+int tx_win_sqlite_bind_text(sqlite3_stmt *statement, int index, const char *text, int length) {
+    return sqlite3_bind_text(statement, index, text, length, SQLITE_TRANSIENT);
+}
+
+int32_t tx_win_actual_file_name(const char *path, char *out_name, size_t out_name_size) {
+    wchar_t *wide = tx_utf8_to_win_path(path, NULL);
+    if (!wide) return -1;
+    WIN32_FIND_DATAW entry;
+    HANDLE search = FindFirstFileW(wide, &entry);
+    free(wide);
+    if (search == INVALID_HANDLE_VALUE) return -1;
+    FindClose(search);
+    if (entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) return -1;
+    return WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, entry.cFileName, -1,
+        out_name, (int)out_name_size, NULL, NULL) > 0 ? 0 : -1;
+}
+
 int32_t tx_win_delete_regular_file(
     const char *path,
+    const tx_win_file_info *expected,
     uint32_t *win32_err
 ) {
     if (win32_err) *win32_err = 0;
-    tx_win_file_info info;
-    if (tx_win_inspect_file(path, 0, &info, win32_err) != 0) {
-        return -1;
-    }
-    if (info.is_directory || info.is_reparse_point || !info.is_disk_file) {
-        if (win32_err) *win32_err = ERROR_ACCESS_DENIED;
-        return -1;
-    }
     wchar_t *wide = tx_utf8_to_win_path(path, win32_err);
     if (!wide) return -1;
-    BOOL ok = DeleteFileW(wide);
-    DWORD err = ok ? 0 : GetLastError();
+    HANDLE file = CreateFileW(wide, DELETE | FILE_READ_ATTRIBUTES, FILE_SHARE_READ, NULL,
+        OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    DWORD error = file == INVALID_HANDLE_VALUE ? GetLastError() : 0;
     free(wide);
-    if (!ok) {
-        if (win32_err) *win32_err = err;
-        return -1;
+    if (file != INVALID_HANDLE_VALUE) {
+        BY_HANDLE_FILE_INFORMATION info;
+        if (!GetFileInformationByHandle(file, &info)) {
+            error = GetLastError();
+        } else if (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)
+                   || GetFileType(file) != FILE_TYPE_DISK) {
+            error = ERROR_ACCESS_DENIED;
+        } else {
+            uint64_t index = ((uint64_t)info.nFileIndexHigh << 32) | info.nFileIndexLow;
+            uint64_t bytes = ((uint64_t)info.nFileSizeHigh << 32) | info.nFileSizeLow;
+            uint64_t modified = ((uint64_t)info.ftLastWriteTime.dwHighDateTime << 32)
+                | info.ftLastWriteTime.dwLowDateTime;
+            if (expected && (!expected->has_stable_file_id || !index ||
+                info.dwVolumeSerialNumber != expected->volume_serial || index != expected->file_index ||
+                bytes != expected->file_size || modified != expected->mtime_100ns)) {
+                error = ERROR_FILE_INVALID;
+            } else {
+                FILE_DISPOSITION_INFO disposition = { TRUE };
+                if (!SetFileInformationByHandle(file, FileDispositionInfo, &disposition, sizeof(disposition))) {
+                    error = GetLastError();
+                }
+            }
+        }
+        CloseHandle(file);
     }
-    return 0;
+    if (win32_err) *win32_err = error;
+    return error == 0 ? 0 : -1;
 }
 
 int32_t tx_win_remove_empty_dir(

@@ -210,6 +210,7 @@ public struct TagData: Sendable, Codable, Equatable {
     /// Ob das Format Kapitel lesen und schreiben kann (MP3, MP4, Matroska).
     /// Nur dann zeigt der Editor den Kapitel-Abschnitt.
     public var supportsChapters: Bool
+    public var supportsChapterEndTimes: Bool
     /// Tag-Schichten (ID3v1/ID3v2/APE …), auch fehlende mit `present == false`;
     /// leer bei Formaten ohne Schichtenmodell. Nur dann zeigt der Editor den
     /// Abschnitt „Tag-Schichten".
@@ -229,7 +230,7 @@ public struct TagData: Sendable, Codable, Equatable {
 
     public init(properties: [TagProperty], artworks: [Artwork], audio: AudioInfo?,
                 isReadOnly: Bool = false, chapters: [Chapter] = [], supportsChapters: Bool = false,
-                layers: [TagLayer] = [],
+                supportsChapterEndTimes: Bool? = nil, layers: [TagLayer] = [],
                 lyricsLanguage: String = "", syncedLyrics: [SyncedLyricLine] = [],
                 supportsSyncedLyrics: Bool = false, syncedLyricsLanguage: String = "") {
         self.properties = properties
@@ -238,6 +239,7 @@ public struct TagData: Sendable, Codable, Equatable {
         self.isReadOnly = isReadOnly
         self.chapters = chapters
         self.supportsChapters = supportsChapters
+        self.supportsChapterEndTimes = supportsChapterEndTimes ?? supportsChapters
         self.layers = layers
         self.lyricsLanguage = lyricsLanguage
         self.syncedLyrics = syncedLyrics
@@ -246,7 +248,7 @@ public struct TagData: Sendable, Codable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case properties, artworks, audio, isReadOnly, chapters, supportsChapters, layers
+        case properties, artworks, audio, isReadOnly, chapters, supportsChapters, supportsChapterEndTimes, layers
         case lyricsLanguage, syncedLyrics, supportsSyncedLyrics, syncedLyricsLanguage
     }
 
@@ -258,6 +260,7 @@ public struct TagData: Sendable, Codable, Equatable {
         isReadOnly = try c.decode(Bool.self, forKey: .isReadOnly)
         chapters = try c.decode([Chapter].self, forKey: .chapters)
         supportsChapters = try c.decode(Bool.self, forKey: .supportsChapters)
+        supportsChapterEndTimes = try c.decodeIfPresent(Bool.self, forKey: .supportsChapterEndTimes) ?? supportsChapters
         layers = try c.decode([TagLayer].self, forKey: .layers)
         lyricsLanguage = try c.decode(String.self, forKey: .lyricsLanguage)
         syncedLyrics = try c.decode([SyncedLyricLine].self, forKey: .syncedLyrics)

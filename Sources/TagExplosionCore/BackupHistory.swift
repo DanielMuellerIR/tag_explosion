@@ -73,13 +73,13 @@ public enum BackupHistory {
         }
         // Jüngste zuerst; bei gleicher Zeit entscheidet die Journal-Reihenfolge
         // (später angehängt = neuer).
-        let entries = journal.liveEntries().enumerated()
-            .filter { paths.contains(BackupJournal.comparablePath($0.element.originalPath)) }
+        let entries = journal.entries(for: paths).enumerated()
             .sorted { lhs, rhs in
                 lhs.element.date != rhs.element.date
                     ? lhs.element.date > rhs.element.date
                     : lhs.offset > rhs.offset
             }
+            .lazy.filter { $0.element.backupExists }
             .prefix(max(0, journal.maxEntries))
             .map(\.element)
         return entries.enumerated().map { BackupVersion(number: $0.offset + 1, entry: $0.element) }

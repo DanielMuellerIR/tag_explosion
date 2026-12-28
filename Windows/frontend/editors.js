@@ -206,19 +206,36 @@ export function renderAudioExtendedSections(col, entry, ctx) {
   // 1d. Kapitel (editierbar + Import/Export; Swift Chapter nutzt JSON-Keys `start` & `end` in ms)
   if (entry.supportsChapters) {
     const chapters = entry.chapters || [];
+    const explicitEnds = entry.supportsChapterEndTimes !== false;
+    const endFields = new Map();
+    const startOf = (chapter) => chapter.start ?? chapter.startMilliseconds ?? 0;
+    const derivedEnd = (chapter, list) => {
+      const next = list[list.indexOf(chapter) + 1];
+      return Math.max(startOf(chapter), next ? startOf(next) : (entry.audio?.lengthMilliseconds ?? 0));
+    };
+    const refreshDerivedEnds = (edited) => {
+      if (explicitEnds) return;
+      for (const chapter of edited.chapters) {
+        chapter.end = derivedEnd(chapter, edited.chapters);
+        const field = endFields.get(chapter);
+        if (field) field.value = formatChapterTimeMs(chapter.end);
+      }
+    };
     const rows =
       chapters.length === 0
         ? [el("div", { class: "muted-note" }, t("Keine Kapitel vorhanden"))]
         : chapters.map((ch) => {
-            const timeInput = (key, value, label) => {
+            const timeInput = (key, value, label, derived = false) => {
               const input = el("input", {
                 type: "text",
                 class: "text-input is-mono chapter-time-input",
                 value: formatChapterTimeMs(value),
                 disabled: entry.readOnly,
+                readonly: derived,
                 "aria-label": label,
                 title: label,
                 oninput: () => {
+                  if (derived) return;
                   const ms = parseDurationToMs(input.value);
                   if (ms == null) {
                     input.setAttribute("data-invalid-time", "true");
@@ -229,14 +246,19 @@ export function renderAudioExtendedSections(col, entry, ctx) {
                   input.removeAttribute("aria-invalid");
                   queueAudioEdit((e) => {
                     const idx = e.chapters.indexOf(ch);
-                    if (idx >= 0) e.chapters[idx][key] = ms;
+                    if (idx >= 0) {
+                      e.chapters[idx][key] = ms;
+                      refreshDerivedEnds(e);
+                    }
                   });
                 },
               });
               return input;
             };
-            const startIn = timeInput("start", ch.start ?? ch.startMilliseconds ?? 0, t("Kapitelbeginn"));
-            const endIn = timeInput("end", ch.end ?? ch.endMilliseconds ?? 0, t("Kapitelende"));
+            const startIn = timeInput("start", startOf(ch), t("Kapitelbeginn"));
+            const endIn = timeInput("end", explicitEnds ? (ch.end ?? ch.endMilliseconds ?? 0) : derivedEnd(ch, chapters),
+              t("Kapitelende"), !explicitEnds);
+            endFields.set(ch, endIn);
             const titleIn = el("input", {
               type: "text",
               class: "text-input",
@@ -261,14 +283,20 @@ export function renderAudioExtendedSections(col, entry, ctx) {
                   queueAudioEdit(
                     (e) => {
                       const idx = e.chapters.indexOf(ch);
-                      if (idx >= 0) e.chapters.splice(idx, 1);
+                      if (idx >= 0) {
+                        e.chapters.splice(idx, 1);
+                        endFields.delete(ch);
+                        row.remove();
+                        refreshDerivedEnds(e);
+                      }
                     },
                     { rerender: true }
                   ),
               },
               createIcon("minusCircle", { size: 15 })
             );
-            return el("div", { class: "chapter-edit-row" }, startIn, endIn, titleIn, delBtn);
+            const row = el("div", { class: "chapter-edit-row" }, startIn, endIn, titleIn, delBtn);
+            return row;
           });
 
     const footerBtns = [];
@@ -290,6 +318,7 @@ export function renderAudioExtendedSections(col, entry, ctx) {
                     end: nextStart + 60000,
                     title: `${t("Kapitel")} ${e.chapters.length + 1}`,
                   });
+                  refreshDerivedEnds(e);
                 },
                 { rerender: true }
               ),

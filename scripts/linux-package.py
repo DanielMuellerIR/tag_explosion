@@ -63,6 +63,10 @@ library_directory.mkdir(parents=True, exist_ok=True)
 system_libraries = re.compile(r'^(ld-linux|lib(?:c|m|pthread|dl|rt|resolv|util)\.so)')
 engine = appdir / 'usr/bin/tagx-engine'
 cli = appdir / 'usr/bin/tagx'
+# Nur die zwei ausgelieferten Swift-Programme verkleinern. Die Buildprodukte
+# bleiben für die Diagnose erhalten. RUNPATH erst danach mit patchelf setzen.
+for executable in (engine, cli):
+    subprocess.run(['strip', '--strip-unneeded', str(executable)], check=True)
 queue = [engine, cli]
 inspected = set()
 origins = {}
@@ -142,6 +146,7 @@ launcher.write_text(
 launcher.chmod(0o755)
 subprocess.run(['python3', str(root / 'scripts/linux-notices.py'), str(appdir)], check=True)
 
+shutil.copy2(root / 'Linux/frontend/fonts/OFL.txt', resources / 'legal/Inter-OFL.txt')
 for name in ['LICENSE', 'THIRD-PARTY-NOTICES.md', 'VERSION']:
     shutil.copy2(root / name, resources / name)
 shutil.copy2(root / 'docs/linux.md', resources / 'Linux.md')

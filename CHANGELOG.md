@@ -11,6 +11,32 @@ jeder Entscheidung steht im jeweiligen Commit.
 Die Versionsabschnitte dokumentieren Quellstände. Veröffentlichte Builds und
 ihre Plattformen stehen unter [Releases](https://github.com/DanielMuellerIR/tag_explosion/releases).
 
+## 0.61.8 — 2026-12-28
+
+- Windows prüft vollständige Pakete vor der Aktivierung und kann eine unterbrochene Installation fortsetzen. Die Deinstallation reserviert auch Starter und Laufzeitdateien. Ein späterer Start holt die Altversionsbereinigung nach.
+- Die Windows-Kapitelansicht zeigt abgeleitete Endzeiten schreibgeschützt an. Beim Entfernen eines Kapitels verschwindet auch sein Eingabefehler.
+- Pflichtsicherungen erzeugen eine neue Kopie. Die Windows-Historie verwendet einen nach Originalpfad indexierten Speicher, und die Sitzungsbereinigung prüft die Identität am Löschhandle.
+- Windows löst Begleitdateien nach den Regeln des Dateisystems auf. Die EPUB-Vorschau behält CDATA-Text auch nach kombinierenden Zeichen wörtlich bei.
+
+## 0.61.7 — 2026-12-27
+
+- Die Windows-Deinstallation prüft vor dem Löschen, ob sich die Paketdateien
+  entfernen lassen. Ist eine Datei gesperrt, bricht sie ab und behält die
+  installierten Versionen.
+
+## 0.61.6 — 2026-12-27
+
+- Nach einem erfolgreichen Windows-Update behält der Starter die aktive
+  Version und das unmittelbare Rückfallziel. Ältere Pakete entfernt er nur
+  bei exklusivem Zugriff und vollständiger Übereinstimmung mit dem
+  Dateiinventar des jeweiligen Pakets.
+
+## 0.61.5 — 2026-12-27
+
+- Linux verwendet jetzt wie Windows die mitgelieferte Schrift Inter.
+- Das Linux-Paket entfernt beim Verpacken von `tagx` und `tagx-engine`
+  die Debugsymbole. Die lokalen Build-Dateien behalten sie.
+
 ## 0.61.4 — 2026-12-27
 
 - Unter Windows beachten Sicherungen, Begleitdateien, Umbenennungen und

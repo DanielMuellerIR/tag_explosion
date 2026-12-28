@@ -33,6 +33,7 @@ let win32Targets: [Target] = [
         .linkedLibrary("Ole32"),
         .linkedLibrary("Windowscodecs"),
         .linkedLibrary("Winhttp"),
+        .linkedLibrary("winsqlite3"),
     ]),
 ]
 #else

@@ -181,6 +181,7 @@ def create_valid_stage(root: Path, version: str = "0.61.2") -> Path:
         comp_dir = legal_dir / comp
         comp_dir.mkdir(parents=True, exist_ok=True)
         (comp_dir / "LICENSE.txt").write_text(f"Original notice for {comp}\n", encoding="utf-8")
+    (legal_dir / "inter/OFL.txt").write_bytes((ROOT / "Windows/frontend/fonts/OFL.txt").read_bytes())
     for pkg in verify_mod.REQUIRED_SWIFT_LEGAL_PACKAGES:
         pkg_dir = legal_dir / "swift" / pkg
         pkg_dir.mkdir(parents=True, exist_ok=True)
@@ -188,10 +189,43 @@ def create_valid_stage(root: Path, version: str = "0.61.2") -> Path:
     rust_dir = legal_dir / "rust" / "tauri-2.0.0"
     rust_dir.mkdir(parents=True, exist_ok=True)
     (rust_dir / "LICENSE-MIT").write_text("MIT\n", encoding="utf-8")
+    (ver_dir / ".tagx-version-marker").write_bytes(f"{version}\n".encode())
+    package_mod.write_package_inventory(ver_dir)
     return root
 
 
 class WindowsPackagingComplianceTests(unittest.TestCase):
+    def test_inventory_covers_exact_version_tree_and_is_created_only_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stage = create_valid_stage(Path(tmp))
+            folder = stage / "versions" / "0.61.2"
+            expected = {
+                path.relative_to(folder).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+                for path in folder.rglob("*") if path.is_file() and path.name != ".tagx-files.json"
+            }
+            inventory = json.loads((folder / ".tagx-files.json").read_text(encoding="utf-8"))
+            self.assertEqual(inventory, expected)
+            with self.assertRaises(FileExistsError):
+                package_mod.write_package_inventory(folder)
+            verify_mod.verify_staged_layout(stage, "0.61.2", require_validators=False)
+
+    def test_rejects_missing_stale_and_incomplete_inventories(self):
+        for fault in ("missing", "stale", "extra"):
+            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as tmp:
+                stage = create_valid_stage(Path(tmp))
+                folder = stage / "versions/0.61.2"
+                receipt = folder / ".tagx-files.json"
+                if fault == "missing":
+                    receipt.unlink()
+                elif fault == "stale":
+                    inventory = json.loads(receipt.read_text(encoding="utf-8"))
+                    inventory["TagExplosion.exe"] = "0" * 64
+                    receipt.write_text(json.dumps(inventory), encoding="utf-8")
+                else:
+                    (folder / "extra.ini").write_bytes(b"unexpected")
+                with self.assertRaisesRegex(verify_mod.WindowsComplianceError, "Paketinventar"):
+                    verify_mod.verify_staged_layout(stage, "0.61.2", require_validators=False)
+
     def test_valid_stage_passes_all_pe_manifest_runtime_legal_and_taglib_checks(self):
         with tempfile.TemporaryDirectory() as tmp:
             stage = create_valid_stage(Path(tmp))
@@ -233,6 +267,13 @@ class WindowsPackagingComplianceTests(unittest.TestCase):
             with self.assertRaises(verify_mod.WindowsComplianceError) as ctx:
                 verify_mod.verify_staged_layout(stage, "0.61.2", require_validators=False)
             self.assertIn("tag.dll", str(ctx.exception))
+
+    def test_rejects_modified_inter_license(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stage = create_valid_stage(Path(tmp))
+            (stage / "versions/0.61.2/legal/inter/OFL.txt").write_text("abweichender Text")
+            with self.assertRaisesRegex(verify_mod.WindowsComplianceError, "Inter-Lizenztext"):
+                verify_mod.verify_staged_layout(stage, "0.61.2", require_validators=False)
 
     def test_rejects_missing_non_system_runtime_dll_including_msvc_and_launcher(self):
         with tempfile.TemporaryDirectory() as tmp:

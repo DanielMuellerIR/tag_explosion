@@ -310,7 +310,8 @@ Scripts and external resources stay disabled.
 With the helper off, Space invokes Quick Look. The extension offers the same view using
 local readers for MP3, M4A/M4B, AIFF, WAV, FLAC, Ogg/Opus, WMA, True Audio,
 WavPack, MP4/M4V, Matroska, and EPUB. macOS chooses the preview based on the
-file type. For common audio formats, Finder may open the built-in player.
+file type. On macOS 26.7.3, the built-in player takes precedence for MP3,
+M4A/M4B, FLAC, Ogg/Opus, WAV, and AIFF.
 The extension runs no external tools. The originating app provides the
 Quick Look preview for `.wwwoerter`.
 

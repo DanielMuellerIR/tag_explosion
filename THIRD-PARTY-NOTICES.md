@@ -27,7 +27,7 @@ die installierte TagLib.
 | [KoSIT Validator](https://github.com/itplr-kosit/validator) | Eigenständiges Java-Programm im App-Bundle zur lokalen XRechnungsprüfung | Apache-2.0; zusätzliche Bibliothekslizenzen laut Inventar |
 | [veraPDF](https://verapdf.org) | Eigenständiger PDF/A-Validator; unveränderte CLI 1.30.3, eigenes Komponenten-/Quelleninventar | Gewählte MPL-2.0-Fassung; transitive Apache-/BSD-/CDDL-Lizenzen und Originalhinweise erhalten |
 | [Eclipse Temurin / OpenJDK](https://adoptium.net) | Private Java-Laufzeit für KoSIT und veraPDF; keine Systeminstallation | GPLv2 mit Classpath Exception und Original-Modulhinweisen |
-| [Inter](https://rsms.me/inter/) | Gebündelte UI-Schriftart (`InterVariable.woff2` / `InterVariable-Italic.woff2`) der Windows-Desktop-Oberfläche (`Windows/frontend/fonts/`); Original-Lizenztext in `Windows/frontend/fonts/OFL.txt` | SIL Open Font License 1.1 (OFL-1.1) |
+| [Inter](https://rsms.me/inter/) | Gebündelte UI-Schriftart (`InterVariable.woff2` / `InterVariable-Italic.woff2`) unter Windows und Linux. Original-Lizenztext jeweils in `Windows/frontend/fonts/OFL.txt` und `Linux/frontend/fonts/OFL.txt` | SIL Open Font License 1.1 (OFL-1.1) |
 | XRechnung-/EN-16931-Regeln | Versionsgebundene XSD-/Schematron-Dateien im Prüfpaket | Apache-2.0, EUPL-1.2 und erhaltene Schema-/Template-Hinweise |
 
 Der eigene C++-Shim in `Sources/CTagShim/` ist Teil dieses Projekts und steht
@@ -134,6 +134,9 @@ ImageMagick bleibt ein getrenntes
 Systemprogramm unter seiner [ImageMagick-Lizenz](https://imagemagick.org/license/).
 Sparkle wird ausschließlich mit der Mac-App verteilt.
 
+Die Oberfläche lädt Inter 4.1 lokal. Der unveränderte
+[SIL-Open-Font-Lizenztext](Linux/frontend/fonts/OFL.txt) liegt im AppImage
+unter `usr/share/tag-explosion/legal/Inter-OFL.txt`.
 [linux-package.py](scripts/linux-package.py) übernimmt die eingebettete
 AppImage-Runtime aus dem festgelegten `appimagetool` 1.9.1. Die Runtime
 stammt aus [AppImage/type2-runtime](https://github.com/AppImage/type2-runtime/tree/caf24f9)

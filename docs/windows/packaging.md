@@ -87,6 +87,14 @@ Kein Administratorrecht für Installation oder Updates erforderlich.
     `0xC000007B`, `0xC000012F`, `0xC0000139`, `0xC0000142`) einmalig und
     atomar auf `previous` zurück (gewöhnliche CLI-Exit-Codes lösen keinen
     Rollback aus).
+  - Ab 0.61.6 erzeugt der Paketbau in jedem Versionsordner ein SHA-256-Inventar
+    (`.tagx-files.json`). Nach einer erfolgreichen Aktivierung bleiben die aktive
+    Version und das unmittelbare Rückfallziel erhalten. Der Starter prüft ältere
+    Pakete nur bei exklusivem Zugriff auf die Installation. Er entfernt sie
+    ausschließlich bei vollständiger Übereinstimmung mit dem Inventar.
+    Altinstallationen ohne Inventar, zusätzliche oder geänderte Dateien, belegte
+    Pakete, Verknüpfungen und zusätzliche NTFS-Datenströme bleiben erhalten.
+    Die nächste Installation versucht die Bereinigung erneut.
 
 ## 4. Lizenz- und Validator-Compliance (Bausperre)
 

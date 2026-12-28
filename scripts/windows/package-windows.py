@@ -58,6 +58,16 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def write_package_inventory(folder: Path) -> None:
+    """Nur hier erfasste Programmdateien kommen nach einem späteren Update zur Bereinigung infrage."""
+    contents = {
+        item.relative_to(folder).as_posix(): sha256_file(item)
+        for item in folder.rglob("*") if item.is_file()
+    }
+    with (folder / ".tagx-files.json").open("x", encoding="utf-8", newline="\n") as output:
+        json.dump(contents, output, sort_keys=True)
+
+
 def zip_directory(source_dir: Path, root_name: str, destination: Path) -> Path:
     destination.parent.mkdir(parents=True, exist_ok=True)
     tmp = destination.with_suffix(destination.suffix + ".tmp")
@@ -433,6 +443,8 @@ def stage_layout(
         shutil.copytree(xrechnung_bundle, ver_dir / "validators" / "xrechnung")
     if pdf_bundle and pdf_bundle.is_dir():
         shutil.copytree(pdf_bundle, ver_dir / "validators" / "pdf")
+
+    write_package_inventory(ver_dir)
 
     # Initiale current.json für Direktstarts/Tests des gestagten Layouts
     pointer = {

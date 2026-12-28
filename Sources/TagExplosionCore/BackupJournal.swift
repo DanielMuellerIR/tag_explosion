@@ -85,10 +85,9 @@ public enum BackupReason {
     public static let restore = "restore"
 }
 
-/// Das Journal als JSON-Datei. Mehrere Prozesse (App und CLI) schreiben
-/// gleichzeitig hinein; deshalb läuft jedes Lesen-Anfügen-Schreiben unter
-/// einer Dateisperre (`flock`) und der Austausch der Datei ist atomar
-/// (Temp-Datei + rename).
+/// Das Journal wird von App und CLI unter einer Dateisperre gemeinsam
+/// verwendet. Windows nutzt einen nach Originalpfad indexierten Speicher,
+/// auf den anderen Plattformen wird die begrenzte JSON-Datei atomar ersetzt.
 public final class BackupJournal: @unchecked Sendable {
 
     /// Das Journal am Standardort — App und CLI teilen es sich.
@@ -105,7 +104,7 @@ public final class BackupJournal: @unchecked Sendable {
     /// Dateiformat-Version des Journals.
     static let formatVersion = 1
 
-    /// Speicherort der Journaldatei.
+    /// Speicherort der JSON-Datei. Windows übernimmt Altbestände von diesem Pfad.
     public let url: URL
     /// Obergrenze dieses Journals (Tests setzen sie klein).
     public let maxEntries: Int
@@ -161,25 +160,45 @@ public final class BackupJournal: @unchecked Sendable {
 
     /// Alle Einträge ohne Existenzprüfung (für Tests und `prune`).
     public func rawEntries() -> [BackupJournalEntry] {
-        lock.withLock { (try? withFileLock { try readUnlocked() }) ?? [] }
+        lock.withLock {
+            (try? withFileLock {
+                #if os(Windows)
+                try indexedJournal().entries(decode: Self.decodeEntry)
+                #else
+                try readUnlocked()
+                #endif
+            }) ?? []
+        }
+    }
+
+    func entries(for paths: Set<String>) -> [BackupJournalEntry] {
+        #if os(Windows)
+        return lock.withLock {
+            (try? withFileLock { try indexedJournal().entries(for: paths, decode: Self.decodeEntry) }) ?? []
+        }
+        #else
+        return rawEntries().filter { paths.contains(Self.comparablePath($0.originalPath)) }
+        #endif
     }
 
     // MARK: - Schreiben
 
     /// Windows braucht auch ältere Verweise zur Bereinigung des eigenen Speichers.
     public func append(_ entry: BackupJournalEntry) throws {
+        #if os(Windows)
+        try appendWindows(entry, onNotRecorded: {})
+        #else
         try lock.withLock {
             try withFileLock {
                 var entries = try readUnlocked()
                 entries.append(entry)
-                #if !os(Windows)
                 if entries.count > maxEntries {
                     entries.removeFirst(entries.count - maxEntries)
                 }
-                #endif
                 try writeUnlocked(entries)
             }
         }
+        #endif
     }
 
     /// Bequemer Weg für `TrashBackup`: Prüfsumme der Kopie berechnen und
@@ -189,14 +208,75 @@ public final class BackupJournal: @unchecked Sendable {
     @discardableResult
     public func record(original: URL, backup: URL, size: Int64, reason: String,
                        date: Date = Date()) throws -> BackupJournalEntry {
-        let checksum = size <= Self.checksumSizeLimit ? try Self.sha256(of: backup) : nil
-        let entry = BackupJournalEntry(
-            originalPath: MediaFormats.canonicalFileURL(original).path,
-            backupPath: backup.path,
-            date: date, size: size, sha256: checksum, reason: reason)
+        let entry = try Self.makeEntry(original: original, backup: backup, size: size, reason: reason, date: date)
         try append(entry)
         return entry
     }
+
+    private static func makeEntry(
+        original: URL, backup: URL, size: Int64, reason: String, date: Date
+    ) throws -> BackupJournalEntry {
+        let checksum = size <= Self.checksumSizeLimit ? try Self.sha256(of: backup) : nil
+        return BackupJournalEntry(
+            originalPath: MediaFormats.canonicalFileURL(original).path,
+            backupPath: backup.path,
+            date: date, size: size, sha256: checksum, reason: reason)
+    }
+
+    #if os(Windows)
+    func recordWindows(original: URL, backup: URL, size: Int64, reason: String, onNotRecorded: () -> Void) throws {
+        let entry: BackupJournalEntry
+        do {
+            entry = try Self.makeEntry(original: original, backup: backup, size: size, reason: reason, date: Date())
+        } catch {
+            onNotRecorded()
+            throw error
+        }
+        try appendWindows(entry, onNotRecorded: onNotRecorded)
+    }
+
+    private func appendWindows(_ entry: BackupJournalEntry, onNotRecorded: () -> Void) throws {
+        var commitAttempted = false
+        do {
+            try lock.withLock {
+                try withFileLock {
+                    let store = try indexedJournal()
+                    try store.transaction(beforeCommit: { commitAttempted = true }) {
+                        try store.insert(entry, receipt: Self.encodeEntry(entry))
+                    }
+                }
+            }
+        } catch {
+            // Vor COMMIT kann diese Publikation die neue Kopie nicht referenzieren.
+            // Bei einem E/A-Fehler während COMMIT bleibt sie zur Rettung erhalten.
+            if !commitAttempted { onNotRecorded() }
+            throw error
+        }
+    }
+
+    private func indexedJournal() throws -> WindowsBackupJournal {
+        let store = try WindowsBackupJournal(location: url.appendingPathExtension("sqlite3"))
+        let old = WindowsPlatform.inspect(url.path, followSymlinks: false)
+        let stamp: String
+        if let info = old.info, info.is_disk_file != 0, info.is_directory == 0, info.is_reparse_point == 0 {
+            stamp = "\(info.volume_serial):\(info.file_index):\(info.file_size):\(info.mtime_100ns)"
+        } else if old.error == ERROR_FILE_NOT_FOUND || old.error == ERROR_PATH_NOT_FOUND {
+            stamp = "missing"
+        } else {
+            throw TagError.backupFailed(path: url.path, reason: "legacy journal is unavailable")
+        }
+        try store.migrateLegacy(stamp: stamp, load: readUnlocked, encode: Self.encodeEntry)
+        return store
+    }
+
+    private static func encodeEntry(_ entry: BackupJournalEntry) throws -> String {
+        String(decoding: try encoder.encode(entry), as: UTF8.self)
+    }
+
+    private static func decodeEntry(_ receipt: String) throws -> BackupJournalEntry {
+        try decoder.decode(BackupJournalEntry.self, from: Data(receipt.utf8))
+    }
+    #endif
 
     /// Nach einer Umbenennung: Alle Einträge, deren Original `from` war,
     /// zeigen auf `to` — die Kopien im Papierkorb bleiben, wo sie sind.
@@ -210,6 +290,9 @@ public final class BackupJournal: @unchecked Sendable {
         guard oldPath != newPath else { return 0 }
         return try lock.withLock {
             try withFileLock {
+                #if os(Windows)
+                return try indexedJournal().relocate(key: oldKey, to: newPath)
+                #else
                 var entries = try readUnlocked()
                 var changed = 0
                 for index in entries.indices where Self.comparablePath(entries[index].originalPath) == oldKey {
@@ -218,6 +301,7 @@ public final class BackupJournal: @unchecked Sendable {
                 }
                 if changed > 0 { try writeUnlocked(entries) }
                 return changed
+                #endif
             }
         }
     }
@@ -244,7 +328,12 @@ public final class BackupJournal: @unchecked Sendable {
     public func prune(olderThan cutoff: Date? = nil, windowsBackupRoot: URL?) throws -> Int {
         try lock.withLock {
             try withFileLock {
+                #if os(Windows)
+                let store = try indexedJournal()
+                let entries = try store.entries(decode: Self.decodeEntry)
+                #else
                 let entries = try readUnlocked()
+                #endif
                 var kept: [BackupJournalEntry] = []
                 var expiredPaths: [String] = []
                 for entry in entries {
@@ -277,7 +366,11 @@ public final class BackupJournal: @unchecked Sendable {
                     try Self.deleteWindowsBackupCopies(deletable, within: root)
                 }
                 if kept.count != entries.count {
+                    #if os(Windows)
+                    try store.replaceAll(kept, encode: Self.encodeEntry)
+                    #else
                     try writeUnlocked(kept)
+                    #endif
                 }
                 return entries.count - kept.count
             }
@@ -455,37 +548,18 @@ public final class BackupJournal: @unchecked Sendable {
         }
     }
 
+    #if !os(Windows)
     /// Schreibt atomar: erst eine Temp-Datei im selben Ordner, dann `rename`.
     private func writeUnlocked(_ entries: [BackupJournalEntry]) throws {
-        let fileManager = FileManager.default
-        let directory = url.deletingLastPathComponent()
-        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
-        let data = try Self.encoder.encode(Document(version: Self.formatVersion, entries: entries))
-        let temp = directory.appendingPathComponent(".\(url.lastPathComponent).tmp-\(UUID().uuidString)")
-        try data.write(to: temp)
-        #if os(Windows)
-        do {
-            try WindowsPlatform.flushFile(temp, reportedAt: url)
-            try WindowsPlatform.replaceFile(
-                source: temp,
-                destination: url,
-                reportedAt: url,
-                allowMissingDestination: true,
-                preserveSourceOnPartialFailure: true
-            )
-        } catch let failure as WindowsPlatform.ReplaceFailure {
-            throw failure.error
-        } catch {
-            try? fileManager.removeItem(at: temp)
-            throw TagError.backupFailed(path: url.path, reason: "journal could not be written")
-        }
-        #else
+        let temp = url.deletingLastPathComponent()
+            .appendingPathComponent(".\(url.lastPathComponent).tmp-\(UUID().uuidString)")
+        try Self.encoder.encode(Document(version: Self.formatVersion, entries: entries)).write(to: temp)
         guard rename(temp.path, url.path) == 0 else {
-            try? fileManager.removeItem(at: temp)
+            try? FileManager.default.removeItem(at: temp)
             throw TagError.backupFailed(path: url.path, reason: "journal could not be written")
         }
-        #endif
     }
+    #endif
 
     /// Prozessübergreifende Sperre über eine Nachbardatei `<journal>.lock`.
     /// `flock` gibt die Sperre beim Schließen des Deskriptors automatisch

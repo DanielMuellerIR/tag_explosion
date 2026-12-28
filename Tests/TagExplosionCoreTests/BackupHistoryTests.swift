@@ -92,9 +92,11 @@ struct BackupHistoryTests {
             // SHA-256("hallo")
             #expect(entries[0].sha256
                     == "d3751d33f9cd5049c4af2b462735457e4d3baf130bcbb87f389e349fbaeb20b9")
+            #if !os(Windows)
             // Die Datei ist gültiges JSON mit Versionsfeld.
             let raw = try JSONSerialization.jsonObject(with: Data(contentsOf: journal.url)) as? [String: Any]
             #expect(raw?["version"] as? Int == 1)
+            #endif
         }
     }
 
@@ -184,6 +186,30 @@ struct BackupHistoryTests {
             }
             #expect(try Data(contentsOf: journal.url) == bytes)
             #expect(!FileManager.default.fileExists(atPath: journal.url.path + ".corrupt"))
+        }
+    }
+
+    @Test("Pflichtsicherung ersetzt eine unbrauchbare Gegenkopie")
+    func restoreCreatesFreshBackup() throws {
+        try withJournal { journal, root in
+            let current = root.appendingPathComponent("song.bin")
+            let restored = root.appendingPathComponent("old.bin")
+            try Data("aktueller Stand".utf8).write(to: current)
+            try Data("früherer Stand".utf8).write(to: restored)
+            let previous = try journal.record(original: current, backup: restored, size: Int64(Data("früherer Stand".utf8).count), reason: "tags")
+            let backup = TrashBackup(journal: journal, xdgTrash: XDGTrash(
+                dataHome: root.appendingPathComponent("TrashData")))
+            backup.isEnabled = true
+            try backup.backUp(current)
+            let first = try #require(journal.rawEntries().last)
+            let replaced = URL(fileURLWithPath: first.backupPath)
+            try FileManager.default.removeItem(at: replaced)
+            try FileManager.default.createDirectory(at: replaced, withIntermediateDirectories: false)
+            try BackupHistory.restore(BackupVersion(number: 2, entry: previous), expecting: FileState.current(of: current),
+                                      backup: backup, requireBackup: true)
+            let fresh = try #require(journal.rawEntries().last)
+            #expect(fresh.backupPath != first.backupPath)
+            #expect(try Data(contentsOf: URL(fileURLWithPath: fresh.backupPath)) == Data("aktueller Stand".utf8))
         }
     }
 

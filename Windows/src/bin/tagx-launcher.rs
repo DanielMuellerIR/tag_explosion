@@ -2,6 +2,9 @@
 
 #[path = "../install_layout.rs"]
 mod install_layout;
+#[cfg(windows)]
+#[path = "../retire.rs"]
+mod retire;
 #[path = "../windows_integration.rs"]
 mod windows_integration;
 
@@ -14,11 +17,35 @@ use std::{
 
 fn handle_nsis_op(install_root: &Path, args: &[String]) -> Option<Result<(), String>> {
     let op = args.first()?.as_str();
+    let install_root = if matches!(
+        op,
+        "--nsis-uninstall-owned"
+            | "--nsis-uninstall-finalize"
+            | "--nsis-path-remove"
+            | "--nsis-context-menu-remove"
+    ) {
+        args.get(1).map_or(install_root, Path::new)
+    } else {
+        install_root
+    };
     match op {
         "--nsis-activate" => {
             let version = args.get(1).map(String::as_str).unwrap_or("");
             let ts = args.get(2).cloned();
-            Some(install_layout::activate_staged_version(install_root, version, ts).map(|_| ()))
+            #[cfg(windows)]
+            let activated = retire::publish_and_activate(
+                install_root,
+                version,
+                args.get(3).map_or("", String::as_str),
+                ts,
+            );
+            #[cfg(not(windows))]
+            let activated = install_layout::activate_staged_version(install_root, version, ts);
+            #[cfg(windows)]
+            if activated.is_ok() {
+                let _ = retire::old_packages(install_root);
+            }
+            Some(activated.map(|_| ()))
         }
         "--nsis-path-add" => Some(
             windows_integration::set_path_enabled_for(&install_root.join("bin"), true).map(|_| ()),
@@ -43,6 +70,8 @@ fn handle_nsis_op(install_root: &Path, args: &[String]) -> Option<Result<(), Str
         "--nsis-uninstall-owned" => {
             Some(install_layout::remove_owned_version_dirs(install_root).map(|_| ()))
         }
+        #[cfg(windows)]
+        "--nsis-uninstall-finalize" => Some(install_layout::remove_install_metadata(install_root)),
         _ => None,
     }
 }
@@ -107,7 +136,6 @@ fn main() {
     if let Some(result) = handle_nsis_op(&install_root, &string_args) {
         if let Err(err) = result {
             eprintln!("Tag Explosion Launcher (NSIS): {err}");
-            // Nur bei diesem Ergebnis darf das Setup den neuen Baum zurücknehmen.
             if string_args[0] == "--nsis-activate" {
                 std::process::exit(42);
             }
@@ -116,6 +144,10 @@ fn main() {
         return;
     }
 
+    // Während eines In-App-Updates ist die alte GUI noch aktiv. Der nächste
+    // Start holt die Altversionsbereinigung vor der gemeinsamen Sperre nach.
+    #[cfg(windows)]
+    let _ = retire::old_packages(&install_root);
     let _running = install_layout::running_guard(&install_root).unwrap_or_else(|err| {
         eprintln!("{err}");
         std::process::exit(1);

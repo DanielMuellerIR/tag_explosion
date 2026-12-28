@@ -105,42 +105,49 @@ public struct EpubReading: Sendable {
         // Verarbeitungsanweisungen (`<?...?>`), Kommentar- und CDATA-Inhalte
         // bleiben wörtlich. Nur Deklarationen ohne interne Regeln entfernen,
         // nie eigene Entitäten expandieren.
-        var remaining = source[...]
+        var remaining = source.unicodeScalars[...]
         var result = ""
+
+        func copySpecial(through delimiter: String) throws {
+            let scalars = delimiter.unicodeScalars
+            guard let start = remaining.indices.first(where: { remaining[$0...].starts(with: scalars) }) else {
+                throw TagError.cannotOpen(path: path)
+            }
+            let end = remaining.index(start, offsetBy: scalars.count)
+            result += String(remaining[..<end])
+            remaining = remaining[end...]
+        }
+
         while true {
-            // Nur bis zum nächsten Sondertag suchen. Zwei getrennte Suchen
-            // würden bei vielen Kommentaren den gesamten Rest immer neu lesen.
+            // ASCII-Begrenzer auf Skalarebene erkennen: Ein vorangehendes
+            // Zeichen kann mit '<' zu einem Graphem verschmelzen.
             guard let nextIndex = remaining.indices.first(where: { index in
                 guard remaining[index] == "<" else { return false }
                 let next = remaining.index(after: index)
                 return next < remaining.endIndex && (remaining[next] == "?" || remaining[next] == "!")
             }) else {
-                result += replacingEntities(remaining)
+                result += replacingEntities(String(remaining))
                 return try XMLTools.document(from: Data(result.utf8), path: path)
             }
-            let isPI = remaining[remaining.index(after: nextIndex)] == "?"
-            result += replacingEntities(remaining[..<nextIndex])
+            result += replacingEntities(String(remaining[..<nextIndex]))
             remaining = remaining[nextIndex...]
-            if isPI {
-                guard let end = remaining.range(of: "?>") else { throw TagError.cannotOpen(path: path) }
-                result += remaining[..<end.upperBound]
-                remaining = remaining[end.upperBound...]
-            } else if remaining.hasPrefix("<!--") || remaining.hasPrefix("<![CDATA[") {
-                let delimiter = remaining.hasPrefix("<!--") ? "-->" : "]]>"
-                guard let end = remaining.range(of: delimiter) else { throw TagError.cannotOpen(path: path) }
-                result += remaining[..<end.upperBound]
-                remaining = remaining[end.upperBound...]
-            } else if let declaration = remaining.prefixMatch(of: /<!DOCTYPE\s+[^<>\[]+(\[\s*\]\s*)?>/) {
-                remaining = remaining[declaration.range.upperBound...]
+            if remaining.starts(with: "<?".unicodeScalars) {
+                try copySpecial(through: "?>")
+            } else if remaining.starts(with: "<!--".unicodeScalars) {
+                try copySpecial(through: "-->")
+            } else if remaining.starts(with: "<![CDATA[".unicodeScalars) {
+                try copySpecial(through: "]]>")
+            } else if let declaration = String(remaining).prefixMatch(of: /<!DOCTYPE\s+[^<>\[]+(\[\s*\]\s*)?>/) {
+                remaining = remaining.dropFirst(declaration.output.0.unicodeScalars.count)
             } else {
                 throw TagError.cannotOpen(path: path)
             }
         }
     }
 
-    private static func replacingEntities(_ source: Substring) -> String {
+    private static func replacingEntities(_ source: String) -> String {
         // Unbekannte Namen als Text anzeigen, niemals eine DTD nachladen.
-        String(source).replacing(/&([A-Za-z][A-Za-z0-9]{1,14});/) { match in
+        source.replacing(/&([A-Za-z][A-Za-z0-9]{1,14});/) { match in
             let name = String(match.1)
             if ["amp", "lt", "gt", "quot", "apos"].contains(name) { return String(match.0) }
             if let value = entities[name] { return "&#\(value);" }

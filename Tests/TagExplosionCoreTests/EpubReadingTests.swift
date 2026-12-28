@@ -18,11 +18,11 @@ struct EpubReadingTests {
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
         let text = """
             <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "urn:unused" [ ]>
-            <html><body><!-- &foo; --><p><![CDATA[&nbsp; &foo;]]> &copy;</p></body></html>
+            <html><body><!-- &foo; --><p>\u{0600}<![CDATA[&nbsp; &foo;]]> &copy;</p></body></html>
             """
         try ZipContainer.rewrite(url: url, replacing: ["OEBPS/text.xhtml": Data(text.utf8)])
         let book = try EpubReading.open(url, expecting: #require(FileStamp.current(of: url)))
-        #expect(try book.pages() == ["&nbsp; &foo; ©"])
+        #expect(try book.pages() == ["\u{0600}&nbsp; &foo; ©"])
 
         let withRules = text.replacingOccurrences(of: "[ ]", with: #" [<!ENTITY x "nicht laden">]"#)
         try ZipContainer.rewrite(url: url, replacing: ["OEBPS/text.xhtml": Data(withRules.utf8)])

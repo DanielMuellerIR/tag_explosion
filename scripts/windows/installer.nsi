@@ -8,6 +8,7 @@ Unicode True
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 !include "Sections.nsh"
+!include "FileFunc.nsh"
 
 !ifndef APP_VERSION
   !error "APP_VERSION muss definiert werden (z. B. /DAPP_VERSION=0.61.2)"
@@ -24,6 +25,7 @@ Unicode True
 !define APP_UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\TagExplosion"
 !define APP_PROGID "TagExplosion.MediaFile"
 !define INSTALL_MARKER_TOKEN "tag-explosion-install-v1"
+!define /utcdate SETUP_BUILD_TIME "%Y-%m-%dT%H:%M:%SZ"
 
 Name "${APP_NAME} ${APP_VERSION}"
 OutFile "${OUTPUT_FILE}"
@@ -156,14 +158,20 @@ Section "!Tag Explosion (Kernprogramm)" SecCore
   CreateDirectory "$INSTDIR"
   !insertmacro BeginMaintenance
 
-  ; 1. Niemals eine aktive oder als Rückfallziel vorhandene Version überschreiben.
-  ; Ein abgebrochener Entpackvorgang darf den nächsten Versuch nicht blockieren.
-  CreateDirectory "$INSTDIR\versions"
-  IfFileExists "$INSTDIR\versions\${APP_VERSION}\*.*" 0 +2
-    Abort "Diese Version ist bereits installiert. Der vorhandene Stand bleibt unverändert."
-  SetOutPath "$INSTDIR"
-  File "${STAGE_DIR}\.tagx-install-marker"
+  ; Eigentum vor dem ersten Unterordner festhalten. Ein späterer Setup-Lauf
+  ; kann so auch eine unterbrochene Erstinstallation fortsetzen.
   ClearErrors
+  SetOutPath "$INSTDIR"
+  ${IfNot} ${FileExists} "$INSTDIR\.tagx-install-marker"
+    File "${STAGE_DIR}\.tagx-install-marker"
+  ${EndIf}
+  ${If} ${Errors}
+    Abort "Installationsmarker konnte nicht geschrieben werden."
+  ${EndIf}
+  CreateDirectory "$INSTDIR\versions"
+  ${If} ${Errors}
+    Abort "Versionsordner konnte nicht angelegt werden."
+  ${EndIf}
   GetTempFileName $R9 "$INSTDIR\versions"
   ${If} ${Errors}
     Abort "Kein freier temporärer Versionsordner."
@@ -174,10 +182,14 @@ Section "!Tag Explosion (Kernprogramm)" SecCore
     Abort "Temporärer Versionsordner konnte nicht angelegt werden."
   ${EndIf}
   StrCpy $StagingDirectory "$R9"
+  ClearErrors
   SetOutPath "$R9"
   File /r "${STAGE_DIR}\versions\${APP_VERSION}\*"
+  ${If} ${Errors}
+    Abort "Das Versionspaket konnte nicht vollständig entpackt werden."
+  ${EndIf}
 
-  ; 2. Stabile Einstiegspunkte + app-lokale MSVC-Runtime + Eigentumsmarker bereitstellen
+  ; Stabile Einstiegspunkte + app-lokale MSVC-Runtime bereitstellen.
   SetOutPath "$INSTDIR"
   File "${STAGE_DIR}\launcher.exe"
   File /nonfatal "${STAGE_DIR}\vcruntime140.dll"
@@ -186,32 +198,21 @@ Section "!Tag Explosion (Kernprogramm)" SecCore
   File "${STAGE_DIR}\bin\tagx.exe"
   File /nonfatal "${STAGE_DIR}\bin\vcruntime140.dll"
   File /nonfatal "${STAGE_DIR}\bin\vcruntime140_1.dll"
-
-  ; Den vollständigen Baum innerhalb desselben Volumes veröffentlichen.
-  ClearErrors
-  Rename "$R9" "$INSTDIR\versions\${APP_VERSION}"
   ${If} ${Errors}
-    Abort "Die neue Version konnte nicht bereitgestellt werden."
+    Abort "Die Programmstarter konnten nicht vollständig entpackt werden."
   ${EndIf}
 
+  ; Der Helfer prüft das Inventar, setzt eine vollständige Bereitstellung fort
+  ; und aktiviert current.json atomar. Ein bereits veröffentlichter Baum
+  ; bleibt nach einem Prozessabbruch als Bezug für den nächsten Versuch erhalten.
+  ${GetFileName} "$R9" $R0
+  ExecWait '"$INSTDIR\launcher.exe" --nsis-activate "${APP_VERSION}" "${SETUP_BUILD_TIME}" "$R0"' $0
+  ${If} ${Errors}
+  ${OrIf} $0 != 0
+    Abort "Das Paket konnte nicht vollständig geprüft und aktiviert werden (Exit-Code $0)."
+  ${EndIf}
+  RMDir /r "$StagingDirectory"
   StrCpy $StagingDirectory ""
-
-  ; 3. current.json atomar per Win32 MoveFileExW aktivieren (previous bleibt für Rollback erhalten)
-  ClearErrors
-  ExecWait '"$INSTDIR\launcher.exe" --nsis-activate "${APP_VERSION}" "${__TIMESTAMP__}"' $0
-  ; Nur bei Startfehler oder bestätigtem Abbruch vor dem Zeigerwechsel
-  ; zurücknehmen. Bei unbekanntem Prozessabbruch könnte die Version aktiv sein.
-  ${If} ${Errors}
-  ${OrIf} $0 == 42
-    ClearErrors
-    Rename "$INSTDIR\versions\${APP_VERSION}" "$R9"
-    ${Unless} ${Errors}
-      StrCpy $StagingDirectory "$R9"
-    ${EndUnless}
-    Abort "current.json konnte nicht atomar aktiviert werden (Exit-Code $0)."
-  ${ElseIf} $0 != 0
-    Abort "Aktivierungsstatus unbekannt (Exit-Code $0). Die bereitgestellte Version bleibt erhalten."
-  ${EndIf}
 
   ; 4. Startmenü-Verknüpfung & Uninstaller
   CreateDirectory "$SMPROGRAMS\${APP_NAME}"
@@ -265,33 +266,44 @@ FunctionEnd
 
 Section "Uninstall"
   !insertmacro BeginMaintenance
-  ; 1. Eigentumsgeprüfte Versionsbereinigung ZUERST: schlägt sie fehl (z. B. laufende App /
-  ; gesperrte Datei), bricht die Deinstallation ab, sodass Installation und Uninstaller reparierbar bleiben.
-  IfFileExists "$INSTDIR\launcher.exe" 0 missing_launcher
+  ; Der Helfer läuft außerhalb des Installationsordners, damit er auch den
+  ; installierten Launcher und dessen Laufzeitdateien exklusiv reservieren kann.
+  InitPluginsDir
+  SetOutPath "$PLUGINSDIR"
   ClearErrors
-  ExecWait '"$INSTDIR\launcher.exe" --nsis-uninstall-owned' $0
+  File "${STAGE_DIR}\launcher.exe"
+  File /nonfatal "${STAGE_DIR}\vcruntime140.dll"
+  File /nonfatal "${STAGE_DIR}\vcruntime140_1.dll"
+  ${If} ${Errors}
+    Abort "Der temporäre Deinstallationshelfer konnte nicht entpackt werden."
+  ${EndIf}
+  ExecWait '"$PLUGINSDIR\launcher.exe" --nsis-uninstall-owned "$INSTDIR"' $0
   ${If} ${Errors}
   ${OrIf} $0 != 0
     Abort "Deinstallation abgebrochen: Programmdateien sind noch in Verwendung (Exit-Code $0). Bitte Tag Explosion schließen und erneut versuchen."
   ${EndIf}
   ClearErrors
-  ExecWait '"$INSTDIR\launcher.exe" --nsis-path-remove' $0
+  ExecWait '"$PLUGINSDIR\launcher.exe" --nsis-path-remove "$INSTDIR"' $0
   ${If} ${Errors}
   ${OrIf} $0 != 0
     Abort "Deinstallation abgebrochen: Benutzer-PATH konnte nicht bereinigt werden (Exit-Code $0)."
   ${EndIf}
   ClearErrors
-  ExecWait '"$INSTDIR\launcher.exe" --nsis-context-menu-remove' $0
+  ExecWait '"$PLUGINSDIR\launcher.exe" --nsis-context-menu-remove "$INSTDIR"' $0
   ${If} ${Errors}
   ${OrIf} $0 != 0
     Abort "Deinstallation abgebrochen: Explorer-Kontextmenü konnte nicht bereinigt werden (Exit-Code $0)."
   ${EndIf}
-  Goto cleanup_entries
 
-missing_launcher:
-  Abort "Deinstallation abgebrochen: launcher.exe fehlt im Installationsverzeichnis; Bereinigung nicht sicher möglich."
+  ; Marker und Uninstaller zusammen mit den restlichen eigenen Dateien
+  ; reservieren. Bei einer Sperre bleibt die Registrierung für den Neustart.
+  ClearErrors
+  ExecWait '"$PLUGINSDIR\launcher.exe" --nsis-uninstall-finalize "$INSTDIR"' $0
+  ${If} ${Errors}
+  ${OrIf} $0 != 0
+    Abort "Installationsdaten sind noch gesperrt. Bitte erneut versuchen."
+  ${EndIf}
 
-cleanup_entries:
   DeleteRegKey HKCU "Software\Classes\*\shell\TagExplosion"
   DeleteRegKey HKCU "Software\Classes\Directory\shell\TagExplosion"
   DeleteRegKey HKCU "Software\Classes\Applications\TagExplosion.exe"
@@ -300,21 +312,9 @@ cleanup_entries:
 
   Delete "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk"
   RMDir "$SMPROGRAMS\${APP_NAME}"
-
-  ; 2. Ausschließlich eigene Einzeldateien entfernen; RMDir ohne /r bewahrt fremde Dateien!
-  Delete "$INSTDIR\bin\tagx.exe"
-  Delete "$INSTDIR\bin\vcruntime140.dll"
-  Delete "$INSTDIR\bin\vcruntime140_1.dll"
   RMDir "$INSTDIR\bin"
   RMDir "$INSTDIR\versions"
-  Delete "$INSTDIR\launcher.exe"
-  Delete "$INSTDIR\vcruntime140.dll"
-  Delete "$INSTDIR\vcruntime140_1.dll"
-  Delete "$INSTDIR\current.json"
-  Delete "$INSTDIR\.tagx-pointer.lock"
-  Delete "$INSTDIR\.tagx-running.lock"
-  Delete "$INSTDIR\.tagx-install-marker"
-  Delete "$INSTDIR\Uninstall.exe"
+  SetOutPath "$TEMP"
   System::Call 'kernel32::CloseHandle(p $MaintenanceHandle)'
   RMDir "$INSTDIR"
 SectionEnd

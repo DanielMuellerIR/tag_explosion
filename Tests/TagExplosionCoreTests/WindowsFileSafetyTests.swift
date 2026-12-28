@@ -449,6 +449,82 @@ struct WindowsFileSafetyTests {
         #expect(!FileManager.default.fileExists(atPath: copy.path))
     }
 
+    @Test("Fehlgeschlagener Journaleintrag lässt keine unregistrierten Kopien zurück")
+    func rejectedJournalDiscardsUnregisteredCopy() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let manager = FileManager.default
+        try manager.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: root) }
+        let journal = BackupJournal(url: root.appendingPathComponent("journal.json"))
+        try Data(#"{"version":99,"entries":[]}"#.utf8).write(to: journal.url)
+        let backups = root.appendingPathComponent("backups")
+        let current = root.appendingPathComponent("media.bin")
+        try Data([1]).write(to: current)
+        let session = TrashBackup(journal: journal, windowsBackupRoot: backups)
+        session.isEnabled = true
+        for _ in 0..<2 {
+            #expect(throws: TagError.self) { try session.backUp(current) }
+        }
+        let folder = try #require(session.currentFolders.first)
+        let contents = try manager.subpathsOfDirectory(atPath: folder.path)
+        #expect(!contents.contains { $0.hasSuffix("media.bin") })
+        #expect(try Data(contentsOf: current) == Data([1]))
+    }
+
+    @Test("Datenträger bestimmt die Schreibweise und Identität von Sidecars")
+    func windowsSidecarLookupDoesNotApplyUnicodeExpansion() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let manager = FileManager.default
+        try manager.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: root) }
+        let audio = root.appendingPathComponent("STRASSE.mp3")
+        try Data([1]).write(to: root.appendingPathComponent("Straße.lrc"))
+        #expect(FileRenamer.companionSidecars(of: audio).isEmpty)
+        let intended = root.appendingPathComponent("STRASSE.LRC")
+        try Data([2]).write(to: intended)
+        #expect(FileRenamer.companionSidecars(of: audio).map(\.lastPathComponent) == ["STRASSE.LRC"])
+    }
+
+    @Test("Löschvormerkung erhält eine nach der Identitätsprüfung ersetzte Sicherung")
+    func backupDeletionRequiresSameIdentity() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let manager = FileManager.default
+        try manager.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: root) }
+        let copy = root.appendingPathComponent("copy.bin")
+        try Data([1]).write(to: copy)
+        let expected = try #require(WindowsPlatform.regularFileIdentity(copy))
+        try manager.moveItem(at: copy, to: root.appendingPathComponent("moved.bin"))
+        try Data([2]).write(to: copy)
+        #expect(!WindowsPlatform.deleteRegularFile(copy, expecting: expected))
+        #expect(try Data(contentsOf: copy) == Data([2]))
+    }
+
+    @Test("Windows-Historie liest die Treffer aus vielen Sitzungen gezielt")
+    func windowsJournalIndexesManySessions() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let journal = BackupJournal(url: root.appendingPathComponent("journal.json"))
+        let origin = root.appendingPathComponent("song.mp3")
+        let copy = root.appendingPathComponent("copy.mp3")
+        try Data([1]).write(to: copy)
+        let started = ContinuousClock.now
+        for session in 0..<500 {
+            let original = root.appendingPathComponent("source-\(session).mp3")
+            try journal.append(.init(originalPath: original.path,
+                backupPath: root.appendingPathComponent("session-\(session)/copy.mp3").path,
+                date: Date(), size: 1, sha256: nil, reason: "test"))
+        }
+        try journal.record(original: origin, backup: copy, size: 1, reason: "test")
+        let lookup = ContinuousClock.now
+        for _ in 0..<50 {
+            #expect(BackupHistory.versions(of: origin, journal: journal).map(\.entry.backupPath) == [copy.path])
+        }
+        print("Windows-Journal: 501 Einträge in \(lookup - started), 50 Abfragen in \(ContinuousClock.now - lookup)")
+        #expect(journal.rawEntries().count == 501)
+    }
+
     @Test("Windows E1 Sicherungsspeicher: Sitzungs-Isolation, Exit-Cleanup und Absturz-Erhalt")
     func windowsSessionBackupLifecycle() throws {
         let root = FileManager.default.temporaryDirectory

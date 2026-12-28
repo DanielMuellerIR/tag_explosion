@@ -473,6 +473,31 @@ const { t, setLocale, getLocale } = i18n;
     assert.equal(revision, revBefore + 1, 'exportChapters muss die Revision im Frontend nachführen');
   }
 
+  // MP4 speichert nur Beginne; das Ende folgt dem nächsten Beginn oder der Medienlänge.
+  {
+    const col = new MockNode(1, 'div');
+    const entry = {
+      path: 'C:/Audio/book.m4b',
+      kind: 'audio',
+      supportsChapters: true,
+      supportsChapterEndTimes: false,
+      audio: { lengthMilliseconds: 45000 },
+      chapters: [{ title: 'Eins', start: 0, end: 100 }, { title: 'Zwei', start: 20000, end: 30000 }],
+    };
+    editors.renderAudioExtendedSections(col, entry, {
+      ...ctx,
+      queueAudioEdit: (mutator) => mutator(entry),
+    });
+    const begins = allNodes(col).filter((node) => node.getAttribute?.('aria-label') === 'Kapitelbeginn');
+    const ends = allNodes(col).filter((node) => node.getAttribute?.('aria-label') === 'Kapitelende');
+    assert.deepEqual(ends.map((node) => node.value), ['0:20', '0:45']);
+    assert.ok(ends.every((node) => node.getAttribute('readonly') === ''));
+    begins[1].value = '0:25.000';
+    begins[1].dispatchEvent({ type: 'input' });
+    assert.equal(ends[0].value, '0:25');
+    assert.equal(entry.chapters[0].end, 25000);
+  }
+
   // 4b. NFO `credits` ist ein String (kein Array!) & SRT-Shift unterdrückt falschen Erfolg bei state.alert!
   {
     const nfoPane = new MockNode(1, 'main');
@@ -1334,6 +1359,30 @@ const { t, setLocale, getLocale } = i18n;
     2500,
     'Gültige Kapitelzeit muss bereits bei input (ohne Blur) in die editQueue übernommen werden'
   );
+
+  // Löschen entfernt den Fehlerzustand der betroffenen Zeile sofort,
+  // lässt aber eine weitere ungültige Zeile stehen.
+  {
+    const add = findButton(pane, /Kapitel hinzufügen/i);
+    add.click();
+    await flushMicrotasks(20);
+    const rows = allNodes(pane).filter((n) => n.className === 'chapter-edit-row');
+    const end1 = allNodes(rows[0]).find((n) => n.getAttribute?.('aria-label') === 'Kapitelende');
+    const end2 = allNodes(rows[1]).find((n) => n.getAttribute?.('aria-label') === 'Kapitelende');
+    end1.value = '';
+    end1.dispatchEvent({ type: 'input' });
+    end2.value = '';
+    end2.dispatchEvent({ type: 'input' });
+    allNodes(rows[1]).find((n) => n.getAttribute?.('aria-label') === 'Kapitel entfernen').click();
+    assert.equal(rows[1].parentNode, null);
+    assert.equal(end1.getAttribute('data-invalid-time'), 'true');
+    await flushMicrotasks(20);
+    assert.equal(appRpcs.filter((r) => r.cmd === 'media' && r.args.method === 'edit').at(-1).args.params.values.chapters.length, 1);
+    end1.value = '0:35.000';
+    end1.dispatchEvent({ type: 'input' });
+    await flushMicrotasks(20);
+    assert.equal(globalThis.document.querySelector('[data-invalid-time="true"]'), null);
+  }
 
   // 1. Verspätete MediaInfo-Antwort nach Wechsel Technik -> Tags darf ungültige Kapitelzeit NICHT verwerfen!
   infoDeferred = deferred();

@@ -62,6 +62,7 @@ enum DesktopPresentation {
             "dirty": .bool(entry.isDirty),
             "readOnly": .bool(readOnly(entry)),
             "supportsChapters": .bool(entry.supportsChapters),
+            "supportsChapterEndTimes": .bool(entry.supportsChapterEndTimes),
             "supportsSyncedLyrics": .bool(entry.supportsSyncedLyrics),
             "supportsFilenamePatterns": .bool(entry.supportsFilenamePatterns),
         ]

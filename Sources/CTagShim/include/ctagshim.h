@@ -136,6 +136,8 @@ typedef struct {
 
 // 1, wenn das Format der Datei Kapitel lesen UND schreiben kann, sonst 0.
 int tx_chapters_supported(tx_file* f);
+// Ob Kapitel ein eigenständiges Ende speichern (MP3, Matroska).
+int tx_chapter_end_times_supported(tx_file* f);
 
 // Liefert die Kapitel in Abspielreihenfolge. out_count = Anzahl; NULL bei 0
 // Einträgen oder Fehler (out_count unterscheidet: 0 bzw. -1). Das Array und

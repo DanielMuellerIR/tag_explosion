@@ -291,15 +291,8 @@ public enum FileRenamer {
     static func companionSidecars(of source: URL) -> [URL] {
         #if os(Windows)
         let directory = source.deletingLastPathComponent()
-        let actualNames = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
-        let fold = WindowsPlatform.directoryCaseSensitivity(directory) == false
         return sidecarCandidates(of: source).compactMap { candidate in
-            let name = candidate.lastPathComponent
-            if actualNames.contains(name) { return candidate }
-            if fold, let actual = actualNames.first(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) {
-                return directory.appendingPathComponent(actual)
-            }
-            return FileManager.default.fileExists(atPath: candidate.path) ? candidate : nil
+            WindowsPlatform.actualFileName(candidate).map { directory.appendingPathComponent($0) }
         }
         #else
         return sidecarCandidates(of: source).filter { FileManager.default.fileExists(atPath: $0.path) }

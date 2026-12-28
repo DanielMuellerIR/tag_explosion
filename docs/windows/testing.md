@@ -95,6 +95,23 @@ Registrierung blieben verfügbar. Nach Freigabe der DLL gelang der zweite
 Versuch mit Code 0. Der Benutzer-PATH einschließlich Registry-Typ blieb
 nach dem Test unverändert.
 
+Am 2026-12-27 deckte ein zusätzlicher Startversuch eine Lücke auf. Trotz
+Fehlercode und erhaltener Registrierung fehlte nach einer gesperrten DLL
+die CLI. Seit 0.61.7 prüft die Deinstallation alle eigenen Paketdateien
+und Unterordner vorab. Nach dem Abbruch müssen GUI, Engine und CLI
+weiterhin vorhanden sein. Nach Freigabe der Sperre muss der nächste
+Versuch auch den Launcher entfernen.
+
+Der Nachtest unter Windows 11 ARM64 verwendete drei lokale NSIS-Testpakete
+mit der Nutzlast aus 0.61.3 und unterschiedlichen Versionsmarkern. Er
+umfasste den Wechsel A → B → C, das Entfernen von A, einen erneuten
+Installationsversuch derselben Version und den Rückfall auf B ohne
+`tag.dll` in C. Nach einer Sperre der Engine und einer Sperre der DLL
+startete die CLI jeweils erneut. Die abschließende Deinstallation erhielt
+die fremden Dateien im Stammordner, in `bin` und in einem unmarkierten
+Versionsordner. Die Prüfung deckt den Installationsablauf ab. Die Prüfung
+des vollständigen Release-Artefakts bleibt Teil der Freigabe.
+
 ## Abnahme unter Windows 11
 
 Am 2026-12-26 startete der installierte Launcher unter Windows 11 ARM64

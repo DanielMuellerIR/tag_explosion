@@ -332,9 +332,9 @@ gebildet. Externe Inhalte und Skripte bleiben deaktiviert.
 Ohne Helfer öffnet die Leertaste Quick Look. Die Erweiterung bietet dieselbe
 Ansicht mit lokal gelesenen Daten für MP3, M4A/M4B, AIFF, WAV, FLAC,
 Ogg/Opus, WMA, True Audio, WavPack, MP4/M4V, Matroska und EPUB an.
-macOS wählt die Vorschau und kann für gängige Audioformate den integrierten
-Player öffnen. Die Erweiterung startet keine externen Programme. Die Vorschau
-für `.wwwoerter` bleibt beim Anbieter des Formats.
+macOS wählt die Vorschau. Beim Test unter macOS 26.7.3 öffnete der Finder
+für MP3, M4A/M4B, FLAC, Ogg/Opus, WAV und AIFF den integrierten Player.
+Die Erweiterung startet keine externen Programme. Die Vorschau für `.wwwoerter` bleibt beim Anbieter des Formats.
 
 **Dienste → In Tag Explosion öffnen** öffnet Dateien und Ordner im Editor.
 Fehlende Dienste und Erweiterungen lassen sich in den Systemeinstellungen

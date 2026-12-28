@@ -1,6 +1,6 @@
 # Tag Explosion CLI (`tagx`) — Reference for AI Agents and Scripts
 
-`tagx` is the scriptable command-line interface bundled with Tag Explosion on macOS and Linux. It shares the same Swift core, format detection, safe atomic write path, trash backups, and bundled offline e-invoice validators as the desktop apps.
+`tagx` is the scriptable command-line interface bundled with Tag Explosion on macOS, Linux and Windows. It shares the same Swift core, format detection, safe atomic write path, trash backups, and bundled offline e-invoice validators as the desktop apps.
 
 ## 1. Quick Start
 
@@ -49,6 +49,13 @@ If installed in `~/Applications/TagExplosion.app`, only `~/.local/bin/tagx` is u
   APPIMAGE_EXTRACT_AND_RUN=1 tagx --version
   ```
   Note: Without FUSE, each invocation extracts the AppImage to a temporary directory. For high-frequency headless loops, extract once with `--appimage-extract` and run `squashfs-root/usr/bin/tagx` directly.
+
+### Windows
+
+Enable the option to add `tagx` to PATH during setup. You can also invoke
+`tagx.exe` directly from the installation directory. See the
+[Windows guide](https://github.com/DanielMuellerIR/tag_explosion/blob/main/docs/windows.md)
+for the installation layout and bundled tools.
 
 ## 3. Machine Interface Contract
 

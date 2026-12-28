@@ -264,6 +264,12 @@ public final class TagFile {
         return tx_chapters_supported(h) != 0
     }
 
+    /// Ob das Format Kapitelenden eigenständig speichert.
+    public var supportsChapterEndTimes: Bool {
+        guard let h = handle else { return false }
+        return tx_chapter_end_times_supported(h) != 0
+    }
+
     /// Kapitel in Abspielreihenfolge. Formate ohne Kapitel liefern `[]`.
     ///
     /// MP4 kennt nur Startzeiten (der Shim liefert dort `end_ms == -1`). Das
@@ -333,7 +339,7 @@ public final class TagFile {
             audio: audioInfo(),
             isReadOnly: isReadOnly,
             chapters: try chapters(),
-            supportsChapters: supportsChapters,
+            supportsChapters: supportsChapters, supportsChapterEndTimes: supportsChapterEndTimes,
             layers: try layers(),
             lyricsLanguage: lyricsLanguage(),
             syncedLyrics: synced.lines,
@@ -743,14 +749,14 @@ public final class TagFile {
         if let artworks, (try file.artworks()).count != artworks.count {
             throw TagError.saveFailed(path: originalPath)
         }
-        // Kapitel müssen in gleicher Zahl und mit gleichen Titeln und
-        // Startzeiten zurückkommen. Das Ende wird nicht verglichen: MP4
-        // speichert keins, dort ergibt es sich erst beim Lesen.
+        // Eigenständige Endzeiten prüfen. Bei MP4 entstehen sie erst beim Lesen.
         if let chapters {
             let readBack = try file.chapters()
+            let explicitEnds = file.supportsChapterEndTimes
             guard readBack.count == chapters.count,
                   zip(readBack, chapters).allSatisfy({
                       $0.title == $1.title && $0.startMilliseconds == $1.startMilliseconds
+                          && (!explicitEnds || $0.endMilliseconds == $1.endMilliseconds)
                   })
             else { throw TagError.saveFailed(path: originalPath) }
         }

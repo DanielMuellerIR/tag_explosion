@@ -5,7 +5,10 @@ unter macOS lesen und schreiben die Dateien: `TagExplosionApplication`,
 `TagExplosionCore`, `EInvoiceCore` und der dynamisch gelinkte TagLib-Shim.
 Die lokalen Programme `tagx-engine` (Desktop-Worker) und `tagx` (CLI) gehören
 zum Paket; Swift muss auf dem Zielsystem nicht installiert sein. Die Oberfläche
-lädt keine entfernten Webseiten.
+lädt keine entfernten Webseiten. Sie verwendet wie die Windows-Fassung die lokal
+eingebettete Schrift Inter 4.1 in geraden und kursiven Schnitten. Für technische
+Ausgaben haben Cascadia Mono und Consolas Vorrang vor der System-Festbreitenschrift.
+Eine systemweite Schriftinstallation ist nicht erforderlich.
 
 ## Voraussetzungen und Installation
 

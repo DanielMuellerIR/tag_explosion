@@ -201,9 +201,26 @@ package enum WindowsPlatform {
         }
     }
 
-    static func deleteRegularFile(_ url: URL) -> Bool {
+    static func actualFileName(_ url: URL) -> String? {
+        var name = [CChar](repeating: 0, count: 1024)
+        guard tx_win_actual_file_name(url.path, &name, name.count) == 0 else { return nil }
+        return String(decoding: name.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+    }
+
+    static func regularFileIdentity(_ url: URL) -> tx_win_file_info? {
+        guard let info = inspect(url.path, followSymlinks: false).info,
+              info.is_directory == 0, info.is_reparse_point == 0,
+              info.is_cloud_placeholder == 0, info.is_disk_file != 0,
+              info.has_stable_file_id != 0, info.file_index != 0 else { return nil }
+        return info
+    }
+
+    static func deleteRegularFile(_ url: URL, expecting identity: tx_win_file_info? = nil) -> Bool {
         var err: UInt32 = 0
-        return tx_win_delete_regular_file(url.path, &err) == 0
+        if var identity {
+            return tx_win_delete_regular_file(url.path, &identity, &err) == 0
+        }
+        return tx_win_delete_regular_file(url.path, nil, &err) == 0
     }
 
     static func removeEmptyDirectory(_ url: URL) -> Bool {

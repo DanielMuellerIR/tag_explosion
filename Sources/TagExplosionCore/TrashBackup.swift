@@ -16,6 +16,9 @@
 // bzw. `<Einhängepunkt>/.Trash-<uid>`). Beide Wege ergeben denselben
 // Ordneraufbau, den `BackupHistory` zurückliest.
 import Foundation
+#if os(Windows)
+import CWin32Shim
+#endif
 #if canImport(Darwin)
 import Darwin
 #endif
@@ -100,7 +103,7 @@ public final class TrashBackup: @unchecked Sendable {
         }
     }
     private var sessionDirectories: [URL: DirectoryID] = [:]
-    private var sessionCopies: [URL: FileStamp] = [:]
+    private var sessionCopies: [URL: tx_win_file_info] = [:]
     #endif
     /// Datenträger-Kennung → bereits im Papierkorb liegender Sicherungsordner.
     private var folders: [String: URL] = [:]
@@ -174,12 +177,12 @@ public final class TrashBackup: @unchecked Sendable {
     /// vom Schalter für normale Speichervorgänge.
     func backUpForRestore(_ url: URL) throws {
         try operationLock.withLock {
-            try serializedBackUp([url], reason: BackupReason.restore)
+            try serializedBackUp([url], reason: BackupReason.restore, requireNewCopy: true)
         }
     }
 
     /// Eigentlicher Sicherungsvorgang; läuft immer unter `operationLock`.
-    private func serializedBackUp(_ urls: [URL], reason: String) throws {
+    private func serializedBackUp(_ urls: [URL], reason: String, requireNewCopy: Bool = false) throws {
         let fileManager = FileManager.default
         var pending: [(url: URL, state: FileStamp)] = []
         var seen: Set<String> = []
@@ -199,7 +202,7 @@ public final class TrashBackup: @unchecked Sendable {
             // Überspringen nur, wenn der Stand gesichert ist UND die Kopie noch
             // existiert — nach einem geleerten Papierkorb muss neu gesichert
             // werden, sonst liefe ein zweiter Schreibversuch ohne Sicherung.
-            if let saved = lock.withLock({ savedStates[canonical.path] }),
+            if !requireNewCopy, let saved = lock.withLock({ savedStates[canonical.path] }),
                saved.stamp == state,
                fileManager.fileExists(atPath: saved.backupCopy.path) {
                 continue
@@ -242,19 +245,31 @@ public final class TrashBackup: @unchecked Sendable {
                 try FileStamp.requireUnchanged(state, at: url)
                 try copyFile(url, target)
                 #if os(Windows)
-                if xdgTrash == nil, let copy = FileStamp.current(of: target), copy.inode != nil {
+                if xdgTrash == nil, let copy = WindowsPlatform.regularFileIdentity(target) {
                     sessionCopies[target] = copy
                 }
                 #endif
                 // Größe und Journal müssen dieselbe Fassung wie die Kopie
                 // beschreiben. Fremde Änderungen während des Kopierens dürfen
                 // weder als Erfolg noch für die Deduplizierung verbucht werden.
-                try FileStamp.requireUnchanged(state, at: url)
                 #if os(Windows)
+                func discardUnrecordedCopy() {
+                    if let identity = sessionCopies[target], WindowsPlatform.deleteRegularFile(target, expecting: identity) {
+                        sessionCopies.removeValue(forKey: target)
+                    }
+                }
+                do {
+                    try FileStamp.requireUnchanged(state, at: url)
+                } catch {
+                    discardUnrecordedCopy()
+                    throw error
+                }
                 // Die Historie ist zugleich das Verzeichnis der eigenen Kopien.
                 // Ein Fehler (inkl. Rettungspfad) muss den Schreibweg erreichen.
-                try journal?.record(original: url, backup: target, size: state.size, reason: reason)
+                try journal?.recordWindows(original: url, backup: target, size: state.size,
+                                           reason: reason, onNotRecorded: discardUnrecordedCopy)
                 #else
+                try FileStamp.requireUnchanged(state, at: url)
                 // Im Systempapierkorb bleibt die Kopie auch ohne Journal erreichbar.
                 _ = try? journal?.record(original: url, backup: target, size: state.size, reason: reason)
                 #endif
@@ -313,8 +328,8 @@ public final class TrashBackup: @unchecked Sendable {
                 for (file, stamp) in sessionCopies {
                     let parent = file.deletingLastPathComponent()
                     guard parent.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL,
-                          DirectoryID(parent) != nil, FileStamp.current(of: file) == stamp,
-                          WindowsPlatform.deleteRegularFile(file) else { continue }
+                          DirectoryID(parent) != nil,
+                          WindowsPlatform.deleteRegularFile(file, expecting: stamp) else { continue }
                     parents.insert(parent)
                 }
                 for parent in parents { _ = WindowsPlatform.removeEmptyDirectory(parent) }

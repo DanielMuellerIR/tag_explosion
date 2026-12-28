@@ -73,6 +73,9 @@ tagx validate-xrechnung --json '.\Rechnung.xml'
 
 Entferne `--dry-run` erst, wenn die Vorschau stimmt. Bei aktivierter
 Sicherung liegen die Kopien unter `%LOCALAPPDATA%\TagExplosion\Backups`.
+Ihre Historie steht in `backup-journal.json.sqlite3` daneben im Ordner
+`%LOCALAPPDATA%\TagExplosion`. Bestehende Einträge aus `backup-journal.json`
+werden übernommen. `TAGX_BACKUP_JOURNAL` legt bei Bedarf den Basispfad fest.
 Vor einer Wiederherstellung sichert die Desktop-App die vorhandene Datei
 auch bei ausgeschalteter Sicherung. Beim Beenden entfernt sie nur
 unveränderte Kopien, die sie der eigenen Sitzung zuordnen kann. Nach einem
@@ -103,10 +106,13 @@ danach neu. Verwende immer den Startmenüeintrag oder `launcher.exe` und für
 die CLI `bin\tagx.exe`. Diese Programme lesen `current.json` und können
 bei fehlenden Programmdateien oder einem erkannten Windows-Ladefehler
 automatisch auf die vorige Version zurückschalten. Gewöhnliche CLI-Fehler
-lösen keinen Versionswechsel aus.
+lösen keinen Versionswechsel aus. Ab 0.61.6 kann der Starter ältere Pakete
+nach einem erfolgreichen Update aufräumen. Er behält die aktive Version, das
+unmittelbare Rückfallziel sowie Versionen ohne passendes Dateiinventar.
 
 Seit 0.61.4 bricht das Setup ab, wenn der Versionsordner bereits
-existiert. Eine laufende App oder CLI blockiert die Deinstallation.
+existiert. Eine laufende App oder CLI blockiert die Deinstallation. Ab 0.61.7
+bricht sie auch bei gesperrten Paketdateien vor dem Löschen ab.
 Nach einem fehlgeschlagenen Download kannst du die Installation über
 denselben Dialog erneut versuchen.
 

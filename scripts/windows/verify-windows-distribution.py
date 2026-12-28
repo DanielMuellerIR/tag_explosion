@@ -81,7 +81,7 @@ WINDOWS_SYSTEM_DLLS = {
     "runtimeobject.dll", "secur32.dll", "setupapi.dll", "shcore.dll", "shell32.dll",
     "shlwapi.dll", "sspicli.dll", "ucrtbase.dll", "uiautomationcore.dll", "urlmon.dll",
     "user32.dll", "userenv.dll", "usp10.dll", "uxtheme.dll", "version.dll",
-    "windowscodecs.dll", "winhttp.dll", "wininet.dll", "winmm.dll", "winspool.drv",
+    "windowscodecs.dll", "winhttp.dll", "wininet.dll", "winmm.dll", "winspool.drv", "winsqlite3.dll",
     "wintrust.dll", "wldap32.dll", "ws2_32.dll", "wtsapi32.dll",
 }
 
@@ -233,6 +233,12 @@ def verify_legal_directory(ver_dir: Path) -> dict:
         files = [p for p in comp_dir.rglob("*") if p.is_file()] if comp_dir.is_dir() else []
         if not files:
             raise WindowsComplianceError(f"Original-Lizenzhinweis für Komponente '{comp}' fehlt unter legal/{comp}/")
+    inter_license = legal_dir / "inter/OFL.txt"
+    expected_inter_license = ROOT / "Windows/frontend/fonts/OFL.txt"
+    if not inter_license.is_file() or inter_license.read_bytes().replace(b"\r\n", b"\n") != (
+        expected_inter_license.read_bytes().replace(b"\r\n", b"\n")
+    ):
+        raise WindowsComplianceError("Mitgelieferter Inter-Lizenztext weicht vom Original im Repo ab")
 
     # Swift- und Rust-Lizenzinventar verbindlich erzwingen
     swift_entries = inventory.get("swift", [])
@@ -289,6 +295,39 @@ def verify_build_paths(binary: Path, *, own_program: bool) -> None:
             for encoding in ("utf-8", "utf-16le"):
                 if spelling.encode(encoding).lower() in data:
                     raise WindowsComplianceError(f"{binary.name} enthält einen lokalen Build-Pfad")
+
+
+def verify_package_inventory(folder: Path, version: str) -> None:
+    inventory = folder / ".tagx-files.json"
+    if inventory.is_symlink() or not inventory.is_file() or inventory.stat().st_size > 4 * 1024 * 1024:
+        raise WindowsComplianceError(f"Paketinventar fehlt oder ist ungültig: {inventory}")
+
+    def mapping(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise WindowsComplianceError("Paketinventar enthält doppelte Pfade")
+        return result
+
+    try:
+        recorded = json.loads(inventory.read_text(encoding="utf-8"), object_pairs_hook=mapping)
+    except (ValueError, UnicodeError) as error:
+        raise WindowsComplianceError(f"Paketinventar nicht lesbar: {inventory}") from error
+
+    files = {}
+    folders = set()
+    for entry in folder.rglob("*"):
+        if entry.is_symlink() or getattr(entry, "is_junction", lambda: False)():
+            raise WindowsComplianceError(f"Verweis im Versionspaket: {entry}")
+        if entry.is_dir():
+            folders.add(entry)
+        elif entry != inventory:
+            if not entry.is_file():
+                raise WindowsComplianceError(f"Unzulässiger Dateityp im Versionspaket: {entry}")
+            files[entry.relative_to(folder).as_posix()] = sha256_file(entry)
+    parents = {parent for name in files for parent in (folder / name).parents if folder in parent.parents}
+    marker = hashlib.sha256(f"{version}\n".encode()).hexdigest()
+    if recorded != files or folders != parents or files.get(".tagx-version-marker") != marker:
+        raise WindowsComplianceError(f"Paketinventar stimmt nicht mit dem Versionsbaum überein: {inventory}")
 
 
 def verify_staged_layout(stage_root: Path, version: str, *, require_validators: bool = True) -> dict:
@@ -378,6 +417,8 @@ def verify_staged_layout(stage_root: Path, version: str, *, require_validators: 
         ):
             if not (ver_dir / rel).is_file():
                 raise WindowsComplianceError(f"Gebündelter Validator-Bestandteil fehlt: {rel}")
+
+    verify_package_inventory(ver_dir, version)
 
     return {"version": version, "scannedPEFiles": scanned_pe, "dynamicTagLib": True, "legal": legal_res}
 

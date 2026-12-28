@@ -234,6 +234,16 @@ int tx_chapters_supported(tx_file* f) try {
     return 0;
 }
 
+int tx_chapter_end_times_supported(tx_file* f) try {
+    if (file_as<TagLib::MPEG::File>(f)) return 1;
+#ifdef TX_HAVE_MATROSKA_CHAPTERS
+    if (file_as<TagLib::Matroska::File>(f)) return 1;
+#endif
+    return 0;
+} catch (...) {
+    return 0;
+}
+
 tx_chapter* tx_get_chapters(tx_file* f, int32_t* out_count) try {
     if (out_count) *out_count = -1;
     if (!f || f->ref.isNull() || !out_count) return nullptr;

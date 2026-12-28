@@ -52,7 +52,48 @@ Linux sowie denselben Rust-/Tauri-2-Desktop-Ansatz wie Linux:
 - **Netzlaufwerke (SMB/UNC):** Als begrenzt dokumentiert; volle v1-Garantie
   gilt für lokales NTFS und exFAT.
 
-## 5. Weiterführende Verträge
+## 5. Phasenplan (P0–P9)
+
+1. **P0 — Referenz & Setup:** Entscheidungen (`E1`–`E8`), frische
+   macOS-Referenzscreenshots für v0.61.2 (`Light`/`Dark`, `DE`/`EN`),
+   Vertragsdokumentation (`docs/windows/`).
+2. **P1 — Technischer Go/No-Go-Spike + früher Titelzeilen-/Font-Spike:**
+   Swift-6.x-Windows-x64-Release-Build + gepinnte DLLs (`TagLib`, `QPDF`,
+   `libcurl`+Schannel, `liblzma`), `TagxVersionPlugin`, `CTagShim` UTF-16,
+   `CLookupHTTP` LLP64, `ZIPFoundation`/`FoundationXML`-Stresstests,
+   Pipe-IPC (`_O_BINARY`), `tagx.exe`, 1 echter KoSIT-Java-Lauf ohne
+   Dev-Toolchain, WebView2-Prototyp für DWM-Titelzeile + A/B-Vergleich
+   `Inter` vs. `Segoe UI Variable`. Danach Go/No-Go-Freigabe.
+3. **P2 — Windows-Dateisicherheit (NTFS & exFAT, pragmatisch):**
+   Win32-C-Shim, `AtomicFileRewrite`, `FileStamp`, `LocalFile`,
+   Sitzungssicherungsspeicher, `FileRenamer`.
+4. **P3 — Prozesse, Werkzeuge, Netzwerk, Cover, Validatoren:**
+   `ExternalToolRunner` (`CreateProcessW`, Job Objects, `CREATE_NO_WINDOW`),
+   Unicode-Nachweis externer Werkzeuge, `CLookupHTTP` Proxy/TLS, `CoverTools`
+   (WIC + `magick.exe`), `ValidationRuntime` + Windows-Temurin-21-JRE +
+   Baum-Hash-/Compliance-Prüfung.
+5. **P4 — Voller Core, `tagx.exe` & x64-CI:** `PlaylistTool`,
+   `TagArchiveTargets`, `CLIRuntime`, Windows-Fixture-Generator, komplette
+   Core-/CLI-Testsuite in Windows-x64-CI grün.
+6. **P5 — Engine & gemeinsame Desktop-Basis:** `tagx-engine.exe`, schrittweise
+   Extraktion `Linux/` → `Desktop/`, Windows-Host (Credential Manager, Single
+   Instance, Lokalisierung, Menüs, Pfadadapter), Windows-IPC-Tests + Linux-Regression.
+7. **P6 — Visueller Prototyp:** macOS-Design-System, SVG-Icon-Set,
+   vereinheitlichte Toolbar + native Caption-Buttons, Sidebar (`SidebarRule`),
+   7-spaltiger Empty State, Audio-Einzeleditor (`Light`/`Dark`, `DE`/`EN`,
+   `100 %`/`150 %` DPI). Danach visuelle Abnahme.
+8. **P7 — Volle GUI- & Funktionsparität:** Alle Einzel- und Batch-Editoren,
+   Inspektor inkl. 4DWP/BAM-Seitenvorschau, E-Rechnung & Validierung, Regeln,
+   Rename/Parse, Online-Lookup, Versionshistorie, Library Check, Einstellungen,
+   WinGet-Werkzeugangebot.
+9. **P8 — Packaging, Updates, Signierung & Compliance:** Versionierter
+   Per-User-NSIS-Installer, `windows-stable/windows-feed.json`, Update-Test mit
+   offenen Entwürfen & Rollback, `tagx.exe`-PATH, Explorer-Kontextmenü,
+   Authenticode + Minisign, 3 Quellen-ZIPs + Compliance-Bausperre.
+10. **P9 — Gesamtabnahme:** Sauberes Windows-x64-System,
+    Prism-ARM64-Abnahme, macOS-/Linux-Regression, Produktdokumentation.
+
+## 6. Weiterführende Verträge
 
 - [Paritätsmatrix](parity-matrix.md)
 - [Dateisicherheitsvertrag (NTFS & exFAT)](filesystem-contract.md)

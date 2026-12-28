@@ -117,8 +117,8 @@ pub fn version_dir(install_root: &Path, version: &str) -> Result<PathBuf, String
 }
 
 // Getrennte Sperren: Installationen dürfen neben laufenden Versionen
-// stattfinden. Nur die Deinstallation braucht exklusiven Zugriff auf alle.
-fn lock_file(root: &Path, name: &str) -> Result<fs::File, String> {
+// stattfinden. Nur das Entfernen alter Pakete und die Deinstallation brauchen exklusiven Zugriff.
+pub(crate) fn lock_file(root: &Path, name: &str) -> Result<fs::File, String> {
     fs::OpenOptions::new()
         .read(true)
         .write(true)
@@ -416,8 +416,72 @@ fn resolve_locked(
     ))
 }
 
-/// Löscht nur eigene Versionen. Bei einem Abbruch bleibt der Marker für einen
-/// erneuten Versuch erhalten, auch wenn bereits einzelne Dateien entfernt wurden.
+#[cfg(windows)]
+#[path = "package_files.rs"]
+pub(crate) mod package_files;
+
+/// Alle Versionen einschließlich Unterordnern und DLLs vor dem ersten
+/// Löschversuch reservieren. Keine Verknüpfungen verfolgen.
+#[cfg(windows)]
+fn reserve_uninstall_files(
+    path: &Path,
+    package: &mut package_files::Package,
+    depth: u8,
+) -> Result<(), String> {
+    use package_files::reserve;
+    if depth > 48 {
+        return Err("Paket zu tief verschachtelt".into());
+    }
+    package.folders.push(
+        reserve(path, true, true)
+            .ok_or_else(|| format!("{} ist nicht freigegeben", path.display()))?,
+    );
+    let mut found_marker = false;
+    for child in fs::read_dir(path).map_err(|e| e.to_string())? {
+        let child = child.map_err(|e| e.to_string())?;
+        let file = child.path();
+        if child.file_type().map_err(|e| e.to_string())?.is_dir() {
+            reserve_uninstall_files(&file, package, depth + 1)?;
+        } else {
+            let mut handle = reserve(&file, false, true)
+                .ok_or_else(|| format!("{} ist nicht freigegeben", file.display()))?;
+            if depth == 0 && child.file_name() == VERSION_MARKER_FILE {
+                use std::io::Read;
+                let mut owner = String::new();
+                handle
+                    .read_to_string(&mut owner)
+                    .map_err(|e| e.to_string())?;
+                if path.file_name() != Some(std::ffi::OsStr::new(owner.trim_end())) {
+                    return Err("Versionsmarker hat sich geändert".into());
+                }
+                found_marker = true;
+            }
+            package.files.push(handle);
+        }
+    }
+    if depth == 0 && !found_marker {
+        return Err("Versionsmarker fehlt".into());
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn reserve_optional(
+    path: &Path,
+    directory: bool,
+    remove: bool,
+) -> Result<Option<fs::File>, String> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => package_files::reserve(path, directory, remove)
+            .map(Some)
+            .ok_or_else(|| format!("{} ist nicht freigegeben", path.display())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(format!("{}: {error}", path.display())),
+    }
+}
+
+/// Löscht nur eigene Versionen. Unter Windows müssen vor dem ersten Löschen
+/// alle Dateien einschließlich der Versionsmarker freigegeben sein.
 #[allow(dead_code)]
 pub fn remove_owned_version_dirs(install_root: &Path) -> Result<usize, String> {
     if is_redirected_dir(install_root)? {
@@ -433,19 +497,48 @@ pub fn remove_owned_version_dirs(install_root: &Path) -> Result<usize, String> {
         .try_lock()
         .map_err(|_| "Tag Explosion ist noch in Verwendung".to_owned())?;
     let _guard = pointer_guard(install_root)?;
-    let versions_root = install_root.join(VERSIONS_DIR);
-    let entries = match fs::read_dir(&versions_root) {
-        Ok(entries) => entries,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
-        Err(e) => return Err(format!("Versionsverzeichnis nicht lesbar: {e}")),
-    };
-    if is_redirected_dir(&versions_root)? {
-        return Err("Umgeleitetes Versionsverzeichnis".into());
+    #[cfg(windows)]
+    let _root = package_files::reserve(install_root, true, false)
+        .ok_or("Installationsordner nicht freigegeben")?;
+    #[cfg(windows)]
+    let mut reserved = package_files::Package::default();
+    #[cfg(windows)]
+    let _bin = reserve_optional(&install_root.join("bin"), true, false)?;
+    #[cfg(windows)]
+    let _uninstaller = reserve_optional(&install_root.join("Uninstall.exe"), false, true)?;
+    #[cfg(windows)]
+    for name in [
+        "launcher.exe",
+        "vcruntime140.dll",
+        "vcruntime140_1.dll",
+        "bin/tagx.exe",
+        "bin/vcruntime140.dll",
+        "bin/vcruntime140_1.dll",
+    ] {
+        if let Some(handle) = reserve_optional(&install_root.join(name), false, true)? {
+            reserved.files.push(handle);
+        }
     }
+
+    let versions_root = install_root.join(VERSIONS_DIR);
+    match fs::symlink_metadata(&versions_root) {
+        Ok(_) => {
+            if is_redirected_dir(&versions_root)? {
+                return Err("Umgeleitetes Versionsverzeichnis".into());
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("Versionsverzeichnis nicht lesbar: {error}")),
+    }
+    let entries = match fs::read_dir(&versions_root) {
+        Ok(entries) => Some(entries),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(format!("Versionsverzeichnis nicht lesbar: {error}")),
+    };
     let mut owned = Vec::new();
     #[cfg(windows)]
-    let mut executables = Vec::new();
-    for entry in entries {
+    let _versions = reserve_optional(&versions_root, true, false)?;
+    for entry in entries.into_iter().flatten() {
         let path = entry.map_err(|e| e.to_string())?.path();
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
             continue;
@@ -460,50 +553,73 @@ pub fn remove_owned_version_dirs(install_root: &Path) -> Result<usize, String> {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
             Err(e) => return Err(format!("Versionsmarker nicht lesbar: {e}")),
         }
-        // Auch ältere und direkt aufgerufene Programme ohne Sperre erkennen.
-        // Erst ALLE Versionen prüfen, dann mit der ersten Löschung beginnen.
         #[cfg(windows)]
-        for exe in [GUI_BINARY_NAME, CLI_BINARY_NAME, ENGINE_BINARY_NAME] {
-            use std::os::windows::fs::OpenOptionsExt;
-            match fs::OpenOptions::new()
-                .write(true)
-                .share_mode(4) // FILE_SHARE_DELETE, keine neuen Leser oder Starts
-                .open(path.join(exe))
-            {
-                Ok(handle) => executables.push((path.join(exe), handle)),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(format!("{exe} in {name} ist nicht freigegeben: {e}")),
-            }
-        }
+        reserve_uninstall_files(&path, &mut reserved, 0)?;
         owned.push((path.clone(), marker, name.to_owned()));
     }
-    // Bis zur Löschmarkierung alle Startdateien gesperrt halten. Erst
-    // danach können SDK und Dateisystem die Verzeichnisse freigeben.
     #[cfg(windows)]
-    for (exe, handle) in executables {
-        fs::remove_file(&exe).map_err(|e| format!("{}: {e}", exe.display()))?;
-        drop(handle);
+    {
+        reserved
+            .remove()
+            .ok_or_else(|| "Paketdateien nicht freigegeben".to_owned())?;
+        Ok(owned.len())
     }
-    let mut removed = 0;
-    for (path, marker, name) in owned {
-        // Den Marker bis zum Schluss behalten, insbesondere bei einer noch geladenen DLL.
-        for child in fs::read_dir(&path).map_err(|e| e.to_string())? {
-            let child = child.map_err(|e| e.to_string())?;
-            if child.path() == marker {
-                continue;
+    #[cfg(not(windows))]
+    {
+        let mut removed = 0;
+        for (path, marker, name) in owned {
+            // Den Marker bis zum Schluss behalten, insbesondere bei einer noch geladenen DLL.
+            for child in fs::read_dir(&path).map_err(|e| e.to_string())? {
+                let child = child.map_err(|e| e.to_string())?;
+                if child.path() == marker {
+                    continue;
+                }
+                if child.file_type().map_err(|e| e.to_string())?.is_dir() {
+                    fs::remove_dir_all(child.path())
+                } else {
+                    fs::remove_file(child.path())
+                }
+                .map_err(|e| format!("Fehler beim Entfernen von Version {name}: {e}"))?;
             }
-            if child.file_type().map_err(|e| e.to_string())?.is_dir() {
-                fs::remove_dir_all(child.path())
-            } else {
-                fs::remove_file(child.path())
-            }
-            .map_err(|e| format!("Fehler beim Entfernen von Version {name}: {e}"))?;
+            fs::remove_file(&marker).map_err(|e| e.to_string())?;
+            fs::remove_dir(&path).map_err(|e| e.to_string())?;
+            removed += 1;
         }
-        fs::remove_file(&marker).map_err(|e| e.to_string())?;
-        fs::remove_dir(&path).map_err(|e| e.to_string())?;
-        removed += 1;
+        Ok(removed)
     }
-    Ok(removed)
+}
+
+/// Nach erfolgreicher Bereinigung auch Zeiger, Marker und Uninstaller
+/// zusammen vormerken. Ein gesperrter Rest lässt den Uninstaller registriert.
+#[cfg(windows)]
+pub fn remove_install_metadata(root: &Path) -> Result<(), String> {
+    use std::io::Read;
+    let _root =
+        package_files::reserve(root, true, false).ok_or("Unsicherer Installationsordner")?;
+    let mut marker = package_files::reserve(&root.join(INSTALL_MARKER_FILE), false, true)
+        .ok_or("Installationsmarker nicht freigegeben")?;
+    let mut owner = String::new();
+    marker
+        .read_to_string(&mut owner)
+        .map_err(|error| error.to_string())?;
+    if owner.trim_end() != "tag-explosion-install-v1" {
+        return Err("Fremder Installationsordner".into());
+    }
+    let mut package = package_files::Package::default();
+    for name in [
+        CURRENT_POINTER_FILE,
+        ".tagx-pointer.lock",
+        ".tagx-running.lock",
+        "Uninstall.exe",
+    ] {
+        if let Some(handle) = reserve_optional(&root.join(name), false, true)? {
+            package.files.push(handle);
+        }
+    }
+    package.files.push(marker);
+    package
+        .remove()
+        .ok_or_else(|| "Installationsdaten nicht freigegeben".to_owned())
 }
 
 #[allow(dead_code)]
@@ -665,25 +781,58 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn locked_engine_preserves_every_version() {
+    fn locked_payload_preserves_every_version() {
         use std::os::windows::fs::OpenOptionsExt;
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
         fs::write(root.join(INSTALL_MARKER_FILE), "tag-explosion-install-v1").unwrap();
+        let payload = [
+            GUI_BINARY_NAME,
+            CLI_BINARY_NAME,
+            ENGINE_BINARY_NAME,
+            "tag.dll",
+            "validators/tool.dll",
+        ];
         for v in ["1.0.0", "1.1.0"] {
             seed_version(root, v);
+            let dir = root.join(VERSIONS_DIR).join(v);
+            fs::create_dir(dir.join("validators")).unwrap();
+            fs::write(dir.join("validators/tool.dll"), b"validator").unwrap();
+            fs::write(dir.join("tag.dll"), b"tag").unwrap();
         }
-        let _locked = fs::OpenOptions::new()
-            .read(true)
-            .share_mode(1)
-            .open(root.join("versions/1.1.0").join(ENGINE_BINARY_NAME))
-            .unwrap();
-        assert!(remove_owned_version_dirs(root).is_err());
-        for v in ["1.0.0", "1.1.0"] {
-            for exe in [GUI_BINARY_NAME, CLI_BINARY_NAME, ENGINE_BINARY_NAME] {
-                assert!(root.join(VERSIONS_DIR).join(v).join(exe).exists());
+        for file in payload.into_iter().chain([VERSION_MARKER_FILE]) {
+            let _locked = fs::OpenOptions::new()
+                .read(true)
+                .share_mode(1)
+                .open(root.join("versions/1.1.0").join(file))
+                .unwrap();
+            assert!(remove_owned_version_dirs(root).is_err());
+            for v in ["1.0.0", "1.1.0"] {
+                for name in payload {
+                    assert!(root.join(VERSIONS_DIR).join(v).join(name).is_file());
+                }
             }
         }
+        assert_eq!(remove_owned_version_dirs(root).unwrap(), 2);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn locked_stable_entry_preserves_the_installed_version() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        fs::write(root.join(INSTALL_MARKER_FILE), b"tag-explosion-install-v1").unwrap();
+        seed_version(root, "1.0.0");
+        fs::create_dir(root.join("bin")).unwrap();
+        let shim = root.join("bin/tagx.exe");
+        fs::write(&shim, b"shim").unwrap();
+        let locked = fs::File::open(&shim).unwrap();
+        assert!(remove_owned_version_dirs(root).is_err());
+        assert!(root.join("versions/1.0.0/tagx-engine.exe").is_file());
+        assert!(root.join(INSTALL_MARKER_FILE).is_file());
+        drop(locked);
+        assert_eq!(remove_owned_version_dirs(root).unwrap(), 1);
+        assert!(!shim.exists());
     }
 
     #[test]

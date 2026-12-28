@@ -4,6 +4,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifdef _WIN32
+#include <winsqlite/winsqlite3.h>
+int tx_win_sqlite_bind_text(sqlite3_stmt *statement, int index, const char *text, int length);
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -104,10 +109,15 @@ int32_t tx_win_rename_file(
     uint32_t *win32_err
 );
 
-/* Loescht ausschliesslich eine regulaere Datei (keine Ordner, keine Reparse-Points),
- * nicht-rekursiv ueber DeleteFileW. */
+/* Tatsächlich im Verzeichnis gespeicherter Name eines vom Dateisystem
+ * aufgelösten Dateipfads (kein eigener Unicode-Gross-/Kleinvergleich). */
+int32_t tx_win_actual_file_name(const char *path, char *out_name, size_t out_name_size);
+
+/* Löscht eine reguläre Datei am geprüften, unverfolgten Handle.
+ * expected == NULL erlaubt jede reguläre Datei an diesem Pfad. */
 int32_t tx_win_delete_regular_file(
     const char *path,
+    const tx_win_file_info *expected,
     uint32_t *win32_err
 );
 

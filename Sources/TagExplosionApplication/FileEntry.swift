@@ -528,6 +528,7 @@ public final class FileEntry: Identifiable {
     /// Nur MP3, MP4 und Matroska tragen Kapitel; nur dann zeigt der Editor
     /// den Kapitel-Abschnitt.
     public var supportsChapters: Bool { kind == .audio && original.supportsChapters }
+    public var supportsChapterEndTimes: Bool { supportsChapters && original.supportsChapterEndTimes }
     /// ID3v2-Träger (MP3/MP2, WAV, AIFF, DSF) speichern SYLT und die Sprache
     /// der Lyrics in der Datei; alle anderen Audio-Formate nutzen für
     /// synchronisierte Lyrics die Sidecar `<name>.lrc`.
